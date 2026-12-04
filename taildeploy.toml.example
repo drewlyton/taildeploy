@@ -1,0 +1,28 @@
+# Copy to taildeploy.toml and edit. Real hostnames, clone URLs, and paths belong
+# in an untracked local file, not in this repository.
+
+state_dir     = "~/.local/state/taildeploy"
+listen        = "localhost:8080"
+ui_name       = "taildeploy"
+auth_key_file = "~/.config/taildeploy/authkey"
+tag           = "tag:dev-preview"
+poll_interval = "30s"
+
+# Defaults for every repo; a [[repo]] block may override any of these.
+[build]
+command = "npm ci && npm run build"
+output  = "dist"
+
+# A static site: serve build.output from the release directory.
+[[repo]]
+name = "design-prototypes"
+url  = "git@github.com:example/design-prototypes.git"
+
+# A process with internal listeners: allocate a port block and proxy to PORT0.
+[[repo]]
+name    = "first-workload"
+url     = "git@git.example.internal:team/app.git"
+ports   = 10
+build   = "./tool/go build -o ../app ./cmd/app"
+run     = "./app --dir=$DATA --addr=localhost:$PORT0 --url=https://$PUBLIC_URL"
+health  = "/"

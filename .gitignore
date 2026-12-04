@@ -1,0 +1,4 @@
+/taildeploy
+/local/
+*.local.toml
+/state/
