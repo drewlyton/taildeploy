@@ -1,4 +1,24 @@
-/taildeploy
+# Build output
+/bin/
+/web/node_modules/
+/web/dist/
+/web/tsconfig.tsbuildinfo
+
+# The embed directory holds a committed placeholder so `go build ./...` works
+# with no Node installed. Everything the frontend build writes there is
+# generated.
+/internal/web/dist/*
+!/internal/web/dist/placeholder.txt
+
+# Local configuration and secrets. Real hostnames, clone URLs, auth key paths,
+# and tailnet names belong here, never in a committed file.
 /local/
 *.local.toml
+/taildeploy.toml
+
+# Runtime state, if anyone points state_dir at the checkout.
 /state/
+
+# Editor and OS noise
+.DS_Store
+*.swp

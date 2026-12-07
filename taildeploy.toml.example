@@ -1,28 +1,73 @@
-# Copy to taildeploy.toml and edit. Real hostnames, clone URLs, and paths belong
-# in an untracked local file, not in this repository.
+# Copy to taildeploy.toml and edit. That file is gitignored: real hostnames,
+# clone URLs, and key paths belong there, never in a committed file.
+#
+# Full reference: docs/04-config.md
 
-state_dir     = "~/.local/state/taildeploy"
-listen        = "localhost:8080"
+state_dir     = "/var/lib/taildeploy"
+listen        = "127.0.0.1:8080"
 ui_name       = "taildeploy"
-auth_key_file = "~/.config/taildeploy/authkey"
-tag           = "tag:dev-preview"
+auth_key_file = "/etc/taildeploy/authkey" # mode 0600
+tag           = "tag:preview"
 poll_interval = "30s"
 
-# Defaults for every repo; a [[repo]] block may override any of these.
-[build]
-command = "npm ci && npm run build"
-output  = "dist"
+# ---------------------------------------------------------------------------
+# Defaults, applied to every repo unless overridden.
 
-# A static site: serve build.output from the release directory.
-[[repo]]
-name = "design-prototypes"
-url  = "git@github.com:example/design-prototypes.git"
+[defaults.build]
+# command is argv, never a shell string.
+command = ["npm", "ci"]
+# output makes a deployment `static` by default.
+output = "dist"
 
-# A process with internal listeners: allocate a port block and proxy to PORT0.
+[defaults.run]
+ports = 1
+
+# ---------------------------------------------------------------------------
+# The allowlist the UI offers, and where per-repo build configuration lives.
+
 [[repo]]
-name    = "first-workload"
-url     = "git@git.example.internal:team/app.git"
-ports   = 10
-build   = "./tool/go build -o ../app ./cmd/app"
-run     = "./app --dir=$DATA --addr=localhost:$PORT0 --url=https://$PUBLIC_URL"
-health  = "/"
+name = "dashboard"
+url  = "git@github.com:example/dashboard.git"
+
+[[repo]]
+name = "kv-service"
+url  = "git@github.com:example/kv-service.git"
+
+  # Overrides. A repo that builds to a binary and runs as a process: the
+  # presence of run.command is what makes it `process`.
+  [repo.build]
+  command = ["go", "build", "-o", "../kv", "./cmd/kv"]
+  output  = ""
+
+  [repo.run]
+  ports   = 3
+  command = [
+    "../kv",
+    "--data=${DATA}",
+    "--http=localhost:${PORT0}",
+    "--metrics=localhost:${PORT1}",
+    "--grpc=localhost:${PORT2}",
+    "--url=${PUBLIC_URL}",
+  ]
+  health = "/healthz"
+
+# ---------------------------------------------------------------------------
+# Declared deployments, created at startup and kept running.
+# Previews are the same record, created through the UI or the API instead.
+
+# Inherits the defaults, so this is `static` because build.output is set.
+[[service]]
+name = "docs-preview"
+repo = "dashboard"
+ref  = "main"
+
+[[service]]
+name = "kv-staging"
+repo = "kv-service"
+ref  = "main"
+
+# Adopt a port something else already runs on this box. No build, no process,
+# no supervision — just a node in front of it.
+[[service]]
+name = "metrics"
+port = 9090

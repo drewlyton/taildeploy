@@ -1,58 +1,106 @@
 # taildeploy
 
-Deploy an internal tool to your tailnet.
+Deploy internal tools and preview environments to your tailnet.
 
-`taildeploy` is a single binary you run on one always-on machine. Point it at a
-repository and a branch and it builds the app, runs it, and publishes it as its
-own node on your tailnet at `https://<name>.<tailnet>.ts.net`. It keeps the
-deployment up to date as the branch moves.
+Point `taildeploy` at a repository and a branch. It builds the app, runs it as
+a local process on an allocated port, and publishes it on your tailnet at its
+own address, `https://<name>.<tailnet>.ts.net`. It keeps deployments rebuilt as
+the branch moves, and ships a web UI so this can be done from a browser.
 
-It is not a PaaS and it does not do ingress. On a tailnet the name, the TLS
-certificate, the reverse proxy, the access control, and the absence of a public
-path are already provided by the network. What is left for this tool is a build,
-a process, and a node — which is why it can be one binary and a config file.
+It is not a PaaS and it does no ingress work. On a tailnet the hostname, the TLS
+certificate, the reverse proxy, and the access control list already exist. What
+is left for this tool is a build, a process, and a node — which is why it is one
+binary and a config file.
 
 ## Status
 
-Pre-code. The design and the MVP scope are settled; see [docs/](docs/). The node
-layer is being extracted from [tssp](https://github.com/drewlyton/tssp) into a
-library this project imports; see [docs/node-contract.md](docs/node-contract.md)
-for the interface it must provide.
+**Pre-alpha. Phase 0.** The design is settled and was validated end to end by a
+throwaway prototype; almost no production code exists yet. See
+[docs/00-status.md](docs/00-status.md) for exactly where things are.
 
-## Relationship to tssp
+## Documentation
 
-`tssp` stays the standalone "publish this port right now" tool. Its node logic —
-hostname sanitization and state reuse, HTTPS planning, tag verification, identity
-injection, the reverse proxy — is being extracted into a library that both the
-tssp CLI and this project import, so there is one implementation rather than two.
+The docs are the specification and the work plan.
 
-`taildeploy` is the supervisor that tssp's subprocess contract was designed for,
-except that it wants to be in-process and hold many nodes, so it consumes the
-library rather than driving the binary.
+| Doc | Contents |
+|---|---|
+| [docs/00-status.md](docs/00-status.md) | Where the work is. Start here. |
+| [docs/01-plan.md](docs/01-plan.md) | Phases and exit criteria |
+| [docs/02-architecture.md](docs/02-architecture.md) | The shape, and why it is this shape |
+| [docs/03-runtime.md](docs/03-runtime.md) | systemd units, node lifecycle, startup order |
+| [docs/04-config.md](docs/04-config.md) | The config reference |
+| [docs/05-api.md](docs/05-api.md) | The HTTP API |
+| [docs/06-ui.md](docs/06-ui.md) | The React application |
+| [docs/07-reconciler.md](docs/07-reconciler.md) | The keep-up-to-date loop |
+| [docs/08-testing.md](docs/08-testing.md) | Test strategy |
+| [docs/09-decisions.md](docs/09-decisions.md) | Settled decisions and why |
+| [docs/10-spikes.md](docs/10-spikes.md) | Measured results |
+| [docs/handoff.md](docs/handoff.md) | Self-contained brief for a fresh agent |
+
+## Prerequisites
+
+- Linux with systemd, `systemd --user` working, and
+  **`Linger=yes`** for the service user. Without it, units die at logout and do
+  not start at boot. `taildeploy` refuses to run rather than appear healthy.
+- [`tssp`](https://github.com/drewlyton/tssp) v0.4.0 or later, on `PATH`.
+- `git`.
+- A tailnet with **MagicDNS and HTTPS certificates both enabled**. Without them
+  `tssp` falls back to plain HTTP and your URLs will not be `https`.
+- A reusable auth key that may register nodes, in a file with mode `0600`.
+- A tailnet ACL granting access to the tag your deployments carry. Without it
+  the deployments come up and nobody can reach them.
+- Go to build. Node only to build the frontend.
+
+No container runtime is required, and none is used.
+
+## Building
+
+```sh
+make build          # frontend, then the binary with it embedded
+make test           # Go tests; needs no Node
+make dev            # Vite with hot reloading + the daemon in dev mode
+```
+
+`go build ./...` and `go test ./...` work on a machine with **no Node
+installed**. The frontend build is a prerequisite for shipping, never for
+compiling or testing.
+
+## Getting started
+
+```sh
+cp taildeploy.toml.example taildeploy.toml
+$EDITOR taildeploy.toml          # your repos, your auth key path, your tag
+make build
+./bin/taildeploy serve
+```
+
+Then open the URL it prints. It will be the daemon's own node, so the first run
+may need a browser authorization.
 
 ## Layout
 
 ```
-cmd/taildeploy/      CLI entry point
-internal/config/     taildeploy.toml, detection, validation
-internal/git/        mirror cache, ref resolution, checkout
-internal/build/      build a checkout into a release
-internal/run/        launch a child process on an allocated port block
-internal/release/    the swappable handler: a directory or a live child
-internal/store/      deployment records on disk
-internal/api/        JSON API
-internal/reconcile/  desired commit -> live, on a poll
-internal/naming/     node names, derived from repo and ref
+cmd/taildeploy/       CLI and daemon
+internal/config/      TOML, defaults, per-repo overrides
+internal/naming/      repo + ref -> node name
+internal/git/         mirrors, ref resolution, checkouts
+internal/build/       build command -> release
+internal/ports/       a stable port block per deployment
+internal/units/       systemd unit generation and control
+internal/nodes/       node lifecycle and journal reading
+internal/static/      static release serving
+internal/store/       deployment records
+internal/reconcile/   the keep-up-to-date loop
+internal/api/         HTTP JSON and SSE
+internal/web/         the embedded UI, and the dev proxy
+web/                  the React application
+hack/spike/           a shell harness that proves the runtime shape
 ```
 
-## Documentation
+## Working on this
 
-| Doc | Contents |
-|---|---|
-| [docs/mvp.md](docs/mvp.md) | What v1 is, what is deliberately cut, the config and API |
-| [docs/design.md](docs/design.md) | Why the tool has this shape |
-| [docs/node-contract.md](docs/node-contract.md) | The node interface this project needs from tssp |
-| [docs/derisk.md](docs/derisk.md) | Open risks and how each gets validated |
+Read [AGENTS.md](AGENTS.md) first — it lists the constraints that are easy to
+violate by accident, and what must never be committed.
 
 ## License
 
