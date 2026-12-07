@@ -356,6 +356,15 @@ func (o *Orchestrator) runApp(ctx context.Context, repo config.Repo, name, commi
 	env["PORT"] = strconv.Itoa(block[0])
 	env["DATA"] = dataDir
 	env["PUBLIC_URL"] = url
+	// The systemd user manager starts a unit with a minimal PATH that will not
+	// contain the operator's toolchain — node under nvm, a Go toolchain under a
+	// home directory, and so on — so `run.command` would resolve different
+	// binaries from the build, or none at all. Carry this process's PATH into
+	// the unit. An env_file can override it, because systemd lets
+	// EnvironmentFile override Environment.
+	if p := os.Getenv("PATH"); p != "" {
+		env["PATH"] = p
+	}
 
 	envFile := repo.EnvFile
 	if envFile == "" {
