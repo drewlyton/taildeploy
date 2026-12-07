@@ -32,6 +32,7 @@ commands:
   down <name>                 stop a deployment; its node name is kept
   ls                          list deployments (NAME STATE URL)
   open <name>                 print a deployment's stored URL
+  serve                       run the daemon: API + UI on its own node
 
 The config path is taken from -config, else $TAILDEPLOY_CONFIG, else
 ./taildeploy.toml.
@@ -66,6 +67,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return runLs(cmd, stdout)
 	case "open":
 		return runOpen(cmd, stdout)
+	case "serve":
+		return runServe(cmd, stdout, stderr)
 	default:
 		return fmt.Errorf("unknown command %q", cmd.verb)
 	}

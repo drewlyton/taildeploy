@@ -64,10 +64,33 @@ func TestParseArgsConfigPathAndCommands(t *testing.T) {
 			want: &command{verb: "up", repo: "repo", ref: "main", name: "custom-node", configPath: "./taildeploy.toml"},
 		},
 		{
+			name: "ls",
+			args: []string{"ls"},
+			env:  nil,
+			want: &command{verb: "ls", configPath: "./taildeploy.toml"},
+		},
+		{
 			name: "down",
 			args: []string{"down", "app-main"},
 			env:  nil,
 			want: &command{verb: "down", name: "app-main", configPath: "./taildeploy.toml"},
+		},
+		{
+			name: "serve",
+			args: []string{"serve"},
+			env:  nil,
+			want: &command{verb: "serve", configPath: "./taildeploy.toml"},
+		},
+		{
+			name: "serve config flag",
+			args: []string{"-config", "/etc/taildeploy.toml", "serve"},
+			env:  nil,
+			want: &command{verb: "serve", configPath: "/etc/taildeploy.toml"},
+		},
+		{
+			name:    "serve wrong arity",
+			args:    []string{"serve", "extra"},
+			wantErr: true,
 		},
 		{
 			name:    "missing command",

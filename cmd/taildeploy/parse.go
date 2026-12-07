@@ -93,9 +93,9 @@ func parseArgs(args []string, getenv func(string) string) (*command, error) {
 		}
 		cmd.name = rest[0]
 
-	case "ls":
+	case "ls", "serve":
 		if len(rest) != 0 {
-			return nil, errors.New("ls: takes no arguments")
+			return nil, fmt.Errorf("%s: takes no arguments", cmd.verb)
 		}
 
 	default:
