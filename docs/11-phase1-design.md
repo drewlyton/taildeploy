@@ -64,9 +64,16 @@ func (s Service) Kind(c *Config) (Kind, error)   // resolved with defaults + rep
 - Derivation: `run.command` non-empty → process; else `build.output` non-empty →
   static; else `port` set → external; else error naming the service.
 - Validation: missing/unwritable `state_dir`; missing `auth_key_file` or mode not
-  `0600`; service with no name; duplicate name; invalid kind; repo referenced but
+  `0600`; a service with no name, a duplicate name, or a name that is not already
+  a clean label (`naming.Slug(name) == name`, because the node name and the unit
+  name are derived from it verbatim); invalid kind; repo referenced but
   undefined. Each error names the offending key. `Linger` is **not** config's
   job — it is an environment check in `cmd`.
+- `Service.Kind` on a service returned by `Load` derives from the already-merged
+  fields, so a deliberately cancelled override (`run.command = []`,
+  `build.output = ""`) stays cancelled. A service not from `Load` (a preview
+  assembled from an API request) has only its own fields, so it resolves its repo
+  first.
 - `state_dir` writable check: create it if missing, then verify by writing a file.
 
 ### internal/store
