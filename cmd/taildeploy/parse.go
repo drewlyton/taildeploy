@@ -1,0 +1,106 @@
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"strings"
+)
+
+// command is the parsed form of one invocation:
+//
+//	taildeploy [-config path] <verb> [args]
+type command struct {
+	verb       string
+	configPath string
+	repo       string
+	ref        string
+	dir        string // build <dir>
+	name       string // up --name / down <name> / open <name>
+}
+
+// configPathFrom resolves the config path: the -config flag (already applied
+// by parseArgs via a value flag), else $TAILDEPLOY_CONFIG, else the default.
+func configPathFrom(getenv func(string) string) string {
+	if getenv != nil {
+		if v := getenv("TAILDEPLOY_CONFIG"); v != "" {
+			return v
+		}
+	}
+	return "./taildeploy.toml"
+}
+
+// parseArgs parses the global flag (stdlib flag package only) and the
+// subcommand and its positional arguments. The `up` subcommand's --name may
+// follow its positionals, which the stdlib flag package does not support, so
+// that one optional flag is extracted by hand; every flag that can appear
+// before the subcommand goes through flag.FlagSet.
+func parseArgs(args []string, getenv func(string) string) (*command, error) {
+	cmd := &command{configPath: configPathFrom(getenv)}
+
+	fs := flag.NewFlagSet("taildeploy", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	fs.StringVar(&cmd.configPath, "config", cmd.configPath, "path to the taildeploy TOML config")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil, flag.ErrHelp
+		}
+		return nil, err
+	}
+
+	rest := fs.Args()
+	if len(rest) == 0 {
+		return nil, errors.New("missing command")
+	}
+	cmd.verb = rest[0]
+	rest = rest[1:]
+
+	switch cmd.verb {
+	case "build":
+		if len(rest) != 3 {
+			return nil, errors.New("build: want <repo> <ref> <dir>")
+		}
+		cmd.repo, cmd.ref, cmd.dir = rest[0], rest[1], rest[2]
+
+	case "up":
+		var pos []string
+		for i := 0; i < len(rest); i++ {
+			a := rest[i]
+			switch {
+			case a == "--name" || a == "-name":
+				if i+1 >= len(rest) {
+					return nil, errors.New("up: --name requires a value")
+				}
+				cmd.name = rest[i+1]
+				i++
+			case strings.HasPrefix(a, "--name="):
+				cmd.name = strings.TrimPrefix(a, "--name=")
+			case strings.HasPrefix(a, "-name="):
+				cmd.name = strings.TrimPrefix(a, "-name=")
+			default:
+				pos = append(pos, a)
+			}
+		}
+		if len(pos) != 2 {
+			return nil, errors.New("up: want <repo> <ref> [--name N]")
+		}
+		cmd.repo, cmd.ref = pos[0], pos[1]
+
+	case "down", "open":
+		if len(rest) != 1 {
+			return nil, fmt.Errorf("%s: want <name>", cmd.verb)
+		}
+		cmd.name = rest[0]
+
+	case "ls":
+		if len(rest) != 0 {
+			return nil, errors.New("ls: takes no arguments")
+		}
+
+	default:
+		return nil, fmt.Errorf("unknown command %q", cmd.verb)
+	}
+
+	return cmd, nil
+}
