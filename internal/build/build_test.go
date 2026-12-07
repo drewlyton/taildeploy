@@ -2,6 +2,7 @@ package build
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -159,14 +160,29 @@ func TestRunFailureWritesNothing(t *testing.T) {
 func TestRunRebuildsInterrupted(t *testing.T) {
 	setHelper(t, "ok")
 
+	counter := filepath.Join(t.TempDir(), "count")
+	t.Setenv("COUNTER", counter)
+
 	ctx := context.Background()
 	buildsDir, root, dir := newRoot(t, "app", "abc123")
 
-	// A root with a checkout (src) but no .built is the "interrupted build"
-	// shape and must not be reused.
+	// A root with a checkout (src) and a stale meta.json but no .built is the
+	// "interrupted build" shape. It must be rebuilt, not reused: a build
+	// completes only when .built exists.
+	stale, err := json.Marshal(Meta{Repo: "app", Ref: "main", Commit: "abc123"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "meta.json"), stale, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
 	res, err := Run(ctx, buildsDir, "app", "abc123", Spec{Root: root, Dir: dir, Ref: "main", Command: []string{os.Args[0]}}, false)
 	if err != nil {
 		t.Fatalf("Run: %v", err)
+	}
+	if got := readCounter(t, counter); got != "1" {
+		t.Errorf("interrupted build was reused: command ran %q times, want exactly once", got)
 	}
 	if _, statErr := os.Stat(filepath.Join(root, ".built")); statErr != nil {
 		t.Errorf("interrupted build was not completed: .built missing (%v)", statErr)
