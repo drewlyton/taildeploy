@@ -146,20 +146,54 @@ func (s *Store) List() ([]Deployment, error) {
 }
 
 // Put writes the record atomically, creating name's directory if needed. It
-// does not read the existing record, so it overwrites whatever is there, as
-// creation of a fresh record must.
+// does not read the existing record to merge it, so it overwrites whatever is
+// there, as creation of a fresh record must.
+//
+// It still takes the lock and refuses to resurrect a terminal record: failed
+// and stopped are authoritative, so a Put carrying a stale non-terminal copy
+// must not reverse a concurrent stop. Update(force) is the explicit way to
+// leave a terminal state.
 func (s *Store) Put(d Deployment) error {
 	if err := validateName(d.Name); err != nil {
 		return err
 	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	release, err := lockfile.Acquire(filepath.Join(s.dir, lockName))
+	if err != nil {
+		return err
+	}
+	defer release()
+
+	if cur, err := s.read(d.Name); err == nil {
+		if cur.State.Terminal() && !d.State.Terminal() {
+			return fmt.Errorf("store: put %s: %w", d.Name, ErrTerminal)
+		}
+	} else if !errors.Is(err, ErrNotFound) {
+		return err
+	}
+
 	return s.write(d.Name, d)
 }
 
-// Delete removes the deployment's directory, including its record.
+// Delete removes the deployment's directory, including its record. It takes
+// the lock so it cannot race an Update that is mid-write.
 func (s *Store) Delete(name string) error {
 	if err := validateName(name); err != nil {
 		return err
 	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	release, err := lockfile.Acquire(filepath.Join(s.dir, lockName))
+	if err != nil {
+		return err
+	}
+	defer release()
+
 	path := s.recordPath(name)
 	if _, err := os.Stat(path); err != nil {
 		if os.IsNotExist(err) {
