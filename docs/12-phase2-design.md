@@ -68,8 +68,15 @@ The create handler does, synchronously (none of it is a build):
 6. Answer `201`, then dispatch `jobs.Run(name, fn)` where `fn` calls
    `reconcile.Up`.
 
-`redeploy` is async for the same reason (it rebuilds). It sets the record to
-`building` and dispatches `orch.Redeploy`. `stop`, `restart`, and `DELETE` are
+`redeploy` is async for the same reason (it rebuilds). Its handler atomically
+transitions the record to `building` through `store.Update` with the guard
+*inside* `fn`, then dispatches `orch.Redeploy`: the `fn` rejects `stopped` and
+`building` (already in flight) before writing `building`, so a concurrent `down`
+is never reversed and two redeploys never queue. `force=true` on that `Update`
+is what lets a `failed` (terminal) record be retried; the in-`fn` guard is what
+keeps it safe. `reconcile.Redeploy` therefore **accepts** `building` (its
+normal entry state) and rejects only `stopped`; it reads `repo`/`ref` from the
+record and calls `up(forceBuild=true)`. `stop`, `restart`, and `DELETE` are
 synchronous: none of them builds.
 
 **Relationship to Phase 3.** Phase 3's invariant 3 is "one in-flight release
