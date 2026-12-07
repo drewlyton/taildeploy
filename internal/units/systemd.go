@@ -119,10 +119,22 @@ func (m *systemdManager) Active(ctx context.Context, unit string) (bool, error) 
 	return state == "active", nil
 }
 
-// Journal returns the most recent lines of a unit's journal, newest last,
-// with timestamps and the unit prefix stripped (journalctl -o cat).
+// Journal returns the most recent lines of a unit's journal, newest last, with
+// timestamps and the unit prefix stripped (journalctl -o cat).
+//
+// It is scoped to the unit's CURRENT invocation. Journal history survives a
+// stop and start of the same unit name, so without that scope a readiness read
+// would find the "ready: " line of a previous run and report a URL for a node
+// that has not joined the tailnet at all. When the invocation id cannot be read
+// yet, it returns nothing rather than unrelated history: waiting another poll is
+// always correct, and inventing a URL never is.
 func (m *systemdManager) Journal(ctx context.Context, unit string, lines int) ([]string, error) {
-	args := []string{"--user", "-u", unit, "-o", "cat"}
+	id := m.invocationID(ctx, unit)
+	if id == "" {
+		return nil, nil
+	}
+
+	args := []string{"--user", "-u", unit, "-o", "cat", "_SYSTEMD_INVOCATION_ID=" + id}
 	if lines > 0 {
 		args = append(args, "-n", strconv.Itoa(lines))
 	}
@@ -135,6 +147,16 @@ func (m *systemdManager) Journal(ctx context.Context, unit string, lines int) ([
 		return nil, nil
 	}
 	return strings.Split(text, "\n"), nil
+}
+
+// invocationID returns the systemd invocation id of a running unit, or "" when
+// it cannot be determined (the unit is not loaded yet, or systemctl failed).
+func (m *systemdManager) invocationID(ctx context.Context, unit string) string {
+	out, err := exec.CommandContext(ctx, "systemctl", "--user", "show", unit, "-p", "InvocationID", "--value").Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
 }
 
 // Remove clears a unit's failed state (systemctl reset-failed). This is the
