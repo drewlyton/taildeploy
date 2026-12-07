@@ -47,6 +47,7 @@ on_exit() {
   # Never leave a throwaway unit behind, even on failure.
   [[ -n "$APP_UNIT" ]] && systemctl --user stop "$APP_UNIT" 2>/dev/null || true
   [[ -n "$NODE_UNIT" ]] && systemctl --user stop "$NODE_UNIT" 2>/dev/null || true
+  [[ -n "${STUB_KEY:-}" ]] && rm -f "$STUB_KEY"
   if [[ "$SUCCESS" == 1 ]]; then
     rm -rf "$STATE"
   else
@@ -64,6 +65,23 @@ unit_gone() {
   done
   return 0
 }
+
+# -- offline mode ----------------------------------------------------------
+# TAILDEPLOY_E2E_STUB=1 replaces tssp on PATH with a stub that prints the same
+# ready: line. The whole path is exercised against real systemd; only Tailscale
+# itself is replaced. A dummy auth key is created because the config requires a
+# 0600 file, which the stub never reads.
+if [[ "${TAILDEPLOY_E2E_STUB:-}" == 1 ]]; then
+  export PATH="$HERE/stub-tssp:$PATH"
+  if [[ -z "${TAILDEPLOY_AUTH_KEY_FILE:-}" ]]; then
+    STUB_KEY="$(mktemp)"
+    printf 'stub\n' > "$STUB_KEY"
+    chmod 600 "$STUB_KEY"
+    TAILDEPLOY_AUTH_KEY_FILE="$STUB_KEY"
+    export TAILDEPLOY_AUTH_KEY_FILE
+  fi
+  printf '\033[1m==> offline mode: tssp replaced by %s/stub-tssp/tssp\033[0m\n' "$HERE"
+fi
 
 # -- prerequisites ---------------------------------------------------------
 for tool in go node git curl stat tssp; do

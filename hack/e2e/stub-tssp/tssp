@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# A stub tssp for the offline end-to-end run.
+#
+# It speaks just enough of tssp's command line to stand in for the real node: it
+# parses the flags taildeploy passes, prints the "ready: <url>" and "tags: ..."
+# lines the real node prints, and then stays up so its systemd unit stays
+# active. It registers nothing and serves no traffic.
+#
+# The point is narrow and honest: it lets hack/e2e/run.sh exercise the *whole
+# taildeploy path* -- the node unit under systemd-run, the journal read, the
+# startup order, the application unit, the readiness probe, and down -- against
+# real systemd, with only Tailscale itself replaced. It is not evidence that a
+# real node comes up; nothing but a real tailnet and a second device is.
+set -euo pipefail
+
+hostname=""
+tag=""
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --hostname)
+      hostname="${2:-}"
+      shift 2
+      ;;
+    --tag)
+      tag="${2:-}"
+      shift 2
+      ;;
+    --serve | --state-dir | --authkey-file | --https | --control-url)
+      shift 2
+      ;;
+    --identity | --ephemeral | --print-url | --tcp)
+      shift
+      ;;
+    *)
+      shift
+      ;;
+  esac
+done
+
+[[ -n "$hostname" ]] || hostname="stub"
+
+# The two lines internal/nodes reads, in the shape the real node emits them.
+printf 'ready: https://%s.example.ts.net/\n' "$hostname"
+if [[ -n "$tag" ]]; then
+  printf 'tags:  %s\n' "$tag"
+fi
+printf 'stub tssp: standing in for the node; no tailnet involvement\n'
+
+# Stay up like a real node so systemctl reports the unit active.
+exec sleep infinity
