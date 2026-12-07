@@ -262,6 +262,16 @@ func TestRenderAppUnitNoCommand(t *testing.T) {
 	}
 }
 
+// TestNodeRunOptionsMatchSpike pins the node's transient systemd-run options to
+// hack/spike/run-node.sh, the executable specification for this command line.
+func TestNodeRunOptionsMatchSpike(t *testing.T) {
+	got := nodeRunOptions()
+	want := []string{"--setenv=TSSP_VERBOSE=1"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("nodeRunOptions() = %q, want %q (hack/spike/run-node.sh sets it)", got, want)
+	}
+}
+
 // TestAppRunOptions pins the systemd-run options for the application unit,
 // including that a secret EnvironmentFile is passed as `EnvironmentFile=-path`
 // (missing file tolerated) and never as a literal value in the argv.

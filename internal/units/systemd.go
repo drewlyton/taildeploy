@@ -27,7 +27,15 @@ func (m *systemdManager) RunNode(ctx context.Context, s NodeSpec) error {
 	}
 	argv := append([]string{tssp}, systemdNodeArgs(s)...)
 	m.stopAndReset(ctx, s.UnitName())
-	return m.runTransient(ctx, s.UnitName(), nil, argv)
+	return m.runTransient(ctx, s.UnitName(), nodeRunOptions(), argv)
+}
+
+// nodeRunOptions returns the systemd-run options for the node unit. It exists to
+// match hack/spike/run-node.sh, the executable specification for this command
+// line, which sets TSSP_VERBOSE=1 before reading the "ready: " line back from
+// the journal — the line internal/nodes depends on.
+func nodeRunOptions() []string {
+	return []string{"--setenv=TSSP_VERBOSE=1"}
 }
 
 // RunApp starts the application as a transient unit with the checkout as its
