@@ -4,15 +4,16 @@ The living document. Update it whenever work lands.
 
 ## Where the work is
 
-**Phase 1 — runtime, done.** One `process` deployment comes up end to end from
-the CLI against real systemd: build, a stable port block, a node whose URL is
-read back from its journal, the application started with `PUBLIC_URL`, a
-readiness probe, and `down`.
+**Phase 1 — runtime, done and verified end to end.** One `process` deployment
+comes up from the CLI against real systemd: build, a stable port block, a real
+`tssp` node whose URL is read back from its journal, the application started
+with `PUBLIC_URL`, a readiness probe, and `down`.
 
-The one thing not yet verified is the final tailnet hop: a real `tssp` node
-reachable from a second device. It needs an auth key and a second device.
-[`hack/e2e/run.sh`](../hack/e2e/run.sh) is the harness; everything up to the node
-is proven with `TAILDEPLOY_E2E_STUB=1`.
+The final hop is verified too: a deployment was reached from a **second device**
+on the tailnet at its `https://<name>.<tailnet>.ts.net` URL and served the built
+page, with the node carrying the tag its auth key carries. [`hack/e2e/run.sh`](../hack/e2e/run.sh)
+is the harness; `TAILDEPLOY_E2E_STUB=1` proves everything up to the node without
+a tailnet.
 
 ## Done
 
@@ -30,7 +31,7 @@ is proven with `TAILDEPLOY_E2E_STUB=1`.
 | `internal/nodes` | Node lifecycle; reads the URL and the applied tags from the journal. |
 | `internal/reconcile` | The one "make it live" path: build, node, app, probe, live. |
 | `cmd/taildeploy` | `build`, `up`, `down`, `ls`, `open`, with a Linger/tssp preflight. |
-| `hack/e2e/` | The fixture repo and the driver. Offline mode exercises the whole path against real systemd. |
+| `hack/e2e/` | The fixture repo and the driver. Verified: a real node, reached from a second device. Offline mode (stub node) exercises the whole path against real systemd. |
 | `internal/web` + `web/` | The embedded SPA and the Vite scaffold. Not yet wired to an API. |
 
 ## Not started
@@ -64,9 +65,10 @@ In dependency order:
 
 ## Known gaps
 
-- **The real tailnet hop is unverified.** Everything up to and including the node
-  unit is proven against real systemd; a real node reached from a second device is
-  not. Do not fake it.
+- **Reachability is verified by hand, from a managed device.** It cannot be
+  checked from the host running the node (the host cannot resolve its own node)
+  and it cannot be checked in CI. Do not build a fake for it; verify by hand and
+  say that you did.
 - **Deletion is not prompt.** A stopped node is not logged out, so control holds
   its name for roughly an hour.
 - **The build takes minutes per commit** and nothing optimises it. Deliberate;
@@ -74,5 +76,13 @@ In dependency order:
 - **`PATH` is captured from the daemon's environment.** Correct for the CLI;
   under a future `serve` daemon it is the service's `PATH`, which the operator
   must configure.
+- **The record stores the configured tag, not the one control applied.** An auth
+  key that carries a tag produces a node tagged even when the config names none,
+  and the record shows `tag: ""`. The mismatch check only fires when a tag is
+  configured. This is the Phase 6 "tag drift" task.
+- **Journal reads are invocation-scoped for a reason.** Journal history survives
+  a stop and start of a unit, so reading the `ready:` line without
+  `_SYSTEMD_INVOCATION_ID` once reported a URL for a node that never joined. Do
+  not widen that read.
 - **`hack/e2e/` and `hack/spike/` must not gain repository-specific values.** Real
   hostnames, clone URLs, and key paths go in `local/`, which is gitignored.
