@@ -4,22 +4,20 @@ The living document. Update it whenever work lands.
 
 ## Where the work is
 
-**Phase 1 — runtime, done and verified end to end.** One `process` deployment
-comes up from the CLI against real systemd: build, a stable port block, a real
-`tssp` node whose URL is read back from its journal, the application started
-with `PUBLIC_URL`, a readiness probe, and `down`.
-
-The final hop is verified too: a deployment was reached from a **second device**
-on the tailnet at its `https://<name>.<tailnet>.ts.net` URL and served the built
-page, with the node carrying the tag its auth key carries. [`hack/e2e/run.sh`](../hack/e2e/run.sh)
-is the harness; `TAILDEPLOY_E2E_STUB=1` proves everything up to the node without
-a tailnet.
+**Phase 2 — API and `serve`, done and verified end to end.** The daemon serves
+the JSON and SSE contract in [05-api.md](05-api.md) on its own tailnet node,
+and the whole system is drivable with `curl`: create a deployment (201 before
+the build), watch it move `building → starting → live` over `/api/events`,
+stream its build and app logs, restart/redeploy/stop/delete it, and kill the
+daemon while its deployments keep running. [`hack/e2e/run-api.sh`](../hack/e2e/run-api.sh)
+is the harness; `TAILDEPLOY_E2E_STUB=1` proves the whole path against real
+systemd with only `tssp` stubbed.
 
 ## Done
 
 | Thing | State |
 |---|---|
-| Specification and work plan | `docs/01`–`docs/11`. Settled. |
+| Specification and work plan | `docs/01`–`docs/12`. Settled (Phase 2 contract in [12-phase2-design.md](12-phase2-design.md)). |
 | Architecture validated end to end | `hack/spike/`, numbers in [10-spikes.md](10-spikes.md). |
 | `internal/naming` | Written and tested. 4893 real branch names, zero collisions. |
 | `internal/config` | TOML, defaults, per-repo overrides, kind derivation, validation. |
@@ -30,15 +28,19 @@ a tailnet.
 | `internal/units` | Unit templates, transient systemd control, readiness probe. |
 | `internal/nodes` | Node lifecycle; reads the URL and the applied tags from the journal. |
 | `internal/reconcile` | The one "make it live" path: build, node, app, probe, live. |
-| `cmd/taildeploy` | `build`, `up`, `down`, `ls`, `open`, with a Linger/tssp preflight. |
+| `cmd/taildeploy` | `build`, `up`, `down`, `ls`, `open`, and `serve` (the daemon on its own node), with a Linger/tssp preflight. |
 | `hack/e2e/` | The fixture repo and the driver. Verified: a real node, reached from a second device. Offline mode (stub node) exercises the whole path against real systemd. |
-| `internal/web` + `web/` | The embedded SPA and the Vite scaffold. Not yet wired to an API. |
+| `internal/web` + `web/` | The embedded SPA and the Vite scaffold, mounted at the daemon (Phase 4 writes the screens). |
+| `internal/api` | The JSON and SSE contract in [05-api.md](05-api.md), plus async create/redeploy, identity gating, and lock-free log streaming. |
+| `internal/events` | The one best-effort SSE fan-out hub; slow subscribers dropped, never blocking. |
+| `internal/jobs` | The per-name serialized job runner behind async create/redeploy. |
+| the daemon's own node | `taildeploy serve` starts its own node through `internal/nodes`, reads its URL once, serves API + UI, and shuts down gracefully leaving deployments running. |
+| `hack/e2e/run-api.sh` | The curl-driven Phase 2 harness: every endpoint, live state watching over SSE, log streaming, and deployments surviving the daemon. |
 
 ## Not started
 
 In dependency order:
 
-- `internal/api` — JSON and SSE; and `taildeploy serve`, the daemon's own node
 - the reconciler poll loop — `git ls-remote` on an interval, build-then-swap,
   crash recovery ([07-reconciler.md](07-reconciler.md))
 - `internal/static` — serving a release directory, and the `static` kind
@@ -48,12 +50,13 @@ In dependency order:
 
 ## Next three things
 
-1. **`internal/api` and `taildeploy serve`.** The UI is built against the contract
-   in [05-api.md](05-api.md) and needs the endpoints to exist.
-2. **The poll loop.** Push a commit to a tracked ref and watch it rebuild and
+1. **The poll loop.** Push a commit to a tracked ref and watch it rebuild and
    swap without the URL changing; kill the daemon mid-build and corrupt nothing.
-3. **The first real tailnet run.** `hack/e2e/run.sh` with a real auth key, opened
-   from a second device.
+   ([07-reconciler.md](07-reconciler.md))
+2. **The UI.** Point [06-ui.md](06-ui.md) at the now-existing API — the
+   endpoints it needs are live, including SSE and per-deployment logs.
+3. **The first real tailnet run.** `hack/e2e/run-api.sh` with a real auth key,
+   opened from a second device (the one hop a single host cannot check).
 
 ## Open questions
 

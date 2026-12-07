@@ -292,3 +292,76 @@ are a later phase and will pass it false.
 
 **Why.** Most applications accept a connection well before they would answer a
 health check, so requiring a health path would make it mandatory for every repo.
+
+---
+
+## Async creation: `201` before the build, via a per-name job runner
+
+**Decision.** `POST /api/deployments` writes a `building` record and answers
+`201` before the build starts. `reconcile.Up` stays synchronous; `internal/jobs`
+runs it in a goroutine, serializing per deployment name.
+
+**Why.** A build takes minutes and is triggered by a button; blocking on it is
+the wrong shape (docs/05-api.md). Keeping `Up` synchronous preserves the one
+"make it live" path and its testability. The runner is deliberately smaller than
+Phase 3's reconciler: it serializes FIFO with no queue, because the API `409`s on
+a conflicting in-flight state (`building`) before it ever enqueues. Phase 3's
+"a newer commit supersedes a queued older one" slots into this per-name seam.
+
+---
+
+## SSE events are a best-effort notification; the store is the truth
+
+**Decision.** One fan-out hub (`internal/events`) publishes every state
+transition; `Publish` never blocks and a subscriber whose buffer fills is
+dropped. The contract is that a client misses events and still converges by
+refetching `/api/deployments`.
+
+**Why.** A blocked publisher would let one slow client stall every deployment's
+progress; a dropped subscriber costs nothing because the wire contract already
+says events are a notification, not the truth. `reconcile` publishes through a
+plain `OnTransition` callback so it never learns the hub exists.
+
+---
+
+## The daemon is itself a node, through the same node path
+
+**Decision.** `taildeploy serve` starts one node fronting its own loopback
+`listen`/`http_port`, using `internal/nodes` and `internal/units` exactly as a
+deployment does (`ui_name` as hostname, state dir `nodes/ui`, stable URL). On
+shutdown it drains HTTP and stops its own node; deployments run on.
+
+**Why.** The one rule — a deployment is a local port fronted by a node — applies
+to the daemon too, so there must not be a second node mechanism. Reusing the
+phase-1 seam also inherits the journal-scoped URL read and the tag check for
+free. `ui` is reserved so the daemon's `taildeploy-ui-node` unit cannot collide
+with a deployment.
+
+---
+
+## Build output is a file; app output is scoped journald
+
+**Decision.** `stream=build` tails `<builds>/<repo>/<commit>/build.log`, written
+by `reconcile` through the existing `build.Spec.Log` writer. `stream=app` reads
+journald scoped to the unit's `_SYSTEMD_INVOCATION_ID`, never widened. The log
+paths take no store lock and no job slot.
+
+**Why.** Builds are not systemd units, so they have no journal; a file is the
+honest source for "why did the build fail". The application is supervised, so
+journald is its source — and the invocation scope is what stops a restarted unit
+from replaying history. Keeping the log path lock-free is docs/07 invariant 6: a
+`Stop` waiting on process output can never deadlock behind a log reader.
+
+---
+
+## DELETE removes the record, the block, and the node state — locally honest
+
+**Decision.** `DELETE /api/deployments/{name}` stops the units, deletes the
+record, releases the port block, removes `<state>/nodes/<name>`, and publishes
+`removed`. It deliberately does **not** remove builds or mirrors (shared, keyed
+by commit/repo).
+
+**Why.** With the record, block, and node state gone, a later create of the same
+name is a fresh deployment with a fresh URL — locally honest deletion. What it
+cannot do is force Tailscale to release the node name immediately; that reaping
+(roughly an hour) remains the Phase 6 "honest deletion" task.
