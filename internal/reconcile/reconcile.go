@@ -40,6 +40,11 @@ import (
 // system but has no reconcile path yet. Phase 1 supports only KindProcess.
 var ErrNotImplemented = errors.New("reconcile: deployment kind not implemented in phase 1")
 
+// errConcurrentStop reports that a down landed while an up was in flight and
+// won: the record became stopped (terminal) while this up was building it, and
+// a deliberate stop is never revived (docs/07 invariant 2).
+var errConcurrentStop = errors.New("reconcile: deployment was stopped by a concurrent down")
+
 // Options is everything the orchestrator needs besides the repository itself.
 // Units and Nodes are the injectable seams; Config is the only place this
 // package accepts anything config-shaped.
@@ -241,7 +246,16 @@ func (o *Orchestrator) up(ctx context.Context, repo config.Repo, ref, name strin
 	// explicit `up` redeploys over failed/stopped, which is what makes
 	// down-then-up reuse work).
 	now := time.Now()
+	// resumingStopped is the down-then-up revival: the record was ALREADY stopped
+	// when this Up started, which is explicitly permitted (docs/09 keeps the
+	// record so a later up reuses it). It is the only stopped record an up may
+	// leave stopped from; a record that became stopped mid-build is a concurrent
+	// down and is authoritative (docs/07 invariant 2).
+	resumingStopped := existing != nil && existing.State == store.StateStopped
 	setStarting := func(cur *store.Deployment) error {
+		if cur.State == store.StateStopped && !resumingStopped {
+			return errConcurrentStop
+		}
 		cur.Repo = repo.Name
 		cur.Ref = ref
 		cur.Commit = commit
@@ -254,10 +268,9 @@ func (o *Orchestrator) up(ctx context.Context, repo config.Repo, ref, name strin
 		cur.UpdatedAt = now
 		return nil
 	}
-	// force permits leaving a state this Up found terminal (the down-then-up
-	// case) but never overrides a record that became terminal while this Up was
-	// running: that is a concurrent down, and docs/07 invariant 2 makes it
-	// authoritative.
+	// force permits leaving a state this Up found terminal (the down-then-up and
+	// failed-retry cases); the in-fn guard above is what keeps a concurrent down
+	// authoritative even against that force.
 	force := existing != nil && existing.State.Terminal()
 	if existing == nil {
 		d := store.Deployment{Name: name, CreatedAt: now}
@@ -271,6 +284,15 @@ func (o *Orchestrator) up(ctx context.Context, repo config.Repo, ref, name strin
 	} else {
 		starting, err := o.store.Update(name, force, setStarting)
 		if err != nil {
+			if errors.Is(err, errConcurrentStop) {
+				// A concurrent down won the race. Tear down only what this call
+				// started (the node) and leave the record stopped: a deliberate stop
+				// is not relabelled a failure.
+				if nodeStarted {
+					_ = o.nodes.Down(ctx, spec)
+				}
+				return store.Deployment{}, fmt.Errorf("deployment %q: %w", name, errConcurrentStop)
+			}
 			return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, kind, block, fmt.Errorf("write %q starting: %w", name, err))
 		}
 		o.emit(starting)
@@ -437,6 +459,12 @@ func (o *Orchestrator) resolveName(repo config.Repo, ref, name string) (string, 
 	}
 	if naming.Slug(name) != name {
 		return "", fmt.Errorf("reconcile: deployment name %q is not a clean label (use %q); the node and unit names are derived from it verbatim", name, naming.Slug(name))
+	}
+	// "ui" is reserved for the daemon's own node unit (taildeploy-ui-node). A
+	// deployment under that name would collide with it, so refuse it here too
+	// as well as in config and the API.
+	if name == "ui" {
+		return "", fmt.Errorf("reconcile: deployment name %q is reserved for the daemon's own node", name)
 	}
 	return name, nil
 }

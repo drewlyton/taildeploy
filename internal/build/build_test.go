@@ -192,6 +192,32 @@ func TestRunRebuildsInterrupted(t *testing.T) {
 	}
 }
 
+// TestRunForceFailureRemovesMarker pins docs/07 invariant 4 for the forced
+// rebuild path: a forced build that fails must not leave the previous .built
+// marker behind, or a later Run would reuse a release whose sources the failed
+// command may have mutated.
+func TestRunForceFailureRemovesMarker(t *testing.T) {
+	ctx := context.Background()
+	buildsDir, root, dir := newRoot(t, "app", "abc123")
+	spec := Spec{Root: root, Dir: dir, Ref: "main", Command: []string{os.Args[0]}}
+
+	setHelper(t, "ok")
+	if _, err := Run(ctx, buildsDir, "app", "abc123", spec, false); err != nil {
+		t.Fatalf("initial Run: %v", err)
+	}
+	if !Exists(buildsDir, "app", "abc123") {
+		t.Fatal("initial Run did not write .built")
+	}
+
+	setHelper(t, "fail")
+	if _, err := Run(ctx, buildsDir, "app", "abc123", spec, true); err == nil {
+		t.Fatal("forced Run with failing command succeeded, want error")
+	}
+	if Exists(buildsDir, "app", "abc123") {
+		t.Fatal(".built survived a failed forced rebuild; a later Run would reuse it")
+	}
+}
+
 func TestRunReusesCompleted(t *testing.T) {
 	setHelper(t, "ok")
 

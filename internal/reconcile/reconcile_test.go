@@ -310,6 +310,68 @@ func TestUpConcurrentDownIsNotReversed(t *testing.T) {
 	}
 }
 
+// TestUpConcurrentDownNotRevivedWhenForceRetry pins the force=true half of
+// invariant 2: an up that started against a TERMINAL (failed) record must still
+// lose to a concurrent down. A failed→stopped transition is terminal-to-
+// terminal and always allowed, so the step-7 force flag would silently revive
+// it without the in-fn guard.
+func TestUpConcurrentDownNotRevivedWhenForceRetry(t *testing.T) {
+	gitAvailable(t)
+	ctx := context.Background()
+
+	stateDir := t.TempDir()
+	repoURL := newSourceRepo(t, t.TempDir())
+	cfg := &config.Config{StateDir: stateDir, Repos: []config.Repo{processRepo(repoURL)}}
+	u := newFakeUnits()
+	defer u.closeAll()
+	n := &fakeNodes{
+		active:    false,
+		upReached: make(chan struct{}, 1),
+		upBlock:   make(chan struct{}),
+	}
+	o, st, _ := newTestOrchestrator(t, cfg, u, n)
+
+	// A terminal failed record — what a redeploy/retry starts from, and why
+	// reconcile carries force=true into the step-7 write.
+	failed := store.Deployment{
+		Name: "app-main", Repo: "app", Ref: "main", Kind: "process",
+		State: store.StateFailed, Error: "previous failure",
+		URL: "https://app-main.example.ts.net", Ports: []int{32100},
+		CreatedAt: time.Now(), UpdatedAt: time.Now(),
+	}
+	if err := st.Put(failed); err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := o.Up(ctx, "app", "main", "")
+		done <- err
+	}()
+
+	<-n.upReached // Up is inside nodes.Up, before its "starting" write
+	if err := o.Down(ctx, "app-main"); err != nil {
+		t.Fatalf("Down during Up: %v", err)
+	}
+	close(n.upBlock)
+
+	err := <-done
+	if !errors.Is(err, errConcurrentStop) {
+		t.Fatalf("Up err = %v, want errConcurrentStop: the terminal-retry force must not revive a concurrent down", err)
+	}
+
+	rec, err := st.Get("app-main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.State != store.StateStopped {
+		t.Fatalf("state = %q, want %q: the concurrent down is authoritative", rec.State, store.StateStopped)
+	}
+	if len(u.runAppCalls) != 0 {
+		t.Errorf("RunApp called %d times, want 0", len(u.runAppCalls))
+	}
+}
+
 func TestUpBuildFailureLeavesFailedAndStartsNothing(t *testing.T) {
 	gitAvailable(t)
 	ctx := context.Background()

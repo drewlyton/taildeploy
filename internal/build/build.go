@@ -93,6 +93,15 @@ func Run(ctx context.Context, buildsDir, repo, commit string, spec Spec, force b
 		return Result{}, fmt.Errorf("build: create root: %w", err)
 	}
 
+	// A forced rebuild invalidates any previous result before the commands
+	// run, so a failure leaves no stale .built marker for a later caller to
+	// reuse as if freshly built. meta.json goes with it: without a marker it is
+	// never read (docs/07 invariant 4).
+	if force {
+		_ = os.Remove(marker)
+		_ = os.Remove(filepath.Join(root, metaName))
+	}
+
 	meta := Meta{
 		Repo:      repo,
 		Ref:       spec.Ref,

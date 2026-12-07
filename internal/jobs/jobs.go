@@ -24,6 +24,11 @@ type slot struct {
 }
 
 // New returns a Runner with no busy names.
+//
+// Finished per-name slots are intentionally retained: a name used once keeps a
+// small slot entry for the life of the process. Names are bounded by
+// deployments, so this is bounded and avoids the release-ordering subtlety of
+// deleting an idle slot that a waiter is about to enqueue on.
 func New() *Runner {
 	return &Runner{slots: make(map[string]*slot)}
 }

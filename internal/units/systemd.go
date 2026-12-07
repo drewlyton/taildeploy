@@ -236,6 +236,13 @@ func streamLines(ctx context.Context, r io.Reader, cancel func(), sink func(stri
 			cancel()
 			return err
 		}
+		// A cancellation can race the natural EOF: the context is done and
+		// CommandContext has killed the child, but the scanner already saw a
+		// clean close and reported nil. Report the cancellation, not "natural
+		// end", so Follow honours its contract either way.
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		return nil
 	}
 }
