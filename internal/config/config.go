@@ -73,6 +73,13 @@ type Service struct {
 	Build   Build
 	Run     Run
 	EnvFile string
+
+	// resolved records that Load has already merged the repo's overrides and
+	// the service's own overrides into Build and Run. It is what lets Kind tell
+	// a value the config deliberately cancelled (run.command = [],
+	// build.output = "") apart from one that was never set, without
+	// re-resolving the repo and resurrecting the cancelled value.
+	resolved bool
 }
 
 // Config is a fully parsed and validated configuration.
@@ -237,10 +244,14 @@ func Load(path string) (*Config, error) {
 		if s.Repo != "" {
 			if repo, ok := byName[s.Repo]; ok {
 				svc.Build, svc.Run = repo.Build, repo.Run
+				if svc.EnvFile == "" {
+					svc.EnvFile = repo.EnvFile
+				}
 			}
 		}
 		svc.Build = mergeBuildFile(svc.Build, s.Build)
 		svc.Run = mergeRunFile(svc.Run, s.Run)
+		svc.resolved = true
 		c.Services = append(c.Services, svc)
 	}
 
@@ -267,14 +278,21 @@ func (r Repo) Kind() (Kind, error) {
 	return deriveKind(r.Build, r.Run, 0, fmt.Sprintf("repo %q", r.Name))
 }
 
-// Kind derives the kind of a service, resolving the service's repo (which
-// already has defaults and its own overrides merged in) and then the service's
-// own overrides. A service without a repo resolves to nothing, so only its own
-// fields and port count. The receiver may be raw (a preview assembled from an
-// API request) or already merged; the layering is idempotent because an unset
-// field is the zero value and merely re-applies the value it would have
-// inherited.
+// Kind derives the kind of a service. A service returned by Load is already
+// resolved — its Build and Run hold the default, repo, and service overrides
+// merged in the fixed order — so this reads those fields as they are. A
+// service that did not come from Load (a preview assembled from an API request)
+// carries only its own overrides, so its repo is resolved here first.
+//
+// Deriving from the resolved fields is what makes cancellation meaningful: a
+// re-merge would resurrect run.command = [] or build.output = "", because the
+// public Build and Run structs can represent a set field but not a cancelled
+// one.
 func (s Service) Kind(c *Config) (Kind, error) {
+	if s.resolved {
+		return deriveKind(s.Build, s.Run, s.Port, fmt.Sprintf("service %q", s.Name))
+	}
+
 	var b Build
 	var run Run
 	if s.Repo != "" {
@@ -317,8 +335,8 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("service.name: %q is duplicated", s.Name)
 		}
 		seen[s.Name] = true
-		if naming.Slug(s.Name) == "" {
-			return fmt.Errorf("service.name: %q does not survive node-name sanitisation to a non-empty label", s.Name)
+		if naming.Slug(s.Name) != s.Name {
+			return fmt.Errorf("service.name: %q is not a clean label (it must equal its sanitised form %q), because the node name and systemd unit name are derived from it verbatim", s.Name, naming.Slug(s.Name))
 		}
 		if s.Repo != "" {
 			if _, ok := c.Repo(s.Repo); !ok {
@@ -374,9 +392,11 @@ func mergeRunFile(base Run, over runFile) Run {
 	return base
 }
 
-// mergeBuild and mergeRun are the same layering for the already-typed public
-// structs, where an unset field is the zero value. They are used by
-// Service.Kind, which must also work on a Service that has not been merged.
+// mergeBuild and mergeRun layer an override onto a base for the already-typed
+// public structs, where an unset field is the zero value. They are used only by
+// Service.Kind on a service that did not come from Load — a raw service has no
+// presence information, so an empty field can only mean "not set". A resolved
+// service is never re-merged, precisely because that distinction would be lost.
 func mergeBuild(base, over Build) Build {
 	if len(over.Command) > 0 {
 		base.Command = over.Command

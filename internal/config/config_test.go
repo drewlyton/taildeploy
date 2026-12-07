@@ -436,6 +436,108 @@ func TestValidateErrors(t *testing.T) {
 	}
 }
 
+func TestServiceKindHonoursCancellation(t *testing.T) {
+	key := keyFile(t, 0o600)
+
+	// A service that cancels its repo's run.command leaves the service with
+	// nothing to run. Derivation must fail rather than resurrect the repo's
+	// command by re-merging a value the config deliberately cancelled.
+	cancelRun := fmt.Sprintf(`
+state_dir     = %q
+auth_key_file = %q
+
+[[repo]]
+name = "svc"
+url  = "file:///tmp/svc.git"
+
+  [repo.run]
+  command = ["./srv"]
+
+[[service]]
+name = "cancelled"
+repo = "svc"
+
+  [service.run]
+  command = []
+`, t.TempDir(), key)
+
+	if _, err := loadDoc(t, cancelRun); err == nil || !strings.Contains(err.Error(), "cannot derive kind") {
+		t.Fatalf("Load() error = %v, want cannot derive kind", err)
+	}
+
+	// A service that cancels its repo's build.output and adopts a port is
+	// external, not the static its repo would have made it.
+	cancelOutput := fmt.Sprintf(`
+state_dir     = %q
+auth_key_file = %q
+
+[[repo]]
+name = "site"
+url  = "file:///tmp/site.git"
+
+  [repo.build]
+  output = "dist"
+
+[[service]]
+name = "adopted"
+repo = "site"
+port = 9090
+
+  [service.build]
+  output = ""
+`, t.TempDir(), key)
+
+	c, err := loadDoc(t, cancelOutput)
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if len(c.Services) != 1 {
+		t.Fatalf("services = %d, want 1", len(c.Services))
+	}
+	kind, err := c.Services[0].Kind(c)
+	if err != nil {
+		t.Fatalf("Kind() = %v", err)
+	}
+	if kind != KindExternal {
+		t.Fatalf("Kind() = %q, want %q: the repo's static output was cancelled and a port adopted", kind, KindExternal)
+	}
+}
+
+func TestServiceInheritsRepoEnvFile(t *testing.T) {
+	doc := fmt.Sprintf(`
+state_dir     = %q
+auth_key_file = %q
+
+[[repo]]
+name    = "svc"
+url     = "file:///tmp/svc.git"
+env_file = "/etc/taildeploy/svc.env"
+
+  [repo.run]
+  command = ["./srv"]
+
+[[service]]
+name = "inherits"
+repo = "svc"
+
+[[service]]
+name    = "overrides"
+repo    = "svc"
+env_file = "/etc/taildeploy/override.env"
+`, t.TempDir(), keyFile(t, 0o600))
+
+	c, err := loadDoc(t, doc)
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if got := c.Services[0].EnvFile; got != "/etc/taildeploy/svc.env" {
+		t.Errorf("service without env_file = %q, want the repo's", got)
+	}
+	if got := c.Services[1].EnvFile; got != "/etc/taildeploy/override.env" {
+		t.Errorf("service with env_file = %q, want its own override", got)
+	}
+}
+
 func TestStateDirUnwritable(t *testing.T) {
 	// state_dir pointing at a regular file cannot be created or written,
 	// regardless of whether the test runs as root.
