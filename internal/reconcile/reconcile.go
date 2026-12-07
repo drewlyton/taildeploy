@@ -51,18 +51,24 @@ type Options struct {
 	Nodes     nodes.Manager
 	BuildsDir string
 	Logf      func(format string, a ...any)
+
+	// OnTransition, when non-nil, is called exactly once after every
+	// successful state write with the record that was written. The API wires
+	// it to its event hub; reconcile itself knows nothing about events.
+	OnTransition func(d store.Deployment)
 }
 
 // Orchestrator turns a repo, ref, and name into a live deployment and back
 // into a stopped one. The zero value is not usable; obtain one with New.
 type Orchestrator struct {
-	cfg       *config.Config
-	store     *store.Store
-	ports     *ports.Allocator
-	units     units.Manager
-	nodes     nodes.Manager
-	buildsDir string
-	logf      func(format string, a ...any)
+	cfg          *config.Config
+	store        *store.Store
+	ports        *ports.Allocator
+	units        units.Manager
+	nodes        nodes.Manager
+	buildsDir    string
+	logf         func(format string, a ...any)
+	onTransition func(d store.Deployment)
 }
 
 // New builds an Orchestrator. BuildsDir defaults to <StateDir>/builds and Logf
@@ -77,13 +83,14 @@ func New(o Options) *Orchestrator {
 		logf = func(string, ...any) {}
 	}
 	return &Orchestrator{
-		cfg:       o.Config,
-		store:     o.Store,
-		ports:     o.Ports,
-		units:     o.Units,
-		nodes:     o.Nodes,
-		buildsDir: buildsDir,
-		logf:      logf,
+		cfg:          o.Config,
+		store:        o.Store,
+		ports:        o.Ports,
+		units:        o.Units,
+		nodes:        o.Nodes,
+		buildsDir:    buildsDir,
+		logf:         logf,
+		onTransition: o.OnTransition,
 	}
 }
 
@@ -96,12 +103,21 @@ func (o *Orchestrator) Up(ctx context.Context, repoName, ref, name string) (stor
 	if !ok {
 		return store.Deployment{}, fmt.Errorf("reconcile: unknown repo %q", repoName)
 	}
+	return o.up(ctx, repo, ref, name, false)
+}
+
+// up is the one code path that makes a deployment live: it resolves the name,
+// builds the commit (freshly, or in place over an existing .built marker when
+// forceBuild is set), starts the node, and brings the application up behind it.
+// Up is the public entry point (forceBuild=false) and Redeploy calls it with
+// forceBuild=true to rebuild the current commit.
+func (o *Orchestrator) up(ctx context.Context, repo config.Repo, ref, name string, forceBuild bool) (store.Deployment, error) {
 	kind, err := repo.Kind()
 	if err != nil {
-		return store.Deployment{}, fmt.Errorf("reconcile: repo %q: %w", repoName, err)
+		return store.Deployment{}, fmt.Errorf("reconcile: repo %q: %w", repo.Name, err)
 	}
 	if kind != config.KindProcess {
-		return store.Deployment{}, fmt.Errorf("%w: repo %q is %q (phase 1 supports only %q)", ErrNotImplemented, repoName, kind, config.KindProcess)
+		return store.Deployment{}, fmt.Errorf("%w: repo %q is %q (phase 1 supports only %q)", ErrNotImplemented, repo.Name, kind, config.KindProcess)
 	}
 
 	name, err = o.resolveName(repo, ref, name)
@@ -135,17 +151,31 @@ func (o *Orchestrator) Up(ctx context.Context, repoName, ref, name string) (stor
 		return store.Deployment{}, err
 	}
 	if commit == "" {
-		return store.Deployment{}, fmt.Errorf("reconcile: repo %q ref %q resolved to an empty commit", repoName, ref)
+		return store.Deployment{}, fmt.Errorf("reconcile: repo %q ref %q resolved to an empty commit", repo.Name, ref)
 	}
 
 	// Step 4: build before swap. A build failure marks the deployment failed
 	// and returns — nothing is started, and any running release is left alone.
+	//
+	// A fresh or forced build streams its output to
+	// <buildsDir>/<repo>/<commit>/build.log (created or truncated), which the
+	// API tails. When an existing .built marker is reused the file is left
+	// untouched.
 	builtNow := false
-	if !build.Exists(o.buildsDir, repo.Name, commit) {
+	marker := build.Exists(o.buildsDir, repo.Name, commit)
+	if !marker || forceBuild {
 		o.logf("reconcile: %s: building %s@%s", name, repo.Name, commit)
 		srcDir := filepath.Join(o.buildsDir, repo.Name, commit, "src")
-		if err := mirror.Checkout(ctx, commit, srcDir); err != nil {
-			return store.Deployment{}, o.markFailed(name, repo, ref, commit, kind, nil, err)
+		if !marker {
+			if err := mirror.Checkout(ctx, commit, srcDir); err != nil {
+				return store.Deployment{}, o.markFailed(name, repo, ref, commit, kind, nil, err)
+			}
+		}
+
+		logPath := filepath.Join(o.buildsDir, repo.Name, commit, "build.log")
+		logFile, err := os.Create(logPath)
+		if err != nil {
+			return store.Deployment{}, o.markFailed(name, repo, ref, commit, kind, nil, fmt.Errorf("reconcile: open build log %s: %w", logPath, err))
 		}
 		spec := build.Spec{
 			Root:    filepath.Join(o.buildsDir, repo.Name, commit),
@@ -154,9 +184,14 @@ func (o *Orchestrator) Up(ctx context.Context, repoName, ref, name string) (stor
 			Before:  repo.Build.Before,
 			Command: repo.Build.Command,
 			Output:  repo.Build.Output,
+			Log:     logFile,
 		}
-		if _, err := build.Run(ctx, o.buildsDir, repo.Name, commit, spec, false); err != nil {
-			return store.Deployment{}, o.markFailed(name, repo, ref, commit, kind, nil, err)
+		_, runErr := build.Run(ctx, o.buildsDir, repo.Name, commit, spec, forceBuild)
+		if closeErr := logFile.Close(); closeErr != nil {
+			o.logf("reconcile: %s: closing build log: %v", name, closeErr)
+		}
+		if runErr != nil {
+			return store.Deployment{}, o.markFailed(name, repo, ref, commit, kind, nil, runErr)
 		}
 		builtNow = true
 	}
@@ -232,8 +267,13 @@ func (o *Orchestrator) Up(ctx context.Context, repoName, ref, name string) (stor
 		if err := o.store.Put(d); err != nil {
 			return store.Deployment{}, fmt.Errorf("reconcile: create deployment %q: %w", name, err)
 		}
-	} else if _, err := o.store.Update(name, force, setStarting); err != nil {
-		return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, kind, block, fmt.Errorf("write %q starting: %w", name, err))
+		o.emit(d)
+	} else {
+		starting, err := o.store.Update(name, force, setStarting)
+		if err != nil {
+			return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, kind, block, fmt.Errorf("write %q starting: %w", name, err))
+		}
+		o.emit(starting)
 	}
 
 	// Step 8: start the application on the same ports, with the node's URL in
@@ -262,6 +302,7 @@ func (o *Orchestrator) Up(ctx context.Context, repoName, ref, name string) (stor
 	if err != nil {
 		return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, kind, block, err)
 	}
+	o.emit(live)
 	o.logf("reconcile: %s: live at %s", name, live.URL)
 	return live, nil
 }
@@ -286,7 +327,7 @@ func (o *Orchestrator) Down(ctx context.Context, name string) error {
 		return fmt.Errorf("reconcile: stop node for %q: %w", name, err)
 	}
 
-	_, err = o.store.Update(name, false, func(cur *store.Deployment) error {
+	stopped, err := o.store.Update(name, false, func(cur *store.Deployment) error {
 		cur.State = store.StateStopped
 		cur.Error = ""
 		cur.UpdatedAt = time.Now()
@@ -295,6 +336,7 @@ func (o *Orchestrator) Down(ctx context.Context, name string) error {
 	if err != nil {
 		return fmt.Errorf("reconcile: write %q stopped: %w", name, err)
 	}
+	o.emit(stopped)
 	return nil
 }
 
@@ -305,6 +347,83 @@ func (o *Orchestrator) Status(ctx context.Context, name string) (store.Deploymen
 		return store.Deployment{}, fmt.Errorf("reconcile: status %q: %w", name, err)
 	}
 	return d, nil
+}
+
+// Restart restarts a live process deployment's application unit. It never
+// writes state and never emits a transition: the deployment stays live and the
+// record is returned unchanged.
+func (o *Orchestrator) Restart(ctx context.Context, name string) (store.Deployment, error) {
+	rec, err := o.store.Get(name)
+	if err != nil {
+		return store.Deployment{}, fmt.Errorf("reconcile: restart %q: %w", name, err)
+	}
+	if rec.Kind != string(config.KindProcess) {
+		return store.Deployment{}, fmt.Errorf("reconcile: restart %q: kind %q is not %q", name, rec.Kind, config.KindProcess)
+	}
+	if rec.State != store.StateLive {
+		return store.Deployment{}, fmt.Errorf("reconcile: restart %q: state %q is not %q", name, rec.State, store.StateLive)
+	}
+	unit := units.AppSpec{Deployment: name}.UnitName()
+	if err := o.units.Restart(ctx, unit); err != nil {
+		return store.Deployment{}, fmt.Errorf("reconcile: restart app for %q: %w", name, err)
+	}
+	return rec, nil
+}
+
+// Redeploy rebuilds the current commit in place and swaps the application,
+// reusing the node and its URL. It refuses a deployment that does not exist,
+// is not a process, or is stopped. The building state is legal here because the
+// API sets it to building before dispatching the async job; the API's handler
+// atomically guards the conflicting states (building/starting/stopped) with a
+// 409 before it ever sets building, so a stopped record never reaches this.
+func (o *Orchestrator) Redeploy(ctx context.Context, name string) (store.Deployment, error) {
+	rec, err := o.store.Get(name)
+	if err != nil {
+		return store.Deployment{}, fmt.Errorf("reconcile: redeploy %q: %w", name, err)
+	}
+	if rec.Kind != string(config.KindProcess) {
+		return store.Deployment{}, fmt.Errorf("reconcile: redeploy %q: kind %q is not %q", name, rec.Kind, config.KindProcess)
+	}
+	if rec.State == store.StateStopped {
+		return store.Deployment{}, fmt.Errorf("reconcile: redeploy %q: state %q is not redeployable", name, rec.State)
+	}
+	repo, ok := o.cfg.Repo(rec.Repo)
+	if !ok {
+		return store.Deployment{}, fmt.Errorf("reconcile: redeploy %q: unknown repo %q", name, rec.Repo)
+	}
+	return o.up(ctx, repo, rec.Ref, name, true)
+}
+
+// Delete tears a deployment down for good: it stops the application and node
+// units (best-effort; stopping is idempotent), removes the record, releases the
+// port block, and removes the node state directory (best-effort). Builds and
+// mirrors are kept. The API publishes the "removed" event; reconcile does not.
+func (o *Orchestrator) Delete(ctx context.Context, name string) error {
+	if err := o.units.Stop(ctx, units.AppSpec{Deployment: name}.UnitName()); err != nil {
+		o.logf("reconcile: delete %q: stop app: %v", name, err)
+	}
+	if err := o.nodes.Down(ctx, nodes.Spec{Deployment: name, Name: name}); err != nil {
+		o.logf("reconcile: delete %q: stop node: %v", name, err)
+	}
+	if err := o.store.Delete(name); err != nil {
+		return fmt.Errorf("reconcile: delete %q: %w", name, err)
+	}
+	if err := o.ports.Release(name); err != nil {
+		return fmt.Errorf("reconcile: release ports for %q: %w", name, err)
+	}
+	if err := os.RemoveAll(filepath.Join(o.cfg.StateDir, "nodes", name)); err != nil {
+		o.logf("reconcile: delete %q: remove node state dir: %v", name, err)
+	}
+	return nil
+}
+
+// emit fires the OnTransition callback, if one was configured, with the record
+// that was just written. It is the seam the API uses to publish state changes
+// without this package knowing events exists.
+func (o *Orchestrator) emit(d store.Deployment) {
+	if o.onTransition != nil {
+		o.onTransition(d)
+	}
 }
 
 // resolveName derives a deployment name from repo and ref when none is given,
@@ -429,7 +548,7 @@ func (o *Orchestrator) markFailed(name string, repo config.Repo, ref, commit str
 		return nil
 	}
 
-	_, uerr := o.store.Update(name, false, setFailed)
+	updated, uerr := o.store.Update(name, false, setFailed)
 	if errors.Is(uerr, store.ErrNotFound) {
 		d := store.Deployment{Name: name, CreatedAt: now}
 		_ = setFailed(&d)
@@ -437,9 +556,12 @@ func (o *Orchestrator) markFailed(name string, repo config.Repo, ref, commit str
 			o.logf("reconcile: %s: failed to persist failed state: %v", name, perr)
 			return fmt.Errorf("deployment %q failed: %w (persisting failed state: %v)", name, cause, perr)
 		}
+		o.emit(d)
 	} else if uerr != nil {
 		o.logf("reconcile: %s: failed to persist failed state: %v", name, uerr)
 		return fmt.Errorf("deployment %q failed: %w (persisting failed state: %v)", name, cause, uerr)
+	} else {
+		o.emit(updated)
 	}
 
 	o.logf("reconcile: %s: failed: %v", name, cause)

@@ -89,6 +89,8 @@ type fakeUnits struct {
 	runAppCalls   []units.AppSpec
 	runAppErr     error
 	stopped       []string
+	restarted     []string
+	restartErr    error
 	listeners     map[string]net.Listener
 }
 
@@ -140,6 +142,15 @@ func (f *fakeUnits) Stop(ctx context.Context, unit string) error {
 		_ = ln.Close()
 		delete(f.listeners, unit)
 	}
+	return nil
+}
+
+func (f *fakeUnits) Restart(ctx context.Context, unit string) error {
+	f.restarted = append(f.restarted, unit)
+	return f.restartErr
+}
+
+func (f *fakeUnits) Follow(ctx context.Context, unit string, tail int, sink func(string) error) error {
 	return nil
 }
 
@@ -203,6 +214,13 @@ func newSourceRepo(t *testing.T, parent string) string {
 
 func newTestOrchestrator(t *testing.T, cfg *config.Config, u *fakeUnits, n *fakeNodes) (*Orchestrator, *store.Store, *ports.Allocator) {
 	t.Helper()
+	return newTestOrchestratorOpts(t, cfg, u, n, nil)
+}
+
+// newTestOrchestratorOpts is newTestOrchestrator with a hook to adjust Options
+// (for example to wire OnTransition) before New runs.
+func newTestOrchestratorOpts(t *testing.T, cfg *config.Config, u *fakeUnits, n *fakeNodes, mutate func(*Options)) (*Orchestrator, *store.Store, *ports.Allocator) {
+	t.Helper()
 	st, err := store.Open(filepath.Join(cfg.StateDir, "deployments"))
 	if err != nil {
 		t.Fatal(err)
@@ -211,7 +229,11 @@ func newTestOrchestrator(t *testing.T, cfg *config.Config, u *fakeUnits, n *fake
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(Options{Config: cfg, Store: st, Ports: pa, Units: u, Nodes: n}), st, pa
+	opts := Options{Config: cfg, Store: st, Ports: pa, Units: u, Nodes: n}
+	if mutate != nil {
+		mutate(&opts)
+	}
+	return New(opts), st, pa
 }
 
 func processRepo(url string) config.Repo {
@@ -549,5 +571,518 @@ func TestStatusReturnsStoredRecord(t *testing.T) {
 	}
 	if got.URL != want.URL || got.State != store.StateLive {
 		t.Errorf("Status = %+v, want URL %q state live", got, want.URL)
+	}
+}
+
+// TestOnTransitionFiresExactlyOncePerStateWrite pins the OnTransition contract:
+// reconcile emits exactly one transition per state write it performs (starting,
+// then live, then stopped), in order, carrying the post-write record. The API
+// owns "building", so it never appears here. Removing any emit line makes this
+// fail.
+func TestOnTransitionFiresExactlyOncePerStateWrite(t *testing.T) {
+	gitAvailable(t)
+	ctx := context.Background()
+
+	stateDir := t.TempDir()
+	repoURL := newSourceRepo(t, t.TempDir())
+	cfg := &config.Config{StateDir: stateDir, Repos: []config.Repo{processRepo(repoURL)}}
+	u := newFakeUnits()
+	defer u.closeAll()
+	url := "https://app-main.tail1234.ts.net"
+	n := &fakeNodes{urls: []string{url}}
+
+	var transitions []store.Deployment
+	o, _, _ := newTestOrchestratorOpts(t, cfg, u, n, func(o *Options) {
+		o.OnTransition = func(d store.Deployment) { transitions = append(transitions, d) }
+	})
+
+	if _, err := o.Up(ctx, "app", "main", ""); err != nil {
+		t.Fatalf("Up: %v", err)
+	}
+	if err := o.Down(ctx, "app-main"); err != nil {
+		t.Fatalf("Down: %v", err)
+	}
+
+	want := []store.State{store.StateStarting, store.StateLive, store.StateStopped}
+	got := make([]store.State, 0, len(transitions))
+	for _, d := range transitions {
+		got = append(got, d.State)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("transition states = %v, want %v", got, want)
+	}
+	for i, d := range transitions {
+		if d.Name != "app-main" {
+			t.Errorf("transition[%d].Name = %q, want %q", i, d.Name, "app-main")
+		}
+		if d.URL != url {
+			t.Errorf("transition[%d].URL = %q, want %q (the post-write record)", i, d.URL, url)
+		}
+	}
+}
+
+// TestOnTransitionFiresForFailedBuild pins the markFailed emit: a failed build
+// writes exactly one transition, the failed record.
+func TestOnTransitionFiresForFailedBuild(t *testing.T) {
+	gitAvailable(t)
+	ctx := context.Background()
+
+	stateDir := t.TempDir()
+	repoURL := newSourceRepo(t, t.TempDir())
+	repo := processRepo(repoURL)
+	repo.Build.Command = []string{"false"}
+	cfg := &config.Config{StateDir: stateDir, Repos: []config.Repo{repo}}
+	u := newFakeUnits()
+	defer u.closeAll()
+	n := &fakeNodes{}
+
+	var transitions []store.Deployment
+	o, _, _ := newTestOrchestratorOpts(t, cfg, u, n, func(o *Options) {
+		o.OnTransition = func(d store.Deployment) { transitions = append(transitions, d) }
+	})
+
+	if _, err := o.Up(ctx, "app", "main", ""); err == nil {
+		t.Fatal("Up succeeded, want build failure")
+	}
+	if len(transitions) != 1 {
+		t.Fatalf("transition count = %d, want 1 (failed)", len(transitions))
+	}
+	if transitions[0].State != store.StateFailed {
+		t.Errorf("transition state = %q, want %q", transitions[0].State, store.StateFailed)
+	}
+}
+
+// TestRestart pins the Restart contract: it restarts only the application unit
+// of a live process deployment and, on success, changes nothing (no state
+// write, no transition). It refuses a missing record and any non-live or
+// non-process record.
+func TestRestart(t *testing.T) {
+	gitAvailable(t)
+	ctx := context.Background()
+
+	newLive := func(t *testing.T) (*Orchestrator, *fakeUnits, *store.Store) {
+		t.Helper()
+		stateDir := t.TempDir()
+		repoURL := newSourceRepo(t, t.TempDir())
+		cfg := &config.Config{StateDir: stateDir, Repos: []config.Repo{processRepo(repoURL)}}
+		u := newFakeUnits()
+		n := &fakeNodes{urls: []string{"https://app-main.tail1234.ts.net"}}
+		o, st, _ := newTestOrchestrator(t, cfg, u, n)
+		t.Cleanup(u.closeAll)
+		if _, err := o.Up(ctx, "app", "main", ""); err != nil {
+			t.Fatalf("Up: %v", err)
+		}
+		return o, u, st
+	}
+
+	tests := []struct {
+		name    string
+		prepare func(t *testing.T, st *store.Store)
+		wantErr bool
+	}{
+		{name: "live process restarts without a state write"},
+		{
+			name: "failed is not live",
+			prepare: func(t *testing.T, st *store.Store) {
+				if _, err := st.Update("app-main", true, func(d *store.Deployment) error { d.State = store.StateFailed; return nil }); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantErr: true,
+		},
+		{
+			name: "stopped is not live",
+			prepare: func(t *testing.T, st *store.Store) {
+				if _, err := st.Update("app-main", true, func(d *store.Deployment) error { d.State = store.StateStopped; return nil }); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantErr: true,
+		},
+		{
+			name: "non-process kind",
+			prepare: func(t *testing.T, st *store.Store) {
+				if _, err := st.Update("app-main", true, func(d *store.Deployment) error { d.Kind = "static"; return nil }); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			o, u, st := newLive(t)
+			if tt.prepare != nil {
+				tt.prepare(t, st)
+			}
+			got, err := o.Restart(ctx, "app-main")
+			if tt.wantErr {
+				if err == nil {
+					t.Fatal("Restart succeeded, want error")
+				}
+				if len(u.restarted) != 0 {
+					t.Errorf("Restart called %d times, want 0", len(u.restarted))
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Restart: %v", err)
+			}
+			if got.State != store.StateLive {
+				t.Errorf("returned state = %q, want live (unchanged)", got.State)
+			}
+			if want := []string{"taildeploy-app-main-app"}; !reflect.DeepEqual(u.restarted, want) {
+				t.Errorf("Restart called on = %v, want %v", u.restarted, want)
+			}
+			if rec, err := st.Get("app-main"); err != nil || rec.State != store.StateLive {
+				t.Errorf("stored state = %q (err %v), want unchanged live", rec.State, err)
+			}
+		})
+	}
+
+	t.Run("missing record", func(t *testing.T) {
+		stateDir := t.TempDir()
+		cfg := &config.Config{StateDir: stateDir}
+		u := newFakeUnits()
+		defer u.closeAll()
+		o, _, _ := newTestOrchestrator(t, cfg, u, &fakeNodes{})
+
+		_, err := o.Restart(ctx, "never-deployed")
+		if !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("Restart err = %v, want ErrNotFound", err)
+		}
+		if len(u.restarted) != 0 {
+			t.Errorf("Restart called %d times, want 0", len(u.restarted))
+		}
+	})
+
+	t.Run("emits no transition", func(t *testing.T) {
+		stateDir := t.TempDir()
+		repoURL := newSourceRepo(t, t.TempDir())
+		cfg := &config.Config{StateDir: stateDir, Repos: []config.Repo{processRepo(repoURL)}}
+		u := newFakeUnits()
+		defer u.closeAll()
+		n := &fakeNodes{urls: []string{"https://app-main.tail1234.ts.net"}}
+		var transitions int
+		o, _, _ := newTestOrchestratorOpts(t, cfg, u, n, func(o *Options) {
+			o.OnTransition = func(store.Deployment) { transitions++ }
+		})
+		if _, err := o.Up(ctx, "app", "main", ""); err != nil {
+			t.Fatal(err)
+		}
+		transitions = 0
+		if _, err := o.Restart(ctx, "app-main"); err != nil {
+			t.Fatal(err)
+		}
+		if transitions != 0 {
+			t.Errorf("Restart emitted %d transitions, want 0", transitions)
+		}
+	})
+}
+
+// TestRedeployForcesRebuildAndReusesURL pins the Redeploy contract: it forces a
+// rebuild of the current commit but reuses the node and URL (the node is never
+// touched by a rebuild).
+func TestRedeployForcesRebuildAndReusesURL(t *testing.T) {
+	gitAvailable(t)
+	ctx := context.Background()
+
+	stateDir := t.TempDir()
+	repoURL := newSourceRepo(t, t.TempDir())
+	repo := processRepo(repoURL)
+	// One echo per build run, appended to a file in the checkout, so a forced
+	// rebuild is observable even though the commit did not change.
+	repo.Build.Command = []string{"sh", "-c", "echo build >> build-count.txt"}
+
+	cfg := &config.Config{StateDir: stateDir, Repos: []config.Repo{repo}}
+	u := newFakeUnits()
+	defer u.closeAll()
+	url := "https://app-main.tail1234.ts.net"
+	n := &fakeNodes{urls: []string{url}}
+	o, _, pa := newTestOrchestrator(t, cfg, u, n)
+
+	d1, err := o.Up(ctx, "app", "main", "")
+	if err != nil {
+		t.Fatalf("Up: %v", err)
+	}
+
+	d2, err := o.Redeploy(ctx, "app-main")
+	if err != nil {
+		t.Fatalf("Redeploy: %v", err)
+	}
+
+	if d2.URL != d1.URL {
+		t.Errorf("Redeploy URL = %q, want reused %q", d2.URL, d1.URL)
+	}
+	if !reflect.DeepEqual(d2.Ports, d1.Ports) {
+		t.Errorf("Redeploy ports = %v, want %v", d2.Ports, d1.Ports)
+	}
+	if d2.State != store.StateLive {
+		t.Errorf("Redeploy state = %q, want live", d2.State)
+	}
+	if n.upCalls != 1 {
+		t.Errorf("nodes.Up called %d times, want 1: the node is reused, not restarted", n.upCalls)
+	}
+	if _, ok := pa.Assigned("app-main"); !ok {
+		t.Error("port block released on redeploy; the node must be left alone")
+	}
+
+	data, err := os.ReadFile(filepath.Join(stateDir, "builds", "app", d1.Commit, "src", "build-count.txt"))
+	if err != nil {
+		t.Fatalf("read build-count.txt: %v", err)
+	}
+	if lines := strings.Split(strings.TrimSpace(string(data)), "\n"); len(lines) != 2 {
+		t.Errorf("build command ran %d times, want 2 (Up + forced Redeploy); file %q", len(lines), string(data))
+	}
+}
+
+// TestRedeployAcceptsBuilding pins that building is Redeploy's normal entry
+// state: the API sets the record to building before dispatching the async job,
+// so Redeploy must proceed (force-rebuilding) rather than refuse it.
+func TestRedeployAcceptsBuilding(t *testing.T) {
+	gitAvailable(t)
+	ctx := context.Background()
+
+	stateDir := t.TempDir()
+	repoURL := newSourceRepo(t, t.TempDir())
+	repo := processRepo(repoURL)
+	repo.Build.Command = []string{"sh", "-c", "echo build >> build-count.txt"}
+
+	cfg := &config.Config{StateDir: stateDir, Repos: []config.Repo{repo}}
+	u := newFakeUnits()
+	defer u.closeAll()
+	n := &fakeNodes{urls: []string{"https://app-main.tail1234.ts.net"}}
+	o, st, _ := newTestOrchestrator(t, cfg, u, n)
+
+	if _, err := o.Up(ctx, "app", "main", ""); err != nil {
+		t.Fatalf("Up: %v", err)
+	}
+	// The API's half of the async contract: mark building, then dispatch.
+	if _, err := st.Update("app-main", false, func(d *store.Deployment) error {
+		d.State = store.StateBuilding
+		d.Error = ""
+		return nil
+	}); err != nil {
+		t.Fatalf("mark building: %v", err)
+	}
+
+	d, err := o.Redeploy(ctx, "app-main")
+	if err != nil {
+		t.Fatalf("Redeploy on a building record: %v", err)
+	}
+	if d.State != store.StateLive {
+		t.Errorf("state after Redeploy = %q, want live", d.State)
+	}
+	data, err := os.ReadFile(filepath.Join(stateDir, "builds", "app", d.Commit, "src", "build-count.txt"))
+	if err != nil {
+		t.Fatalf("read build-count.txt: %v", err)
+	}
+	if lines := strings.Split(strings.TrimSpace(string(data)), "\n"); len(lines) != 2 {
+		t.Errorf("build command ran %d times, want 2 (Up + forced Redeploy); file %q", len(lines), string(data))
+	}
+}
+
+// TestRedeployRejectsConflictingStates pins the Redeploy validation: a
+// deployment that does not exist, is not a process, or is stopped is refused
+// without a rebuild. (building is NOT refused: the API sets building before
+// dispatching the async Redeploy, so building is Redeploy's normal entry state.)
+func TestRedeployRejectsConflictingStates(t *testing.T) {
+	gitAvailable(t)
+	ctx := context.Background()
+
+	newLive := func(t *testing.T) (*Orchestrator, *store.Store, string) {
+		t.Helper()
+		stateDir := t.TempDir()
+		repoURL := newSourceRepo(t, t.TempDir())
+		repo := processRepo(repoURL)
+		repo.Build.Command = []string{"sh", "-c", "echo build >> build-count.txt"}
+		cfg := &config.Config{StateDir: stateDir, Repos: []config.Repo{repo}}
+		u := newFakeUnits()
+		n := &fakeNodes{urls: []string{"https://app-main.tail1234.ts.net"}}
+		o, st, _ := newTestOrchestrator(t, cfg, u, n)
+		t.Cleanup(u.closeAll)
+		if _, err := o.Up(ctx, "app", "main", ""); err != nil {
+			t.Fatalf("Up: %v", err)
+		}
+		return o, st, stateDir
+	}
+
+	tests := []struct {
+		name    string
+		prepare func(t *testing.T, st *store.Store) store.State
+	}{
+		{
+			name: "stopped",
+			prepare: func(t *testing.T, st *store.Store) store.State {
+				if _, err := st.Update("app-main", true, func(d *store.Deployment) error { d.State = store.StateStopped; return nil }); err != nil {
+					t.Fatal(err)
+				}
+				return store.StateStopped
+			},
+		},
+		{
+			name: "non-process kind",
+			prepare: func(t *testing.T, st *store.Store) store.State {
+				if _, err := st.Update("app-main", true, func(d *store.Deployment) error { d.Kind = "static"; return nil }); err != nil {
+					t.Fatal(err)
+				}
+				return store.StateLive
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			o, st, stateDir := newLive(t)
+			base, err := st.Get("app-main")
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantState := tt.prepare(t, st)
+
+			if _, err := o.Redeploy(ctx, "app-main"); err == nil {
+				t.Fatal("Redeploy succeeded, want error")
+			}
+
+			if rec, err := st.Get("app-main"); err != nil || rec.State != wantState {
+				t.Errorf("state after rejected Redeploy = %q (err %v), want unchanged %q", rec.State, err, wantState)
+			}
+			// No rebuild may have run: the counter stays at the one line Up wrote.
+			data, err := os.ReadFile(filepath.Join(stateDir, "builds", "app", base.Commit, "src", "build-count.txt"))
+			if err != nil {
+				t.Fatalf("read build-count.txt: %v", err)
+			}
+			if lines := strings.Split(strings.TrimSpace(string(data)), "\n"); len(lines) != 1 {
+				t.Errorf("build ran on a rejected Redeploy: %d lines, want 1", len(lines))
+			}
+		})
+	}
+
+	t.Run("missing record", func(t *testing.T) {
+		stateDir := t.TempDir()
+		cfg := &config.Config{StateDir: stateDir, Repos: []config.Repo{processRepo(newSourceRepo(t, t.TempDir()))}}
+		u := newFakeUnits()
+		defer u.closeAll()
+		o, _, _ := newTestOrchestrator(t, cfg, u, &fakeNodes{})
+
+		_, err := o.Redeploy(ctx, "never-deployed")
+		if !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("Redeploy err = %v, want ErrNotFound", err)
+		}
+	})
+}
+
+// TestDeleteRemovesRecordPortsAndNodeState pins the Delete contract: the record
+// is gone, the port block is released, the node state dir is removed, both
+// units are stopped, and builds/mirrors survive.
+func TestDeleteRemovesRecordPortsAndNodeState(t *testing.T) {
+	gitAvailable(t)
+	ctx := context.Background()
+
+	stateDir := t.TempDir()
+	repoURL := newSourceRepo(t, t.TempDir())
+	cfg := &config.Config{StateDir: stateDir, Repos: []config.Repo{processRepo(repoURL)}}
+	u := newFakeUnits()
+	defer u.closeAll()
+	n := &fakeNodes{urls: []string{"https://app-main.tail1234.ts.net"}}
+	o, st, pa := newTestOrchestrator(t, cfg, u, n)
+
+	d, err := o.Up(ctx, "app", "main", "")
+	if err != nil {
+		t.Fatalf("Up: %v", err)
+	}
+
+	nodeDir := filepath.Join(stateDir, "nodes", "app-main")
+	if err := os.MkdirAll(nodeDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(nodeDir, "state.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := o.Delete(ctx, "app-main"); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+
+	if _, err := st.Get("app-main"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("Get after Delete = %v, want ErrNotFound", err)
+	}
+	if _, ok := pa.Assigned("app-main"); ok {
+		t.Error("port block still assigned after Delete")
+	}
+	if _, err := os.Stat(nodeDir); !os.IsNotExist(err) {
+		t.Errorf("node state dir still exists (stat err = %v)", err)
+	}
+	if want := []string{"taildeploy-app-main-app"}; !reflect.DeepEqual(u.stopped, want) {
+		t.Errorf("stopped units = %v, want %v", u.stopped, want)
+	}
+	if n.downCalls != 1 {
+		t.Errorf("nodes.Down called %d times, want 1", n.downCalls)
+	}
+
+	// Builds and mirrors are deliberately kept.
+	if !build.Exists(filepath.Join(stateDir, "builds"), "app", d.Commit) {
+		t.Error(".built marker missing after Delete; builds must not be removed")
+	}
+	if _, err := os.Stat(filepath.Join(stateDir, "mirrors")); err != nil {
+		t.Errorf("mirrors dir missing after Delete: %v", err)
+	}
+}
+
+// TestBuildLogWrittenWithCommandOutput pins the build-log contract: a fresh
+// build writes <buildsDir>/<repo>/<commit>/build.log with the command's output,
+// and reusing an existing .built marker does not touch that file.
+func TestBuildLogWrittenWithCommandOutput(t *testing.T) {
+	gitAvailable(t)
+	ctx := context.Background()
+
+	stateDir := t.TempDir()
+	repoURL := newSourceRepo(t, t.TempDir())
+	repo := processRepo(repoURL)
+	repo.Build.Command = []string{"echo", "built-marker-output"}
+	cfg := &config.Config{StateDir: stateDir, Repos: []config.Repo{repo}}
+	u := newFakeUnits()
+	defer u.closeAll()
+	n := &fakeNodes{urls: []string{"https://app-main.tail1234.ts.net"}}
+	o, _, _ := newTestOrchestrator(t, cfg, u, n)
+
+	d, err := o.Up(ctx, "app", "main", "")
+	if err != nil {
+		t.Fatalf("Up: %v", err)
+	}
+
+	logPath := filepath.Join(stateDir, "builds", "app", d.Commit, "build.log")
+	data, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatalf("read build.log: %v", err)
+	}
+	if !strings.Contains(string(data), "built-marker-output") {
+		t.Errorf("build.log does not contain command output; got %q", string(data))
+	}
+
+	// A reused build must not truncate or rewrite the log.
+	if f, err := os.OpenFile(logPath, os.O_APPEND|os.O_WRONLY, 0o644); err != nil {
+		t.Fatal(err)
+	} else {
+		if _, err := f.WriteString("sentinel\n"); err != nil {
+			f.Close()
+			t.Fatal(err)
+		}
+		f.Close()
+	}
+
+	if _, err := o.Up(ctx, "app", "main", ""); err != nil {
+		t.Fatalf("second Up (reuse): %v", err)
+	}
+	data2, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatalf("re-read build.log: %v", err)
+	}
+	if !strings.Contains(string(data2), "sentinel") {
+		t.Error("build.log was truncated/rewritten on a reused build")
+	}
+	if !strings.Contains(string(data2), "built-marker-output") {
+		t.Error("build.log lost the original build output on a reused build")
 	}
 }
