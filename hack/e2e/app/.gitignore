@@ -1,0 +1,5 @@
+# Build artifact and dependencies of the fixture app. `dist/` is produced by
+# `node build.mjs` and must never be committed — to the taildeploy repository
+# or to the throwaway fixture repo setup.sh creates from this directory.
+dist/
+node_modules/

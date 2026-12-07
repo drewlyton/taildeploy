@@ -1,0 +1,45 @@
+# Template for the end-to-end harness. This committed file contains only
+# placeholders and local paths. `hack/e2e/run.sh` substitutes the @...@ tokens
+# and writes the result to `hack/e2e/.state/taildeploy.toml` (gitignored) at
+# run time. Real values — the auth key path and the throwaway repo URL — are
+# therefore never committed. See hack/e2e/README.md.
+#
+# The tokens:
+#   @STATE_DIR@      -> hack/e2e/.state/state (absolute, made writable)
+#   @AUTH_KEY_FILE@  -> $TAILDEPLOY_AUTH_KEY_FILE (reusable auth key, mode 0600)
+#   @REPO_URL@       -> file://<path-to>/repo.git created by setup.sh
+
+state_dir     = "@STATE_DIR@"
+auth_key_file = "@AUTH_KEY_FILE@"
+
+# No `tag` is set: a tag the tailnet's ACL does not allow would fail the
+# deploy. Drop a full override at hack/e2e/local/taildeploy.toml if you want to
+# exercise tags (that path is gitignored).
+
+# A `process` deployment: a non-empty run.command is what makes it `process`.
+# Commands are argv arrays, never shell strings.
+[defaults.build]
+command = ["node", "build.mjs"]
+output  = ""
+
+[defaults.run]
+ports  = 1
+health = "/"
+
+[[repo]]
+name = "fixture"
+url  = "@REPO_URL@"
+
+  [repo.build]
+  command = ["node", "build.mjs"]
+
+  [repo.run]
+  command = ["node", "server.mjs"]
+  ports   = 1
+  health  = "/"
+
+# No [[service]] entries: Phase 1 deploys on demand with the CLI, not from
+# declared services. The equivalent invocation, which run.sh performs, is:
+#
+#   taildeploy -config hack/e2e/.state/taildeploy.toml up fixture feature/x
+#   taildeploy -config hack/e2e/.state/taildeploy.toml down <name>

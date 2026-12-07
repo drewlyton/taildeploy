@@ -1,0 +1,9 @@
+{
+  "name": "taildeploy-e2e-fixture",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Fixture application for the taildeploy end-to-end harness: a real build step and a real start step, with no external dependencies.",
+  "scripts": {
+    "build": "node build.mjs"
+  }
+}
