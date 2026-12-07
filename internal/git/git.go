@@ -86,18 +86,31 @@ func (m Mirror) fetch(ctx context.Context) error {
 
 // Resolve returns the object id the remote currently has for ref.
 //
-// It asks the remote (not the mirror) so the answer is always current. The
-// ref is tried as given, then as a branch, then as a tag, so both "main" and
-// "refs/heads/main" resolve and a bare name prefers a branch over a same-named
-// tag when the remote has both. If none exist, Resolve returns ErrNoRef.
+// It asks the remote (not the mirror) so the answer is always current. A bare
+// name is matched as refs/heads/<ref> and then refs/tags/<ref>, so both "main"
+// and "refs/heads/main" resolve and a branch wins over a same-named tag; a
+// fully qualified refs/... is matched verbatim. The returned ref names are
+// compared exactly, so a glob metacharacter in the ref cannot match something
+// else. If none exist, Resolve returns ErrNoRef.
 func (m Mirror) Resolve(ctx context.Context, ref string) (string, error) {
-	for _, candidate := range []string{ref, "refs/heads/" + ref, "refs/tags/" + ref} {
-		lines, err := m.lsRemote(ctx, candidate)
+	candidates := []string{ref}
+	if !strings.HasPrefix(ref, "refs/") {
+		candidates = []string{"refs/heads/" + ref, "refs/tags/" + ref}
+	}
+
+	var lines []string
+	for _, c := range candidates {
+		l, err := m.lsRemote(ctx, c)
 		if err != nil {
 			return "", err
 		}
-		if len(lines) > 0 {
-			return firstSHA(lines), nil
+		lines = append(lines, l...)
+	}
+	// Preference order is head then tag, applied by exact match here rather
+	// than relying on ls-remote's sort order.
+	for _, c := range candidates {
+		if sha := shaForRef(lines, c); sha != "" {
+			return sha, nil
 		}
 	}
 	return "", ErrNoRef
@@ -180,8 +193,14 @@ func (m Mirror) archive(ctx context.Context, sha, dest string) error {
 
 	if err := extract.Run(); err != nil {
 		pr.Close() // unblock archive if extract exited before consuming all input
-		<-done
-		return fmt.Errorf("git: extract checkout: %w: %s", err, strings.TrimSpace(extractErr.String()))
+		arcErr := <-done
+		msg := fmt.Sprintf("git: extract checkout: %v: %s", err, strings.TrimSpace(extractErr.String()))
+		if arcErr != nil {
+			// tar commonly fails with a bare "unexpected EOF"; the archive
+			// error is the one that names the real cause.
+			msg += fmt.Sprintf(" (archive: %v: %s)", arcErr, strings.TrimSpace(archiveErr.String()))
+		}
+		return errors.New(msg)
 	}
 	if err := <-done; err != nil {
 		return fmt.Errorf("git: archive %s: %w: %s", sha, err, strings.TrimSpace(archiveErr.String()))
@@ -209,16 +228,16 @@ func (m Mirror) lsRemote(ctx context.Context, pattern string) ([]string, error) 
 	return lines, nil
 }
 
-// firstSHA extracts the object id from the first ls-remote output line.
-func firstSHA(lines []string) string {
-	if len(lines) == 0 {
-		return ""
+// shaForRef returns the object id of an exact ref name in ls-remote output,
+// or "".
+func shaForRef(lines []string, ref string) string {
+	for _, line := range lines {
+		fields := strings.Fields(line)
+		if len(fields) >= 2 && fields[1] == ref {
+			return fields[0]
+		}
 	}
-	fields := strings.Fields(lines[0])
-	if len(fields) == 0 {
-		return ""
-	}
-	return fields[0]
+	return ""
 }
 
 // runGit executes a command with stderr captured for error reporting. When
