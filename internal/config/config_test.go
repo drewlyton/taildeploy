@@ -246,6 +246,52 @@ url  = "git@example.com:a/app.git"
 	}
 }
 
+func TestHTTPPort(t *testing.T) {
+	stateDir := t.TempDir()
+	key := keyFile(t, 0o600)
+
+	tests := []struct {
+		name     string
+		listen   string // empty omits the key
+		httpPort string // empty omits the key
+		want     int
+		wantErr  string
+	}{
+		{"default from default listen", "", "", 8080, ""},
+		{"default from listen port", "127.0.0.1:9999", "", 9999, ""},
+		{"explicit http_port wins", "127.0.0.1:8080", "7000", 7000, ""},
+		{"listen without port", "127.0.0.1", "", 0, "listen"},
+		{"listen with non-numeric port", "127.0.0.1:http", "", 0, "listen"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var b strings.Builder
+			fmt.Fprintf(&b, "state_dir = %q\nauth_key_file = %q\n", stateDir, key)
+			if tc.listen != "" {
+				fmt.Fprintf(&b, "listen = %q\n", tc.listen)
+			}
+			if tc.httpPort != "" {
+				fmt.Fprintf(&b, "http_port = %s\n", tc.httpPort)
+			}
+
+			c, err := loadDoc(t, b.String())
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("Load() error = %v, want naming %q", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Load() unexpected error: %v", err)
+			}
+			if c.HTTPPort != tc.want {
+				t.Fatalf("HTTPPort = %d, want %d", c.HTTPPort, tc.want)
+			}
+		})
+	}
+}
+
 func TestPollIntervalParsing(t *testing.T) {
 	stateDir := t.TempDir()
 	key := keyFile(t, 0o600)
@@ -408,6 +454,11 @@ func TestValidateErrors(t *testing.T) {
 			"name does not survive sanitisation",
 			func(_ *testing.T, c *Config) { c.Services = []Service{{Name: "///", Port: 1}} },
 			"service.name",
+		},
+		{
+			"reserved service name ui",
+			func(_ *testing.T, c *Config) { c.Services = []Service{{Name: "ui", Port: 9090}} },
+			`"ui" is reserved`,
 		},
 		{
 			"undefined repo",

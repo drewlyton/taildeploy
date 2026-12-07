@@ -16,7 +16,9 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/BurntSushi/toml"
@@ -86,6 +88,7 @@ type Service struct {
 type Config struct {
 	StateDir    string
 	Listen      string
+	HTTPPort    int
 	UIName      string
 	AuthKeyFile string
 	Tag         string
@@ -114,6 +117,7 @@ type Config struct {
 type fileConfig struct {
 	StateDir     string        `toml:"state_dir"`
 	Listen       string        `toml:"listen"`
+	HTTPPort     int           `toml:"http_port"`
 	UIName       string        `toml:"ui_name"`
 	AuthKeyFile  string        `toml:"auth_key_file"`
 	Tag          string        `toml:"tag"`
@@ -175,6 +179,7 @@ func Load(path string) (*Config, error) {
 	c := &Config{
 		StateDir:    raw.StateDir,
 		Listen:      raw.Listen,
+		HTTPPort:    raw.HTTPPort,
 		UIName:      raw.UIName,
 		AuthKeyFile: raw.AuthKeyFile,
 		Tag:         raw.Tag,
@@ -188,6 +193,21 @@ func Load(path string) (*Config, error) {
 	if c.Listen == "" {
 		c.Listen = "127.0.0.1:8080"
 	}
+	// http_port defaults to the port part of listen, whose own default has
+	// just been applied. listen must always parse as host:port: the daemon
+	// binds to it even when http_port is set explicitly.
+	_, port, err := net.SplitHostPort(c.Listen)
+	if err != nil {
+		return nil, fmt.Errorf("listen: %q is not host:port: %w", c.Listen, err)
+	}
+	if c.HTTPPort == 0 {
+		p, err := strconv.Atoi(port)
+		if err != nil {
+			return nil, fmt.Errorf("listen: %q: port %q is not numeric: %w", c.Listen, port, err)
+		}
+		c.HTTPPort = p
+	}
+
 	if c.UIName == "" {
 		c.UIName = "taildeploy"
 	}
@@ -330,6 +350,9 @@ func (c *Config) Validate() error {
 	for _, s := range c.Services {
 		if s.Name == "" {
 			return errors.New("service.name: is required")
+		}
+		if s.Name == "ui" {
+			return errors.New(`service.name: "ui" is reserved for the daemon's own node`)
 		}
 		if seen[s.Name] {
 			return fmt.Errorf("service.name: %q is duplicated", s.Name)
