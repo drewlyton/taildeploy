@@ -1,0 +1,10 @@
+This file exists so `//go:embed all:dist` compiles on a machine with no Node
+installed. Everything else in this directory is build output and is gitignored.
+
+To build the frontend:
+
+    cd web && npm ci && npm run build
+
+or, from the repository root:
+
+    make web

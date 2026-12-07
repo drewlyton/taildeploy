@@ -1,0 +1,103 @@
+import type {
+  ApiErrorBody,
+  Deployment,
+  Me,
+  RefsResponse,
+  Repo,
+} from './types'
+
+/** A non-2xx response, carrying the API's error code so callers can branch. */
+export class ApiFailure extends Error {
+  readonly status: number
+  readonly code: string
+
+  constructor(status: number, code: string, message: string) {
+    super(message)
+    this.name = 'ApiFailure'
+    this.status = status
+    this.code = code
+  }
+}
+
+function errorMessage(err: unknown): string {
+  if (err instanceof ApiFailure) return err.message
+  if (err instanceof Error) return err.message
+  return String(err)
+}
+
+export { errorMessage }
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, {
+    ...init,
+    headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
+  })
+
+  if (res.status === 204) {
+    return undefined as T
+  }
+
+  const text = await res.text()
+  let parsed: unknown
+  if (text !== '') {
+    try {
+      parsed = JSON.parse(text)
+    } catch {
+      parsed = undefined
+    }
+  }
+
+  if (!res.ok) {
+    const body = parsed as { error?: ApiErrorBody } | undefined
+    throw new ApiFailure(
+      res.status,
+      body?.error?.code ?? 'unknown',
+      body?.error?.message ?? res.statusText,
+    )
+  }
+
+  return parsed as T
+}
+
+function enc(s: string): string {
+  return encodeURIComponent(s)
+}
+
+export const api = {
+  me: () => request<Me>('/api/me'),
+
+  repos: async (): Promise<Repo[]> => {
+    const r = await request<Repo[]>('/api/repos')
+    return r ?? []
+  },
+
+  refs: async (repo: string): Promise<string[]> => {
+    const r = await request<RefsResponse>(`/api/repos/${enc(repo)}/refs`)
+    return r?.refs ?? []
+  },
+
+  deployments: async (): Promise<Deployment[]> => {
+    const d = await request<Deployment[]>('/api/deployments')
+    return d ?? []
+  },
+
+  deployment: (name: string) => request<Deployment>(`/api/deployments/${enc(name)}`),
+
+  create: (repo: string, ref: string, name: string) =>
+    request<Deployment>('/api/deployments', {
+      method: 'POST',
+      body: JSON.stringify(name === '' ? { repo, ref } : { repo, ref, name }),
+    }),
+
+  restart: (name: string) =>
+    request<Deployment>(`/api/deployments/${enc(name)}/restart`, { method: 'POST' }),
+
+  redeploy: (name: string) =>
+    request<Deployment>(`/api/deployments/${enc(name)}/redeploy`, { method: 'POST' }),
+
+  stop: (name: string) =>
+    request<Deployment>(`/api/deployments/${enc(name)}/stop`, { method: 'POST' }),
+
+  remove: (name: string) =>
+    request<void>(`/api/deployments/${enc(name)}`, { method: 'DELETE' }),
+}
