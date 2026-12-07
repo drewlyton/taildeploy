@@ -172,8 +172,13 @@ func (o *Orchestrator) Up(ctx context.Context, repoName, ref, name string) (stor
 
 	// Step 6: start the node only when it is not already active with a known
 	// stored URL. Read the URL (and applied tags) back, never predict them.
+	//
+	// nodeStarted marks that this call put a node unit in motion, so a later
+	// failure tears it down again. A node that was already serving a release is
+	// left alone.
 	spec := o.nodeSpec(name, block[0])
 	url := ""
+	nodeStarted := false
 	if existing != nil && existing.URL != "" {
 		if active, aerr := o.nodes.Active(ctx, spec); aerr == nil && active {
 			url = existing.URL
@@ -181,16 +186,17 @@ func (o *Orchestrator) Up(ctx context.Context, repoName, ref, name string) (stor
 		}
 	}
 	if url == "" {
+		nodeStarted = true
 		ready, err := o.nodes.Up(ctx, spec)
 		if err != nil {
-			return store.Deployment{}, o.markFailed(name, repo, ref, commit, kind, block, err)
+			return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, kind, block, err)
 		}
 		if err := nodes.CheckTag(o.cfg.Tag, ready.Tags); err != nil {
-			return store.Deployment{}, o.markFailed(name, repo, ref, commit, kind, block, err)
+			return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, kind, block, err)
 		}
 		if ready.URL == "" {
 			err := fmt.Errorf("reconcile: node %q reported an empty URL", name)
-			return store.Deployment{}, o.markFailed(name, repo, ref, commit, kind, block, err)
+			return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, kind, block, err)
 		}
 		url = ready.URL
 	}
@@ -213,6 +219,11 @@ func (o *Orchestrator) Up(ctx context.Context, repoName, ref, name string) (stor
 		cur.UpdatedAt = now
 		return nil
 	}
+	// force permits leaving a state this Up found terminal (the down-then-up
+	// case) but never overrides a record that became terminal while this Up was
+	// running: that is a concurrent down, and docs/07 invariant 2 makes it
+	// authoritative.
+	force := existing != nil && existing.State.Terminal()
 	if existing == nil {
 		d := store.Deployment{Name: name, CreatedAt: now}
 		if err := setStarting(&d); err != nil {
@@ -221,29 +232,25 @@ func (o *Orchestrator) Up(ctx context.Context, repoName, ref, name string) (stor
 		if err := o.store.Put(d); err != nil {
 			return store.Deployment{}, fmt.Errorf("reconcile: create deployment %q: %w", name, err)
 		}
-	} else {
-		if _, err := o.store.Update(name, true, setStarting); err != nil {
-			return store.Deployment{}, fmt.Errorf("reconcile: write %q starting: %w", name, err)
-		}
+	} else if _, err := o.store.Update(name, force, setStarting); err != nil {
+		return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, kind, block, fmt.Errorf("write %q starting: %w", name, err))
 	}
 
 	// Step 8: start the application on the same ports, with the node's URL in
 	// its environment.
 	if err := o.runApp(ctx, repo, name, commit, block, url); err != nil {
-		o.stopApp(ctx, name)
-		return store.Deployment{}, o.markFailed(name, repo, ref, commit, kind, block, err)
+		return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, kind, block, err)
 	}
 
-	// Step 9: probe readiness. Any failure from here on stops the app and
-	// marks the deployment failed.
+	// Step 9: probe readiness. Any failure from here tears the deployment down
+	// again and marks it failed.
 	if err := units.Probe(ctx, block[0], repo.Run.Health, 30*time.Second); err != nil {
-		o.stopApp(ctx, name)
-		return store.Deployment{}, o.markFailed(name, repo, ref, commit, kind, block, err)
+		return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, kind, block, err)
 	}
 
 	// Step 10: live.
 	liveNow := time.Now()
-	live, err := o.store.Update(name, true, func(cur *store.Deployment) error {
+	live, err := o.store.Update(name, false, func(cur *store.Deployment) error {
 		cur.State = store.StateLive
 		cur.Error = ""
 		cur.UpdatedAt = liveNow
@@ -253,8 +260,7 @@ func (o *Orchestrator) Up(ctx context.Context, repoName, ref, name string) (stor
 		return nil
 	})
 	if err != nil {
-		o.stopApp(ctx, name)
-		return store.Deployment{}, o.markFailed(name, repo, ref, commit, kind, block, err)
+		return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, kind, block, err)
 	}
 	o.logf("reconcile: %s: live at %s", name, live.URL)
 	return live, nil
@@ -373,6 +379,20 @@ func (o *Orchestrator) stopApp(ctx context.Context, name string) {
 	_ = o.units.Stop(ctx, units.AppSpec{Deployment: name}.UnitName())
 }
 
+// fail tears down whatever this Up started and records the failure. Stopping
+// the application is best-effort and idempotent; the node is torn down only
+// when this call started it, so a node that was already serving a release is
+// left alone. It returns the wrapped cause for the caller to surface.
+func (o *Orchestrator) fail(ctx context.Context, name string, nodeSpec nodes.Spec, nodeStarted bool, repo config.Repo, ref, commit string, kind config.Kind, block []int, cause error) error {
+	o.stopApp(ctx, name)
+	if nodeStarted {
+		if err := o.nodes.Down(ctx, nodeSpec); err != nil {
+			o.logf("reconcile: %s: stopping node after failure: %v", name, err)
+		}
+	}
+	return o.markFailed(name, repo, ref, commit, kind, block, cause)
+}
+
 // markFailed persists state "failed" with cause, merging into an existing
 // record (never clobbering its URL) and creating one when none exists. A fail
 // write targets a terminal state, so it never needs the force flag. It returns
@@ -380,6 +400,11 @@ func (o *Orchestrator) stopApp(ctx context.Context, name string) {
 func (o *Orchestrator) markFailed(name string, repo config.Repo, ref, commit string, kind config.Kind, block []int, cause error) error {
 	now := time.Now()
 	setFailed := func(cur *store.Deployment) error {
+		if cur.State == store.StateStopped {
+			// A concurrent down won the race. A deliberate stop is not
+			// relabelled a failure.
+			return nil
+		}
 		cur.Repo = repo.Name
 		cur.Ref = ref
 		cur.Commit = commit

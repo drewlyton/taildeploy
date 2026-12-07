@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/drewlyton/taildeploy/internal/build"
 	"github.com/drewlyton/taildeploy/internal/config"
@@ -32,6 +33,12 @@ type fakeNodes struct {
 	upErr     error
 	active    bool
 	specsSeen []nodes.Spec
+
+	// upReached, when non-nil, is signalled once Up has been entered, and
+	// upBlock, when non-nil, is waited on before Up returns — together they let
+	// a test hold an Up in flight while something else races it.
+	upReached chan struct{}
+	upBlock   chan struct{}
 }
 
 var _ nodes.Manager = (*fakeNodes)(nil)
@@ -39,6 +46,16 @@ var _ nodes.Manager = (*fakeNodes)(nil)
 func (f *fakeNodes) Up(ctx context.Context, s nodes.Spec) (nodes.Ready, error) {
 	f.upCalls++
 	f.specsSeen = append(f.specsSeen, s)
+	if f.upReached != nil {
+		f.upReached <- struct{}{}
+	}
+	if f.upBlock != nil {
+		select {
+		case <-f.upBlock:
+		case <-ctx.Done():
+			return nodes.Ready{}, ctx.Err()
+		}
+	}
 	if f.upErr != nil {
 		return nodes.Ready{}, f.upErr
 	}
@@ -214,6 +231,63 @@ func processRepo(url string) config.Repo {
 
 // --- tests -----------------------------------------------------------------
 
+// TestUpConcurrentDownIsNotReversed pins docs/07 invariant 2: a down that lands
+// while an up is in flight is authoritative, and the up must not resurrect the
+// deployment by force-writing past the terminal state.
+func TestUpConcurrentDownIsNotReversed(t *testing.T) {
+	gitAvailable(t)
+	ctx := context.Background()
+
+	stateDir := t.TempDir()
+	repoURL := newSourceRepo(t, t.TempDir())
+	cfg := &config.Config{StateDir: stateDir, Repos: []config.Repo{processRepo(repoURL)}}
+	u := newFakeUnits()
+	defer u.closeAll()
+	n := &fakeNodes{
+		active:    false, // force Up down the node path, so it stops inside Up
+		upReached: make(chan struct{}, 1),
+		upBlock:   make(chan struct{}),
+	}
+	o, st, _ := newTestOrchestrator(t, cfg, u, n)
+
+	// A live deployment, as a redeploy would find.
+	live := store.Deployment{
+		Name: "app-main", Repo: "app", Ref: "main", Kind: "process",
+		State: store.StateLive, URL: "https://app-main.example.ts.net",
+		Ports: []int{32100}, CreatedAt: time.Now(), UpdatedAt: time.Now(),
+	}
+	if err := st.Put(live); err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := o.Up(ctx, "app", "main", "")
+		done <- err
+	}()
+
+	<-n.upReached // Up is inside nodes.Up, before its "starting" write
+	if err := o.Down(ctx, "app-main"); err != nil {
+		t.Fatalf("Down during Up: %v", err)
+	}
+	close(n.upBlock) // let Up continue into its state write
+
+	if err := <-done; err == nil {
+		t.Fatal("Up succeeded, want it to lose to the concurrent down")
+	}
+
+	rec, err := st.Get("app-main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.State != store.StateStopped {
+		t.Fatalf("state = %q, want %q: a concurrent down must not be reversed", rec.State, store.StateStopped)
+	}
+	if len(u.runAppCalls) != 0 {
+		t.Errorf("RunApp called %d times, want 0", len(u.runAppCalls))
+	}
+}
+
 func TestUpBuildFailureLeavesFailedAndStartsNothing(t *testing.T) {
 	gitAvailable(t)
 	ctx := context.Background()
@@ -282,6 +356,9 @@ func TestUpNodeNeverReadyLeavesFailedAndStartsNoApp(t *testing.T) {
 	}
 	if n.upCalls != 1 {
 		t.Errorf("nodes.Up called %d times, want 1", n.upCalls)
+	}
+	if n.downCalls == 0 {
+		t.Error("nodes.Down not called: the half-started node was left running")
 	}
 }
 
