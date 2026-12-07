@@ -372,6 +372,57 @@ func TestUpConcurrentDownNotRevivedWhenForceRetry(t *testing.T) {
 	}
 }
 
+// TestUpDoesNotResurrectAfterDelete pins the other half of docs/07 invariant 2:
+// an up whose record is deleted mid-flight (a concurrent DELETE) must not write
+// a fresh failed record afterwards — a record that never existed is the only
+// case a failed record may be created for.
+func TestUpDoesNotResurrectAfterDelete(t *testing.T) {
+	gitAvailable(t)
+	ctx := context.Background()
+
+	stateDir := t.TempDir()
+	repoURL := newSourceRepo(t, t.TempDir())
+	cfg := &config.Config{StateDir: stateDir, Repos: []config.Repo{processRepo(repoURL)}}
+	u := newFakeUnits()
+	defer u.closeAll()
+	n := &fakeNodes{
+		active:    false,
+		upReached: make(chan struct{}, 1),
+		upBlock:   make(chan struct{}),
+	}
+	o, st, _ := newTestOrchestrator(t, cfg, u, n)
+
+	// The API writes building before dispatch, so up sees an existing record.
+	seed := store.Deployment{
+		Name: "app-main", Repo: "app", Ref: "main", Kind: "process",
+		State: store.StateBuilding, URL: "https://app-main.example.ts.net",
+		Ports: []int{32100}, CreatedAt: time.Now(), UpdatedAt: time.Now(),
+	}
+	if err := st.Put(seed); err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := o.Up(ctx, "app", "main", "")
+		done <- err
+	}()
+
+	<-n.upReached // inside nodes.Up; the record still exists here
+	if err := o.Delete(ctx, "app-main"); err != nil {
+		t.Fatalf("Delete during Up: %v", err)
+	}
+	close(n.upBlock)
+
+	if err := <-done; err == nil {
+		t.Fatal("Up succeeded, want it to lose to the concurrent delete")
+	}
+
+	if _, err := st.Get("app-main"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("record after the lost Up = %v, want ErrNotFound: a delete must not be resurrected", err)
+	}
+}
+
 func TestUpBuildFailureLeavesFailedAndStartsNothing(t *testing.T) {
 	gitAvailable(t)
 	ctx := context.Background()

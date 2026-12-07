@@ -138,6 +138,11 @@ func runServe(cmd *command, stdout, stderr io.Writer) error {
 
 	select {
 	case <-sigCh:
+		// Close the hub before draining: an idle /api/events or streaming-log
+		// client never becomes idle on its own, and closing the hub is what lets
+		// the SSE handler fall out of its loop (docs/12 §6). Close is idempotent,
+		// so the deferred Close below is harmless.
+		hub.Close()
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(ctx)

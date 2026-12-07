@@ -173,14 +173,14 @@ func (o *Orchestrator) up(ctx context.Context, repo config.Repo, ref, name strin
 		srcDir := filepath.Join(o.buildsDir, repo.Name, commit, "src")
 		if !marker {
 			if err := mirror.Checkout(ctx, commit, srcDir); err != nil {
-				return store.Deployment{}, o.markFailed(name, repo, ref, commit, kind, nil, err)
+				return store.Deployment{}, o.markFailed(name, repo, ref, commit, kind, nil, existing != nil, err)
 			}
 		}
 
 		logPath := filepath.Join(o.buildsDir, repo.Name, commit, "build.log")
 		logFile, err := os.Create(logPath)
 		if err != nil {
-			return store.Deployment{}, o.markFailed(name, repo, ref, commit, kind, nil, fmt.Errorf("reconcile: open build log %s: %w", logPath, err))
+			return store.Deployment{}, o.markFailed(name, repo, ref, commit, kind, nil, existing != nil, fmt.Errorf("reconcile: open build log %s: %w", logPath, err))
 		}
 		spec := build.Spec{
 			Root:    filepath.Join(o.buildsDir, repo.Name, commit),
@@ -196,7 +196,7 @@ func (o *Orchestrator) up(ctx context.Context, repo config.Repo, ref, name strin
 			o.logf("reconcile: %s: closing build log: %v", name, closeErr)
 		}
 		if runErr != nil {
-			return store.Deployment{}, o.markFailed(name, repo, ref, commit, kind, nil, runErr)
+			return store.Deployment{}, o.markFailed(name, repo, ref, commit, kind, nil, existing != nil, runErr)
 		}
 		builtNow = true
 	}
@@ -229,14 +229,14 @@ func (o *Orchestrator) up(ctx context.Context, repo config.Repo, ref, name strin
 		nodeStarted = true
 		ready, err := o.nodes.Up(ctx, spec)
 		if err != nil {
-			return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, kind, block, err)
+			return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, kind, block, existing != nil, err)
 		}
 		if err := nodes.CheckTag(o.cfg.Tag, ready.Tags); err != nil {
-			return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, kind, block, err)
+			return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, kind, block, existing != nil, err)
 		}
 		if ready.URL == "" {
 			err := fmt.Errorf("reconcile: node %q reported an empty URL", name)
-			return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, kind, block, err)
+			return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, kind, block, existing != nil, err)
 		}
 		url = ready.URL
 	}
@@ -293,7 +293,7 @@ func (o *Orchestrator) up(ctx context.Context, repo config.Repo, ref, name strin
 				}
 				return store.Deployment{}, fmt.Errorf("deployment %q: %w", name, errConcurrentStop)
 			}
-			return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, kind, block, fmt.Errorf("write %q starting: %w", name, err))
+			return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, kind, block, existing != nil, fmt.Errorf("write %q starting: %w", name, err))
 		}
 		o.emit(starting)
 	}
@@ -301,13 +301,13 @@ func (o *Orchestrator) up(ctx context.Context, repo config.Repo, ref, name strin
 	// Step 8: start the application on the same ports, with the node's URL in
 	// its environment.
 	if err := o.runApp(ctx, repo, name, commit, block, url); err != nil {
-		return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, kind, block, err)
+		return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, kind, block, existing != nil, err)
 	}
 
 	// Step 9: probe readiness. Any failure from here tears the deployment down
 	// again and marks it failed.
 	if err := units.Probe(ctx, block[0], repo.Run.Health, 30*time.Second); err != nil {
-		return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, kind, block, err)
+		return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, kind, block, existing != nil, err)
 	}
 
 	// Step 10: live.
@@ -322,7 +322,7 @@ func (o *Orchestrator) up(ctx context.Context, repo config.Repo, ref, name strin
 		return nil
 	})
 	if err != nil {
-		return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, kind, block, err)
+		return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, kind, block, existing != nil, err)
 	}
 	o.emit(live)
 	o.logf("reconcile: %s: live at %s", name, live.URL)
@@ -539,26 +539,32 @@ func (o *Orchestrator) stopApp(ctx context.Context, name string) {
 // the application is best-effort and idempotent; the node is torn down only
 // when this call started it, so a node that was already serving a release is
 // left alone. It returns the wrapped cause for the caller to surface.
-func (o *Orchestrator) fail(ctx context.Context, name string, nodeSpec nodes.Spec, nodeStarted bool, repo config.Repo, ref, commit string, kind config.Kind, block []int, cause error) error {
+func (o *Orchestrator) fail(ctx context.Context, name string, nodeSpec nodes.Spec, nodeStarted bool, repo config.Repo, ref, commit string, kind config.Kind, block []int, hadRecord bool, cause error) error {
 	o.stopApp(ctx, name)
 	if nodeStarted {
 		if err := o.nodes.Down(ctx, nodeSpec); err != nil {
 			o.logf("reconcile: %s: stopping node after failure: %v", name, err)
 		}
 	}
-	return o.markFailed(name, repo, ref, commit, kind, block, cause)
+	return o.markFailed(name, repo, ref, commit, kind, block, hadRecord, cause)
 }
 
 // markFailed persists state "failed" with cause, merging into an existing
 // record (never clobbering its URL) and creating one when none exists. A fail
 // write targets a terminal state, so it never needs the force flag. It returns
 // an error wrapping cause so callers surface the real failure.
-func (o *Orchestrator) markFailed(name string, repo config.Repo, ref, commit string, kind config.Kind, block []int, cause error) error {
+func (o *Orchestrator) markFailed(name string, repo config.Repo, ref, commit string, kind config.Kind, block []int, hadRecord bool, cause error) error {
 	now := time.Now()
+	// wroteFailed records whether setFailed actually flipped the record to
+	// failed. It is false when the record was already stopped (a concurrent
+	// down won), so no transition event is emitted for a state that did not
+	// change.
+	wroteFailed := true
 	setFailed := func(cur *store.Deployment) error {
 		if cur.State == store.StateStopped {
 			// A concurrent down won the race. A deliberate stop is not
 			// relabelled a failure.
+			wroteFailed = false
 			return nil
 		}
 		cur.Repo = repo.Name
@@ -578,17 +584,27 @@ func (o *Orchestrator) markFailed(name string, repo config.Repo, ref, commit str
 
 	updated, uerr := o.store.Update(name, false, setFailed)
 	if errors.Is(uerr, store.ErrNotFound) {
+		if hadRecord {
+			// A record existed when this up started and is gone now: a
+			// concurrent delete removed it. Never resurrect a deleted record
+			// (docs/07 invariant 2 — a later transition must not overwrite a
+			// deliberate delete).
+			o.logf("reconcile: %s: record was deleted during the operation; not recreating a failed record", name)
+			return fmt.Errorf("deployment %q failed: %w (record was concurrently deleted)", name, cause)
+		}
 		d := store.Deployment{Name: name, CreatedAt: now}
 		_ = setFailed(&d)
 		if perr := o.store.Put(d); perr != nil {
 			o.logf("reconcile: %s: failed to persist failed state: %v", name, perr)
 			return fmt.Errorf("deployment %q failed: %w (persisting failed state: %v)", name, cause, perr)
 		}
-		o.emit(d)
+		if wroteFailed {
+			o.emit(d)
+		}
 	} else if uerr != nil {
 		o.logf("reconcile: %s: failed to persist failed state: %v", name, uerr)
 		return fmt.Errorf("deployment %q failed: %w (persisting failed state: %v)", name, cause, uerr)
-	} else {
+	} else if wroteFailed {
 		o.emit(updated)
 	}
 

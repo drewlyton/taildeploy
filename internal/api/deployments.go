@@ -321,12 +321,20 @@ func (a *API) handleRestart(w http.ResponseWriter, r *http.Request) {
 func (a *API) handleDelete(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 
-	if _, err := a.store.Get(name); err != nil {
+	rec, err := a.store.Get(name)
+	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			a.serveError(w, errNotFoundf("no deployment named %q", name))
 			return
 		}
 		a.serveError(w, err)
+		return
+	}
+	// Refuse to delete a deployment that is mid-flight: its in-flight build/start
+	// would then race the removal and could resurrect the record. Same guard as
+	// restart/redeploy. A live/failed/stopped deployment is deletable.
+	if rec.State == store.StateBuilding || rec.State == store.StateStarting {
+		a.serveError(w, errConflictf("deployment %q is %s, stop it before deleting", name, rec.State))
 		return
 	}
 
