@@ -1,8 +1,10 @@
 package units
 
 import (
+	"bufio"
 	"context"
 	"fmt"
+	"io"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -10,7 +12,12 @@ import (
 
 // systemdManager is the real Manager: it shells out to systemd-run, systemctl,
 // and journalctl for the calling user's systemd instance.
-type systemdManager struct{}
+type systemdManager struct {
+	// showInvocation, when non-nil, overrides the systemctl call that reads a
+	// unit's InvocationID. It is the seam that lets Follow's "no invocation ->
+	// no stream" behaviour be tested without systemd.
+	showInvocation func(ctx context.Context, unit string) string
+}
 
 // NewSystemd returns the real Manager backed by systemd. Tests use a fake
 // Manager instead; nothing here needs to run to keep the suite green.
@@ -101,6 +108,17 @@ func (m *systemdManager) Stop(ctx context.Context, unit string) error {
 	return fmt.Errorf("units: systemctl stop %s: %w: %s", unit, err, strings.TrimSpace(string(out)))
 }
 
+// Restart restarts a unit. Unlike Stop, a unit that is not loaded is a real
+// failure: there is nothing to restart.
+func (m *systemdManager) Restart(ctx context.Context, unit string) error {
+	cmd := exec.CommandContext(ctx, "systemctl", "--user", "restart", unit)
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("units: systemctl restart %s: %w: %s", unit, err, strings.TrimSpace(string(out)))
+}
+
 // Active reports whether a unit is active. Every other state — inactive,
 // failed, activating, unknown — is "not active".
 func (m *systemdManager) Active(ctx context.Context, unit string) (bool, error) {
@@ -149,9 +167,85 @@ func (m *systemdManager) Journal(ctx context.Context, unit string, lines int) ([
 	return strings.Split(text, "\n"), nil
 }
 
+// Follow streams a unit's journal, scoped to its CURRENT invocation, calling
+// sink once per complete line. Up to tail historical lines are replayed first
+// (newest last, journalctl's ordering), then -f follows until ctx ends. A unit
+// with no invocation id (not running) streams nothing: unrelated history must
+// never be emitted. sink errors stop the stream and are returned; ctx
+// cancellation returns ctx.Err(); a journalctl that exits on its own after
+// producing output is simply the end of the stream, not an error.
+func (m *systemdManager) Follow(ctx context.Context, unit string, tail int, sink func(string) error) error {
+	id := m.invocationID(ctx, unit)
+	if id == "" {
+		return nil
+	}
+
+	cmd := exec.CommandContext(ctx, "journalctl", followArgs(unit, id, tail)...)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return fmt.Errorf("units: journalctl stdout: %w", err)
+	}
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("units: journalctl -u %s: %w", unit, err)
+	}
+
+	err = streamLines(ctx, stdout, func() { _ = cmd.Process.Kill() }, sink)
+	_ = cmd.Wait() // reap; journalctl's exit status is never an error here
+	return err
+}
+
+// followArgs returns the journalctl argv for following one unit's CURRENT
+// invocation: history scoped to the invocation id, newest last, followed to
+// EOF. It is pure so tests can pin that the invocation id and -f are always
+// present and that -n appears only when a tail was requested.
+func followArgs(unit, invocationID string, tail int) []string {
+	args := []string{"--user", "-u", unit, "-o", "cat", "_SYSTEMD_INVOCATION_ID=" + invocationID}
+	if tail > 0 {
+		args = append(args, "-n", strconv.Itoa(tail))
+	}
+	return append(args, "-f")
+}
+
+// streamLines reads complete lines from r, calling sink for each, until the
+// stream ends, sink returns an error, or ctx is cancelled. cancel tears down
+// the underlying source (kills the journalctl child) whenever streaming stops
+// early — on sink error and on ctx cancellation. A clean EOF returns nil; a
+// sink error and ctx.Err() are passed through. journalctl's non-zero exit on
+// a quiet journal closes the stream cleanly rather than surfacing an error.
+func streamLines(ctx context.Context, r io.Reader, cancel func(), sink func(string) error) error {
+	done := make(chan error, 1)
+	go func() {
+		scanner := bufio.NewScanner(r)
+		scanner.Buffer(make([]byte, 1<<20), 1<<20) // long log lines up to 1 MiB
+		for scanner.Scan() {
+			if err := sink(scanner.Text()); err != nil {
+				done <- err
+				return
+			}
+		}
+		done <- scanner.Err()
+	}()
+
+	select {
+	case <-ctx.Done():
+		cancel()
+		<-done
+		return ctx.Err()
+	case err := <-done:
+		if err != nil {
+			cancel()
+			return err
+		}
+		return nil
+	}
+}
+
 // invocationID returns the systemd invocation id of a running unit, or "" when
 // it cannot be determined (the unit is not loaded yet, or systemctl failed).
 func (m *systemdManager) invocationID(ctx context.Context, unit string) string {
+	if m.showInvocation != nil {
+		return m.showInvocation(ctx, unit)
+	}
 	out, err := exec.CommandContext(ctx, "systemctl", "--user", "show", unit, "-p", "InvocationID", "--value").Output()
 	if err != nil {
 		return ""

@@ -44,6 +44,12 @@ func (f *fakeUnits) Stop(ctx context.Context, unit string) error {
 	return nil
 }
 
+func (f *fakeUnits) Restart(ctx context.Context, unit string) error { return nil }
+
+func (f *fakeUnits) Follow(ctx context.Context, unit string, tail int, sink func(string) error) error {
+	return nil
+}
+
 func (f *fakeUnits) Active(ctx context.Context, unit string) (bool, error) {
 	f.activeCalls = append(f.activeCalls, unit)
 	return f.active, f.activeErr

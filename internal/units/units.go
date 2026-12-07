@@ -63,7 +63,16 @@ type Manager interface {
 	RunNode(ctx context.Context, s NodeSpec) error
 	RunApp(ctx context.Context, s AppSpec) error
 	Stop(ctx context.Context, unit string) error
+	// Restart restarts a running unit (systemctl --user restart). A unit
+	// that is not loaded is an error.
+	Restart(ctx context.Context, unit string) error
 	Active(ctx context.Context, unit string) (bool, error)
 	Journal(ctx context.Context, unit string, lines int) ([]string, error)
+	// Follow streams a unit's journal scoped to its CURRENT invocation. It
+	// emits up to tail historical lines (newest last) then follows (-f until
+	// ctx ends), calling sink once per complete line. sink errors stop the
+	// stream and are returned. Returned via ctx.Err() when cancelled; nil at
+	// natural end.
+	Follow(ctx context.Context, unit string, tail int, sink func(string) error) error
 	Remove(ctx context.Context, unit string) error
 }
