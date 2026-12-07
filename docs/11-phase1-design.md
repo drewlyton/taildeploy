@@ -204,7 +204,7 @@ func RenderNodeUnit(s NodeSpec) (string, error)
 type AppSpec struct {
     Deployment, WorkingDir string
     Args       []string
-    Env        map[string]string   // PORT0.., PORT, DATA, PUBLIC_URL
+    Env        map[string]string   // PORT0.., PORT, DATA, PUBLIC_URL, PATH
     EnvFile    string
     MemoryMax, CPUQuota string
     TasksMax   int
@@ -311,10 +311,12 @@ build in front so a failed build never leaves a half-started deployment):
    URL, and check the applied tag.
 7. Write `starting` with commit, ports, url.
 8. Create `<state_dir>/deployments/<name>/data`, build the env map
-   (`PORT0`…, `PORT`, `DATA`, `PUBLIC_URL`), expand `run.command`, `RunApp`.
+   (`PORT0`…, `PORT`, `DATA`, `PUBLIC_URL`, `PATH`), expand `run.command`,
+   `RunApp`.
 9. `units.Probe(PORT0, health, 30s)`.
-10. Write `live`, and `built_at`. On any failure after step 7, stop the app unit
-    and write `failed` with the error.
+10. Write `live`, and `built_at`. On any failure from step 7 on, stop the app
+    unit, stop the node if this call started it, and write `failed` — but never
+    relabel a record a concurrent `down` has already set to `stopped`.
 
 `Down` stops the app unit and the node unit and writes `stopped`, keeping the
 record, the port block, and the node state dir so a later `Up` reuses the URL.
@@ -352,3 +354,9 @@ taildeploy [-config path] <command> [args]     # TAILDEPLOY_CONFIG, else ./taild
 driven at its boundary. `internal/reconcile` is driven entirely by fakes for
 `units` and `nodes`; it must not need systemd or a tailnet. `internal/git` uses
 real temporary repositories. No sleeps as synchronisation; `-race` clean.
+
+`hack/e2e/run.sh` runs the whole path against real systemd. With
+`TAILDEPLOY_E2E_STUB=1` it replaces `tssp` on `PATH` with a stub that prints the
+same `ready:` line, so the node unit, the journal read, the startup order, the
+application unit, the probe, and `down` are all exercised for real. Only
+Tailscale itself is replaced, and the harness says so.

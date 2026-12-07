@@ -210,3 +210,85 @@ build-time optimisation.
 **Why.** A build takes about 160s warm and 277s cold on an eight-core box, which
 is the dominant cost in the loop, but optimising it is a different project with
 different tradeoffs. Recorded here so it is not quietly attempted.
+
+---
+
+## Phase 1 is CLI-direct: no daemon yet
+
+**Decision.** `taildeploy up|down|ls|build` orchestrate directly. There is no
+`serve` daemon and no HTTP API in Phase 1.
+
+**Why.** The exit criterion is a deployment coming up from a CLI. The API is an
+interface over the same code path, not a prerequisite for it. URL stability does
+not need a daemon: the name is deterministic, the port block is persisted, and
+the node's state directory persists, so restarting the tool leaves the node and
+its URL alone.
+
+**Revisit** when the API lands. The seam is `internal/reconcile`.
+
+---
+
+## `down` stops; it does not delete
+
+**Decision.** `down <name>` stops the app and node units and writes `stopped`,
+keeping the record, the port block, and the node state directory.
+
+**Why.** Keeping the state is what makes a later `up` reuse the same port block
+and the same URL. It also mirrors the API's split between `stop` and `DELETE`.
+
+---
+
+## Orchestration lives in internal/reconcile
+
+**Decision.** The "make this deployment live" path is one function in
+`internal/reconcile`, called by the CLI now and by the API and the poll loop
+later.
+
+**Why.** Creation, redeploy, and crash recovery must not drift into three
+implementations, and this is the seam that lets the whole path be tested with
+fakes for systemd and the tailnet.
+
+---
+
+## A `process` release is the kept checkout
+
+**Decision.** The build runs in `<state_dir>/builds/<repo>/<commit>/src` and that
+directory is the release; `WorkingDirectory=` points at it. A `static`
+deployment's artifact is `build.output` inside it.
+
+**Why.** The example config builds a binary to a relative path and runs it by a
+relative path. Keeping the checkout makes that work with no copy step, and the
+`.built` marker — not the directory's existence — is what says a release is
+complete.
+
+---
+
+## The application unit inherits the daemon's PATH
+
+**Decision.** `PATH` is exported into the application unit from the daemon's own
+environment.
+
+**Why.** The systemd user manager starts a unit with a minimal `PATH`. An
+application whose `run.command` is `node`, `npm`, or a toolchain under a home
+directory would resolve different binaries from its build, or none at all. An
+`EnvironmentFile` can override it.
+
+---
+
+## Previews are ephemeral nodes
+
+**Decision.** The node unit is started with `--ephemeral`.
+
+**Why.** A node control reaps when it goes offline is the correct lifetime for a
+preview, and it turns cleanup into a property of the system. Persistent services
+are a later phase and will pass it false.
+
+---
+
+## Readiness is a TCP accept unless a health path is set
+
+**Decision.** `units.Probe` connects to `127.0.0.1:PORT0`, or does an HTTP GET of
+`run.health` when it is set, accepting any 2xx or 3xx.
+
+**Why.** Most applications accept a connection well before they would answer a
+health check, so requiring a health path would make it mandatory for every repo.

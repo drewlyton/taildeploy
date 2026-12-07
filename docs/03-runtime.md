@@ -103,7 +103,9 @@ three, because real services need all of them:
 
 Exported to the application: `PORT0`…`PORTn-1`, `PORT` (an alias for `PORT0`),
 `DATA` (a directory that survives every release), `PUBLIC_URL` (the node's real
-URL, read back — see below).
+URL, read back — see below), and `PATH` (the daemon's own, because the systemd
+user manager starts a unit with a minimal `PATH` that does not contain the
+operator's toolchain).
 
 ## Startup order
 

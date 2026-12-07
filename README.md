@@ -14,9 +14,10 @@ binary and a config file.
 
 ## Status
 
-**Pre-alpha. Phase 0.** The design is settled and was validated end to end by a
-throwaway prototype; almost no production code exists yet. See
-[docs/00-status.md](docs/00-status.md) for exactly where things are.
+**Alpha. Phase 1.** One `process` deployment comes up end to end from the CLI
+against real systemd — build, node, application, readiness probe, and `down`.
+The HTTP API, the reconciler loop, and the `static` and `external` kinds are
+ahead. See [docs/00-status.md](docs/00-status.md) for exactly where things are.
 
 ## Documentation
 
@@ -71,11 +72,12 @@ compiling or testing.
 cp taildeploy.toml.example taildeploy.toml
 $EDITOR taildeploy.toml          # your repos, your auth key path, your tag
 make build
-./bin/taildeploy serve
+./bin/taildeploy up <repo> <ref>
 ```
 
-Then open the URL it prints. It will be the daemon's own node, so the first run
-may need a browser authorization.
+It prints the URL the deployment is reachable at. `taildeploy ls` lists
+what is up and `taildeploy down <name>` takes it away. The daemon and its own
+URL (`taildeploy serve`) arrive with the API in Phase 2.
 
 ## Layout
 
