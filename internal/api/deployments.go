@@ -150,6 +150,13 @@ func (a *API) handleCreateDeployment(w http.ResponseWriter, r *http.Request) {
 			a.serveError(w, errConflictf("name %q is already in use", name))
 			return
 		}
+		// The record was not written, so the block just allocated is orphaned —
+		// but only release it when no other record owns the name. The ErrTerminal
+		// case above deliberately keeps it: a concurrent create won the name and
+		// its record references the same block.
+		if _, gerr := a.store.Get(name); errors.Is(gerr, store.ErrNotFound) {
+			_ = a.ports.Release(name)
+		}
 		a.serveError(w, err)
 		return
 	}
@@ -220,7 +227,7 @@ func (a *API) handleRedeploy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	a.hub.Transition(name, string(store.StateBuilding), rec.URL, rec.Commit, now)
+	a.hub.Transition(name, string(store.StateBuilding), building.URL, building.Commit, now)
 
 	writeJSON(w, http.StatusOK, present(building))
 
@@ -293,6 +300,14 @@ func (a *API) handleRestart(w http.ResponseWriter, r *http.Request) {
 
 	restarted, err := a.orch.Restart(r.Context(), name)
 	if err != nil {
+		// A concurrent stop can land between the live check above and the
+		// orchestrator's own re-read, making a plain (non-sentinel) error. Re-read
+		// to choose the honest code: a deployment that is no longer live is a
+		// conflict, not an internal error.
+		if cur, gerr := a.store.Get(name); gerr == nil && cur.State != store.StateLive {
+			a.serveError(w, errConflictf("deployment %q is %s, only a live deployment can be restarted", name, cur.State))
+			return
+		}
 		a.serveError(w, err)
 		return
 	}
