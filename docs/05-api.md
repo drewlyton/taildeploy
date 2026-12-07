@@ -1,0 +1,171 @@
+# API
+
+JSON over HTTP on the daemon's own node. The tailnet ACL is the authentication
+and authorization layer — there are no tokens, sessions, or users in this
+service.
+
+Base path `/api`. All responses are `application/json` unless noted.
+
+## Endpoints
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/me` | Who the caller is, if identity injection is on |
+| `GET` | `/api/repos` | The configured repo names |
+| `GET` | `/api/repos/{repo}/refs` | Remote head names for a repo |
+| `GET` | `/api/deployments` | All deployments |
+| `POST` | `/api/deployments` | Create one. **Returns immediately.** |
+| `GET` | `/api/deployments/{name}` | One deployment |
+| `POST` | `/api/deployments/{name}/restart` | Restart the application unit |
+| `POST` | `/api/deployments/{name}/redeploy` | Rebuild the current ref and swap |
+| `POST` | `/api/deployments/{name}/stop` | Stop the application and the node |
+| `DELETE` | `/api/deployments/{name}` | Stop and remove, including state |
+| `GET` | `/api/deployments/{name}/logs` | Log lines, optionally streaming |
+| `GET` | `/api/events` | Server-sent events for state changes |
+| `GET` | `/api/health` | Liveness, for the daemon itself |
+
+## The deployment object
+
+```json
+{
+  "name": "dashboard-staging",
+  "repo": "dashboard",
+  "ref": "main",
+  "commit": "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0",
+  "kind": "process",
+  "state": "live",
+  "url": "https://dashboard-staging.example.ts.net",
+  "ports": [32100],
+  "tag": "tag:preview",
+  "tracked": true,
+  "error": "",
+  "created_at": "2026-01-01T00:00:00Z",
+  "updated_at": "2026-01-01T00:05:00Z",
+  "built_at": "2026-01-01T00:04:30Z"
+}
+```
+
+- `kind` is `process`, `static`, or `external`.
+- `state` is `building`, `starting`, `live`, `failed`, or `stopped`.
+- `url` is empty until the node has reported it, and empty forever if the node
+  never came up. It is **read from the node, never computed.** See
+  [03-runtime.md](03-runtime.md).
+- `error` carries the failure reason when `state` is `failed`, and is empty
+  otherwise.
+- `tracked` is true when `ref` is set, meaning the reconciler watches it.
+
+## Creating a deployment
+
+```
+POST /api/deployments
+{"repo": "dashboard", "ref": "feature/foo", "name": "optional-override"}
+```
+
+Responds `201` with the deployment in state `building`, **before the build
+starts.** A build takes minutes and this is triggered by a button; blocking on
+it is the wrong shape. Progress arrives over `/api/events`.
+
+`name` is optional. When omitted it is derived from the repo and ref by
+`internal/naming`.
+
+## Listing refs
+
+```json
+{"refs": ["main", "release/1.2", "feature/foo"]}
+```
+
+Populated with `git ls-remote --heads`. Real repositories have thousands of
+heads, so the UI must filter client-side or ask for a prefix — an unpaginated
+list is a requirement, not an oversight, because the picker needs full-text
+search across all of them.
+
+Returns an empty array, never `null`.
+
+## Logs
+
+```
+GET /api/deployments/{name}/logs?stream=app&follow=1&tail=200
+```
+
+- `stream` is `app` or `build`. Default `app`.
+- `tail` is a number of historical lines to send first. Default `200`.
+- `follow=1` keeps the response open as `text/event-stream` and appends lines as
+  they arrive from `journalctl -f`.
+
+Without `follow`, responds `text/plain` with the tail.
+
+## Events
+
+```
+GET /api/events
+```
+
+`text/event-stream`. One event per state transition, plus a heartbeat comment
+every 20s so intermediaries do not close an idle connection.
+
+```
+event: transition
+data: {"name":"dashboard-staging","state":"live","url":"https://...","commit":"a1b2c3d","at":"2026-01-01T00:05:00Z"}
+
+event: removed
+data: {"name":"dashboard-staging"}
+```
+
+The stream is best-effort and a client that misses events must still converge,
+because it may connect at any time. The contract is: **events are a
+notification, `/api/deployments` is the truth.** A client may treat an event as
+"refetch now" and be correct.
+
+## Identity
+
+`GET /api/me`:
+
+```json
+{"login": "someone@example.com", "name": "Someone", "authenticated": true}
+```
+
+Only meaningful when the node was started with identity injection. When it was
+not, responds `{"login": "", "authenticated": false}`.
+
+**Security requirement:** the daemon must only read identity headers when the
+node is configured to inject them, because the node strips client-supplied
+copies only in that case. Reading them unconditionally lets any tailnet peer
+forge a login. Record the caller on mutating actions when identity is on, and
+record nothing when it is off.
+
+## Errors
+
+```json
+{"error": {"code": "not_found", "message": "no deployment named \"foo\""}}
+```
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `bad_request` | Malformed JSON, missing required field |
+| 404 | `not_found` | Unknown deployment or repo |
+| 409 | `conflict` | Name already in use, or already in the requested state |
+| 422 | `invalid` | Well-formed but not deployable — unknown ref, no kind derivable |
+| 503 | `no_ports` | No contiguous block available |
+| 500 | `internal` | Everything else; the message must not leak paths or keys |
+
+## Conventions
+
+- Never return `null` for a list. Empty array.
+- All timestamps are RFC 3339 UTC.
+- Field names are snake_case.
+- Mutating endpoints are idempotent where it is meaningful: `stop` on a stopped
+  deployment is `200`, not an error. `restart` on a stopped one is `409`.
+- No endpoint blocks on a build.
+
+## The UI's needs
+
+The React application ([06-ui.md](06-ui.md)) requires that every one of these
+exists. If an endpoint is added for the API's sake and the UI cannot use it,
+it is probably the wrong endpoint.
+
+1. A list that can be polled or invalidated cheaply.
+2. A way to enumerate repos and refs.
+3. A way to create a deployment without blocking.
+4. Per-deployment logs, both build and application, streamable.
+5. A state-change stream so the list updates without polling every row.
+6. Enough detail on failure to show a human what went wrong.

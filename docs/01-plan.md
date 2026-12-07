@@ -1,0 +1,129 @@
+# Plan
+
+Seven phases. Each has an exit criterion that can be demonstrated, not
+asserted. Do not start a phase before the one it depends on is demonstrable.
+
+---
+
+## Phase 0 — Foundations
+
+Pure code. No systemd, no tailnet, no Node, no network. Everything here is
+unit-testable on any machine.
+
+| Task | Package | Notes |
+|---|---|---|
+| Node naming | `internal/naming` | **Done.** Validated against 4893 real branch names. |
+| Config parsing and validation | `internal/config` | TOML; defaults plus per-repo overrides; derive `kind`. |
+| Port allocation | `internal/ports` | A contiguous block per deployment, stable across releases, persisted to `<state>/ports.json`. |
+| Deployment store | `internal/store` | One JSON record per deployment. Atomic writes. Terminal states authoritative. |
+| Git | `internal/git` | Bare mirror per repo, `ls-remote` ref resolution, checkout at a commit into a kept working tree. |
+| Build | `internal/build` | Run the build command in the checkout, produce a release, write an atomic `.built` marker. |
+
+**Exit:** a CLI command that takes a repo, a ref, and a target directory, and
+produces a built release on disk with a marker, with tests passing and nothing
+installed beyond `git` and Go.
+
+---
+
+## Phase 1 — Runtime
+
+The whole architectural bet. One `process` deployment, end to end, from a CLI.
+
+| Task | Package | Notes |
+|---|---|---|
+| Unit generation and control | `internal/units` | Write unit files, `systemd-run` transient units, start/stop, `is-active`. Behind an injectable interface. |
+| Node lifecycle | `internal/nodes` | Start the node unit, read `ready:` and `tags:` from the journal once, persist the URL, expose status. |
+| Orchestration | `cmd/taildeploy` | The startup order in [03-runtime.md](03-runtime.md): allocate, node, read URL, app, probe, live. |
+| Port probing | `internal/units` | TCP accept on port 0, or the health path if configured, with a timeout. |
+
+**Exit:** `taildeploy up <repo> <ref>` brings up a real application on a real
+tailnet at a `https://` URL, and `taildeploy down <name>` takes it away. Restart
+the daemon; the URL is unchanged.
+
+---
+
+## Phase 2 — API
+
+| Task | Package | Notes |
+|---|---|---|
+| JSON endpoints | `internal/api` | See [05-api.md](05-api.md). |
+| SSE event stream | `internal/api` | `GET /api/events`. Every state transition published. |
+| Log streaming | `internal/api` | `journalctl -f` piped to SSE. |
+| The daemon's own node | `cmd/taildeploy` | The daemon is itself a node, so the API and UI are on the tailnet and the ACL gates them. |
+
+**Exit:** the whole system is drivable with `curl`, including watching a
+deployment move through its states live.
+
+---
+
+## Phase 3 — Reconciler
+
+| Task | Package | Notes |
+|---|---|---|
+| Poll loop | `internal/reconcile` | `git ls-remote` per tracked ref on `poll_interval`. |
+| Build-then-swap | `internal/reconcile` | Build first; never take down a working release for a failed build. |
+| Per-deployment serialization | `internal/reconcile` | One in-flight release per deployment; a newer commit supersedes a queued older one. |
+| Crash recovery | `internal/reconcile` | On daemon start, mark anything inactive as stopped and start what should be running. |
+
+**Exit:** push a commit to a tracked ref and the deployment rebuilds and swaps
+without the URL changing. Kill the daemon mid-build and nothing is corrupted.
+
+---
+
+## Phase 4 — UI
+
+| Task | Notes |
+|---|---|
+| Vite + React + TypeScript scaffold | See [06-ui.md](06-ui.md). |
+| Embedding and the dev proxy | `internal/web` with `//go:build !dev` and `//go:build dev`. |
+| Deployments list | Live, via SSE. |
+| Create deployment | Repo and ref pickers. Must handle thousands of refs. |
+| Deployment detail | URL, commit, state, actions, build and app logs. |
+| Build plumbing | `make web`, `make build`, `make dev`. `go build ./...` must work with no Node present. |
+
+**Exit:** open the daemon's tailnet URL in a browser, pick a repo and a ref,
+click Deploy, watch it reach live, click the URL it gives you, and land on the
+running application. No CLI involved.
+
+---
+
+## Phase 5 — The other two kinds
+
+| Task | Notes |
+|---|---|
+| `static` | The daemon serves the release directory on the deployment's port. Activation is a symlink flip, never a copy into a live directory. Optional SPA fallback. |
+| `external` | Adopt a port something else owns. No build, no process, no supervision. |
+
+**Exit:** a static site and an adopted port both come up and serve, with the
+same node mechanics as `process`.
+
+---
+
+## Phase 6 — Hardening
+
+| Task | Notes |
+|---|---|
+| Secrets | `EnvironmentFile=` at `0600`. Never in `ExecStart` or a unit file. |
+| Persistent units | Services get unit files plus `enable` so they survive reboot. Previews stay transient. |
+| TTL | Reap previews after a configured age. |
+| Tag drift | Surface a mismatch between the configured tag and what control applied. |
+| Deletion | Establish what actually happens to a node's name when a deployment is deleted, and make the UI honest about it. |
+
+**Exit:** an internal service survives a reboot unattended; a preview does not.
+
+---
+
+## Explicitly out of scope
+
+Do not build these, now or later without a decision recorded in
+[09-decisions.md](09-decisions.md):
+
+- containers, images, or any runtime that needs one
+- a process supervisor, log rotation, or a log viewer — systemd and journald do it
+- ingress, DNS, TLS certificates, or authentication — the tailnet does it
+- many nodes in one process
+- webhooks
+- path-based routing
+- build caching or build-time optimisation
+- a database
+- multi-host
