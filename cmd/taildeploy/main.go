@@ -171,10 +171,9 @@ func runDown(cmd *command, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if err := defaultPreflight().verify(cfg); err != nil {
-		return err
-	}
-
+	// Down deliberately runs no preflight. Stopping units needs systemd, not
+	// tssp or Linger: an operator whose tssp is gone must still be able to take
+	// a deployment away.
 	st, pa, err := openState(cfg)
 	if err != nil {
 		return err
