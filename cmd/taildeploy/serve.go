@@ -133,15 +133,41 @@ func runServe(cmd *command, stdout, stderr io.Writer) error {
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(sigCh)
 
+	// Crash recovery (docs/07 invariant 7) runs before the daemon accepts
+	// traffic: mark stale in-flight records stopped, and start what should be
+	// running, reading repo/ref/build/run from the records themselves. It is
+	// logged and continues past a single deployment's failure.
+	runCtx, cancelRun := context.WithCancel(context.Background())
+	defer cancelRun()
+	log.Printf("taildeploy: recovering deployments")
+	if err := orch.Recover(runCtx); err != nil {
+		_ = nm.Down(context.Background(), spec)
+		return err
+	}
+
 	errCh := make(chan error, 1)
 	go func() { errCh <- srv.ListenAndServe() }()
 
+	// The poll loop is the reconciler's other half: convergence from what is
+	// true, not from events. It shares the API's per-name job runner, so a poll
+	// converge and an API action never overlap on one deployment.
+	loop := reconcile.NewLoop(reconcile.LoopOptions{
+		Store:     st,
+		Converger: orch,
+		Runner:    jr,
+		Interval:  cfg.PollInterval,
+		Logf:      log.Printf,
+	})
+	go loop.Run(runCtx)
+
 	select {
 	case <-sigCh:
-		// Close the hub before draining: an idle /api/events or streaming-log
-		// client never becomes idle on its own, and closing the hub is what lets
-		// the SSE handler fall out of its loop (docs/12 §6). Close is idempotent,
-		// so the deferred Close below is harmless.
+		// Stop the poll loop before draining so no new converge starts, then
+		// close the hub: an idle /api/events or streaming-log client never
+		// becomes idle on its own, and closing the hub is what lets the SSE
+		// handler fall out of its loop (docs/12 §6). Close is idempotent, so the
+		// deferred Close below is harmless.
+		cancelRun()
 		hub.Close()
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
