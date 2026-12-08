@@ -181,6 +181,16 @@ func (o *Orchestrator) up(ctx context.Context, repo config.Repo, ref, name strin
 		o.logf("reconcile: %s: building %s@%s", name, repo.Name, commit)
 		srcDir := filepath.Join(o.buildsDir, repo.Name, commit, "src")
 		if !marker {
+			// Docs/07 invariant 4: the .built marker is the only evidence a
+			// release is usable. Without it, a tree left behind by an
+			// interrupted build is discarded and redone, never reused. This is
+			// what lets recovery re-drive a deployment the daemon died mid-build
+			// on: the partial src is removed before the fresh checkout, so the
+			// checkout's "destination must be empty" rule is satisfied rather
+			// than turning a recoverable interruption into a permanent failure.
+			if err := os.RemoveAll(srcDir); err != nil {
+				return store.Deployment{}, o.markFailed(name, repo, ref, commit, kind, nil, existing != nil, fmt.Errorf("reconcile: discard partial checkout %s: %w", srcDir, err))
+			}
 			if err := mirror.Checkout(ctx, commit, srcDir); err != nil {
 				return store.Deployment{}, o.markFailed(name, repo, ref, commit, kind, nil, existing != nil, err)
 			}

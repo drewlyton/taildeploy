@@ -437,6 +437,46 @@ func TestUpDoesNotResurrectAfterDelete(t *testing.T) {
 	}
 }
 
+func TestUpDiscardsPartialCheckoutAndRebuilds(t *testing.T) {
+	gitAvailable(t)
+	ctx := context.Background()
+
+	stateDir := t.TempDir()
+	repoURL := newSourceRepo(t, t.TempDir())
+	cfg := &config.Config{StateDir: stateDir, Repos: []config.Repo{processRepo(repoURL)}}
+	u := newFakeUnits()
+	defer u.closeAll()
+	n := &fakeNodes{urls: []string{"https://app-main.tail1234.ts.net"}}
+	o, _, _ := newTestOrchestrator(t, cfg, u, n)
+
+	commit := runGit(t, repoURL, "rev-parse", "HEAD")
+	// A build interrupted before the .built marker: src/ exists and is
+	// non-empty. docs/07 invariant 4 says it is never reused; it must be
+	// discarded and redone, which is exactly what recovery needs after a
+	// mid-build crash.
+	srcDir := filepath.Join(stateDir, "builds", "app", commit, "src")
+	if err := os.MkdirAll(srcDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(srcDir, "partial.txt"), []byte("half\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	d, err := o.Up(ctx, "app", "main", "")
+	if err != nil {
+		t.Fatalf("Up over a partial checkout: %v (must discard it and redo, not fail)", err)
+	}
+	if d.State != store.StateLive {
+		t.Fatalf("state = %q, want live", d.State)
+	}
+	if _, err := os.Stat(filepath.Join(srcDir, "partial.txt")); !os.IsNotExist(err) {
+		t.Errorf("partial file survived the discard: stat err = %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(srcDir, "app.txt")); err != nil {
+		t.Errorf("fresh checkout missing app.txt: %v", err)
+	}
+}
+
 func TestUpBuildFailureLeavesFailedAndStartsNothing(t *testing.T) {
 	gitAvailable(t)
 	ctx := context.Background()
