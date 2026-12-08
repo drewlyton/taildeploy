@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { logStreamUrl } from '../api/client'
+import { cn } from '../lib/utils'
 
 type Stream = 'app' | 'build'
 
@@ -8,7 +10,8 @@ const MAX_LINES = 2000
  * Follows one stream of a deployment's logs over server-sent events.
  *
  * Follow is on by default but toggleable: a user who has scrolled back to read
- * something must not be yanked to the bottom by new output.
+ * something must not be yanked to the bottom by new output. The pane has a
+ * fixed height, so switching streams or arriving output never shifts the page.
  */
 export function LogPane({
   name,
@@ -21,13 +24,15 @@ export function LogPane({
 }) {
   const [lines, setLines] = useState<string[]>([])
   const [follow, setFollow] = useState(true)
+  const [connected, setConnected] = useState(false)
   const pre = useRef<HTMLPreElement | null>(null)
 
   useEffect(() => {
     setLines([])
-    const source = new EventSource(
-      `/api/deployments/${encodeURIComponent(name)}/logs?stream=${stream}&follow=1&tail=200`,
-    )
+    setConnected(false)
+    const source = new EventSource(logStreamUrl(name, stream))
+    source.onopen = () => setConnected(true)
+    source.onerror = () => setConnected(false)
     source.onmessage = (ev: MessageEvent<string>) => {
       setLines((prev) => {
         const next = prev.concat(ev.data)
@@ -46,22 +51,33 @@ export function LogPane({
   }, [lines, follow])
 
   return (
-    <div>
-      <div className="log-head">
-        <h3>{title}</h3>
-        <span className="spacer" />
-        <label className="muted mono">
+    <div className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-border">
+      <div className="flex items-center gap-2 border-b border-border bg-muted/40 px-3 py-2">
+        <h3 className="text-sm font-medium">{title}</h3>
+        <span
+          className={cn(
+            'size-1.5 rounded-full',
+            connected ? 'bg-success' : 'bg-muted-foreground',
+          )}
+          title={connected ? 'streaming' : 'reconnecting'}
+          aria-hidden="true"
+        />
+        <span className="flex-1" />
+        <label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
           <input
             type="checkbox"
             checked={follow}
             onChange={(e) => setFollow(e.target.checked)}
-          />{' '}
+          />
           follow
         </label>
       </div>
-      <pre className="log" ref={pre}>
+      <pre
+        ref={pre}
+        className="h-72 overflow-auto bg-card p-3 text-xs leading-relaxed font-mono whitespace-pre-wrap break-words"
+      >
         {lines.length === 0 ? (
-          <span className="log-empty">no output yet</span>
+          <span className="text-muted-foreground">no output yet</span>
         ) : (
           lines.join('\n')
         )}
