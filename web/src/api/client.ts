@@ -71,10 +71,13 @@ export const api = {
     return r?.repos ?? []
   },
 
-  /** A repo's remote heads, plus its default branch when the daemon reports it. */
+  /** A repo's remote heads, plus its default branch when the daemon reports
+   * one. The API sends "" when the remote has no HEAD branch, which is "not
+   * known" for the UI, so it is normalised to undefined. */
   refs: async (repo: string): Promise<RefsResponse> => {
     const r = await request<RefsResponse>(`/api/repos/${enc(repo)}/refs`)
-    return { refs: r?.refs ?? [], default: r?.default }
+    const def = r?.default
+    return { refs: r?.refs ?? [], default: def ? def : undefined }
   },
 
   deployments: async (): Promise<Deployment[]> => {
