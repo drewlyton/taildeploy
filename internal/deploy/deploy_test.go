@@ -299,6 +299,7 @@ func TestCreateErrors(t *testing.T) {
 		{"unknown repo", []repos.Repo{process}, "", Request{Repo: "nope"}, ErrUnknownRepo},
 		{"name in use", []repos.Repo{process}, "app", Request{Repo: "app"}, ErrNameInUse},
 		{"no run command", []repos.Repo{blank}, "", Request{Repo: "blank"}, ErrNoCommand},
+		{"relative first argument", []repos.Repo{process}, "", Request{Repo: "app", Run: spec.Run{Command: []string{"../devcontrol"}, Ports: 1}}, ErrRelativeCommand},
 		{"reserved name", []repos.Repo{process}, "", Request{Repo: "app", Name: "ui"}, ErrInvalidName},
 		{"unclean name", []repos.Repo{process}, "", Request{Repo: "app", Name: "Bad Name"}, ErrInvalidName},
 		{"unknown branch", []repos.Repo{process}, "", Request{Repo: "app", Branch: "does-not-exist"}, git.ErrNoRef},
@@ -321,6 +322,44 @@ func TestCreateErrors(t *testing.T) {
 				if _, gerr := s.st.Get("app"); !errors.Is(gerr, store.ErrNotFound) {
 					t.Errorf("record written for a rejected request: %v", gerr)
 				}
+			}
+		})
+	}
+}
+
+// TestValidateCommand pins the relative-first-token rule. systemd resolves
+// ExecStart's first token as an absolute path or a bare name on PATH and never
+// against WorkingDirectory, so a relative path (which contains a slash but is
+// not absolute) is refused while a bare name and an absolute path stay legal.
+// A ${PLACEHOLDER}-led token is left to expansion: the placeholders that name a
+// directory expand to absolute paths.
+func TestValidateCommand(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		argv    []string
+		wantErr bool
+	}{
+		{"bare name is on PATH", []string{"go", "build"}, false},
+		{"bare name with no slash", []string{"node"}, false},
+		{"absolute path", []string{"/usr/bin/node", "x"}, false},
+		{"dot-relative is refused", []string{"./app"}, true},
+		{"dot-dot-relative is refused", []string{"../devcontrol"}, true},
+		{"subdirectory-relative is refused", []string{"sub/app"}, true},
+		{"empty argv is not this check's business", nil, false},
+		{"release placeholder is left to expansion", []string{"${RELEASE}/devcontrol"}, false},
+		{"source placeholder is left to expansion", []string{"${SRC}/run.sh"}, false},
+		{"data placeholder is left to expansion", []string{"${DATA}/bin/app"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateCommand(tc.argv)
+			if tc.wantErr {
+				if !errors.Is(err, ErrRelativeCommand) {
+					t.Fatalf("validateCommand(%v) = %v, want ErrRelativeCommand", tc.argv, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("validateCommand(%v) = %v, want nil", tc.argv, err)
 			}
 		})
 	}

@@ -101,6 +101,12 @@ allocated local port. See Phase 5 in [01-plan.md](01-plan.md).
 
 ## Known gaps
 
+- **systemd never resolves `ExecStart`'s first token against `WorkingDirectory`.**
+  A `run.command` that runs a built artifact must say where the artifact is:
+  `${RELEASE}/<binary>` (the release root, where a build's `-o ../x` lands) or
+  `${SRC}/<script>` (the checkout), never `../<binary>`. Creation refuses a
+  relative first token with a `422`; a record created before the rule keeps
+  working untouched.
 - **Reachability is verified by hand, from a managed device.** It cannot be
   checked from the host running the node (the host cannot resolve its own node)
   and it cannot be checked in CI. Do not build a fake for it; verify by hand and

@@ -74,7 +74,7 @@ build/run overrides live. One JSON object with a `repos` array:
       "url": "git@github.com:example/kv-service.git",
       "build": { "command": ["go", "build", "-o", "../kv", "./cmd/kv"] },
       "run": {
-        "command": ["../kv", "--data=${DATA}", "--http=localhost:${PORT0}"],
+        "command": ["${RELEASE}/kv", "--data=${DATA}", "--http=localhost:${PORT0}"],
         "ports": 1,
         "health": "/healthz"
       }
@@ -129,6 +129,46 @@ A deployment is a process on an allocated local port, so it must have a
 `run.command`. The release is the kept checkout, and `WorkingDirectory=` points
 at it. A create request whose effective `run.command` — its own, the repo's from
 `repos.json`, or the host default — is empty is rejected with a `422`.
+
+### Placeholders
+
+`run.command` is an argv array, and an argument may carry placeholders that the
+reconciler substitutes before the unit is started:
+
+| Placeholder | Value |
+|---|---|
+| `${PORT0}` … `${PORTn-1}`, `${PORT}` | The deployment's stable port block; `${PORT}` is an alias for `${PORT0}`. |
+| `${DATA}` | The deployment's data directory, `<state_dir>/deployments/<name>/data`. |
+| `${PUBLIC_URL}` | The node's URL, read from the node. Empty until the node reports it. |
+| `${RELEASE}` | The release root, `<state_dir>/builds/<repo>/<commit>`: the parent of the checkout, where a build's `-o ../x` output lands. |
+| `${SRC}` | The checkout itself, `<state_dir>/builds/<repo>/<commit>/src`, which is `WorkingDirectory=`. |
+
+An unknown placeholder is left untouched, so a literal `${FOO}` the application
+understands survives.
+
+### The first argument must not be a relative path
+
+systemd resolves `ExecStart`'s first token as an **absolute path** or as a
+**bare name** looked up on `PATH`. It is never resolved against
+`WorkingDirectory`. The obvious way to run the binary a build just produced —
+`"../kv"`, because the build ran with the checkout as its working directory —
+therefore fails at start:
+
+```
+Failed to find executable ../kv: No such file or directory
+```
+
+even though the build succeeded and wrote the file. Creation refuses such a
+command with a `422` naming the fix. Exactly three shapes are accepted as the
+first argument:
+
+- a bare name resolved on `PATH` (`go`, `node`);
+- an absolute path (`/usr/bin/env`);
+- a placeholder-led path that expands to one (`${RELEASE}/kv`, `${SRC}/run.sh`).
+
+Anything else containing a `/` — `./x`, `../x`, `sub/x` — is refused. The rule
+is applied when a deployment is created, never when a record is read, so an
+existing deployment keeps working untouched.
 
 ## Ports
 
@@ -194,7 +234,7 @@ ports = 1
       "url": "git@github.com:example/kv-service.git",
       "build": { "command": ["go", "build", "-o", "../kv", "./cmd/kv"] },
       "run": {
-        "command": ["../kv", "--http=localhost:${PORT0}", "--url=${PUBLIC_URL}"],
+        "command": ["${RELEASE}/kv", "--http=localhost:${PORT0}", "--url=${PUBLIC_URL}"],
         "ports": 1,
         "health": "/healthz"
       }

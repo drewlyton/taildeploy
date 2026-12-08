@@ -787,6 +787,66 @@ func TestUpUsesRecordBuildAndRun(t *testing.T) {
 	}
 }
 
+// TestUpExportsReleaseAndSrcPlaceholders pins the two placeholders that name a
+// build's output: ${RELEASE} is the release root (the parent of the checkout,
+// where a build's "-o ../x" lands) and ${SRC} is the checkout itself. systemd
+// never resolves ExecStart's first token against WorkingDirectory, so a
+// deployment that runs a built binary needs ${RELEASE}.
+func TestUpExportsReleaseAndSrcPlaceholders(t *testing.T) {
+	gitAvailable(t)
+	ctx := context.Background()
+
+	stateDir := t.TempDir()
+	repoURL := newSourceRepo(t, t.TempDir())
+	cfg := &config.Config{StateDir: stateDir}
+	u := newFakeUnits()
+	defer u.closeAll()
+	n := &fakeNodes{urls: []string{"https://app-main.tail1234.ts.net"}}
+	o, st, _ := newTestOrchestrator(t, cfg, u, n, processRepo(repoURL))
+
+	seed := store.Deployment{
+		Name:  "app-main",
+		Repo:  "app",
+		Ref:   "main",
+		State: store.StateBuilding,
+		Run: spec.Run{
+			Command: []string{"${RELEASE}/devcontrol", "--src=${SRC}", "--data=${DATA}"},
+			Ports:   1,
+		},
+		Ephemeral: true,
+		CreatedAt: time.Now(),
+		UpdatedAt: time.Now(),
+	}
+	if err := st.Put(seed); err != nil {
+		t.Fatal(err)
+	}
+
+	live, err := o.Up(ctx, "app", "main", "app-main")
+	if err != nil {
+		t.Fatalf("Up: %v", err)
+	}
+	if len(u.runAppCalls) != 1 {
+		t.Fatalf("RunApp calls = %d, want 1", len(u.runAppCalls))
+	}
+	s := u.runAppCalls[0]
+
+	release := filepath.Join(stateDir, "builds", "app", live.Commit)
+	src := filepath.Join(release, "src")
+	if got := s.Env["RELEASE"]; got != release {
+		t.Errorf("Env[RELEASE] = %q, want %q", got, release)
+	}
+	if got := s.Env["SRC"]; got != src {
+		t.Errorf("Env[SRC] = %q, want %q", got, src)
+	}
+	if s.WorkingDir != src {
+		t.Errorf("WorkingDir = %q, want %q (SRC is the working directory)", s.WorkingDir, src)
+	}
+	want := []string{filepath.Join(release, "devcontrol"), "--src=" + src, "--data=" + filepath.Join(stateDir, "deployments", "app-main", "data")}
+	if !reflect.DeepEqual(s.Args, want) {
+		t.Errorf("app args = %v, want %v", s.Args, want)
+	}
+}
+
 // TestReviveAfterDownReusesPortBlockAndNodeState pins docs/11 invariant 6 via
 // the explicit revival entry: after a deliberate stop, Revive reuses the port
 // block and restarts the node against the same name and state directory — which

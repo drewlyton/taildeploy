@@ -17,6 +17,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -57,6 +58,11 @@ var (
 	ErrInvalidName  = errors.New("invalid deployment name")
 	ErrNameInUse    = errors.New("name is already in use")
 	ErrNoCommand    = errors.New("run.command is required")
+	// ErrRelativeCommand reports a run.command whose first argument is a
+	// relative path. systemd never resolves ExecStart's first token against
+	// WorkingDirectory, so such a command fails at start with "Failed to find
+	// executable" even though the build succeeded.
+	ErrRelativeCommand = errors.New("run.command[0] is a relative path")
 )
 
 // Service creates deployments. The zero value is not usable; obtain one with
@@ -101,6 +107,9 @@ func (s *Service) Create(ctx context.Context, req Request) (store.Deployment, er
 	// nothing to start.
 	if len(run.Command) == 0 {
 		return store.Deployment{}, fmt.Errorf("%w: repo %q is not deployable without one", ErrNoCommand, repo.Name)
+	}
+	if err := validateCommand(run.Command); err != nil {
+		return store.Deployment{}, err
 	}
 
 	// Resolve the branch before the name: on the default branch the name is the
@@ -181,6 +190,25 @@ func (s *Service) Create(ctx context.Context, req Request) (store.Deployment, er
 		return store.Deployment{}, err
 	}
 	return rec, nil
+}
+
+// validateCommand refuses a run.command whose first argument is a relative
+// path. systemd resolves ExecStart's first token as an absolute path or a bare
+// name on PATH and never against WorkingDirectory, so "../devcontrol" fails at
+// start ("Failed to find executable") even when the build that wrote it
+// succeeded. A bare name ("go") and an absolute path are both legal; a token
+// that starts with a ${PLACEHOLDER} is left to expansion, because the
+// placeholders that name a directory (${RELEASE}, ${SRC}, ${DATA}) expand to
+// absolute paths.
+func validateCommand(argv []string) error {
+	if len(argv) == 0 {
+		return nil
+	}
+	first := argv[0]
+	if !strings.Contains(first, "/") || filepath.IsAbs(first) || strings.HasPrefix(first, "${") {
+		return nil
+	}
+	return fmt.Errorf("%w: %q; systemd resolves the first argument as an absolute path or a bare name on PATH, never against the working directory. Use ${RELEASE}/<binary>, ${SRC}/<script>, or an explicit [\"/bin/sh\",\"-c\",\"...\"]", ErrRelativeCommand, first)
 }
 
 // validateName refuses a name that would not be a clean DNS label, and the

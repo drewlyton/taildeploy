@@ -540,20 +540,32 @@ func (o *Orchestrator) nodeSpec(name string, port int, ephemeral bool) nodes.Spe
 }
 
 // runApp prepares the data directory and environment map, expands run.command
-// to a literal argv (no shell), and starts the application unit.
+// to a literal argv (no shell), and starts the application unit. The map is the
+// placeholder table for run.command: PORTn/PORT, DATA, PUBLIC_URL, RELEASE (the
+// release root), and SRC (the checkout). PATH is carried in for the unit's own
+// benefit, not as a placeholder.
 func (o *Orchestrator) runApp(ctx context.Context, repo repos.Repo, run spec.Run, name, commit string, block []int, url string) error {
 	dataDir := filepath.Join(o.cfg.StateDir, "deployments", name, "data")
 	if err := os.MkdirAll(dataDir, 0o755); err != nil {
 		return fmt.Errorf("reconcile: create data dir: %w", err)
 	}
 
-	env := make(map[string]string, len(block)+3)
+	// srcDir is the checkout; releaseDir is its parent, the release root a
+	// build's "-o ../x" lands in. They are placeholders because systemd never
+	// resolves ExecStart's first token against WorkingDirectory: a command that
+	// names the artifact it just built must say where that artifact is.
+	srcDir := filepath.Join(o.buildsDir, repo.Name, commit, "src")
+	releaseDir := filepath.Join(o.buildsDir, repo.Name, commit)
+
+	env := make(map[string]string, len(block)+5)
 	for i, p := range block {
 		env[fmt.Sprintf("PORT%d", i)] = strconv.Itoa(p)
 	}
 	env["PORT"] = strconv.Itoa(block[0])
 	env["DATA"] = dataDir
 	env["PUBLIC_URL"] = url
+	env["RELEASE"] = releaseDir
+	env["SRC"] = srcDir
 	// The systemd user manager starts a unit with a minimal PATH that will not
 	// contain the operator's toolchain — node under nvm, a Go toolchain under a
 	// home directory, and so on — so `run.command` would resolve different
@@ -571,7 +583,7 @@ func (o *Orchestrator) runApp(ctx context.Context, repo repos.Repo, run spec.Run
 
 	return o.units.RunApp(ctx, units.AppSpec{
 		Deployment: name,
-		WorkingDir: filepath.Join(o.buildsDir, repo.Name, commit, "src"),
+		WorkingDir: srcDir,
 		Args:       units.ExpandArgs(run.Command, env),
 		Env:        env,
 		EnvFile:    envFile,

@@ -210,6 +210,7 @@ func TestCreateDeploymentValidationAndErrors(t *testing.T) {
 		{"repo with no run command", []repos.Repo{noCommandRepo}, `{"repo":"blank","branch":"main"}`, http.StatusUnprocessableEntity, "invalid"},
 		{"reserved name", []repos.Repo{process}, `{"repo":"app","branch":"main","name":"ui"}`, http.StatusUnprocessableEntity, "invalid"},
 		{"unclean name", []repos.Repo{process}, `{"repo":"app","branch":"main","name":"Bad Name"}`, http.StatusUnprocessableEntity, "invalid"},
+		{"relative run.command[0]", []repos.Repo{process}, `{"repo":"app","branch":"main","run":{"command":["../devcontrol"],"ports":1}}`, http.StatusUnprocessableEntity, "invalid"},
 	}
 
 	for _, tc := range tests {
@@ -222,6 +223,14 @@ func TestCreateDeploymentValidationAndErrors(t *testing.T) {
 			assertErrorCode(t, rr, tc.wantCode)
 		})
 	}
+
+	t.Run("a placeholder-led command is accepted", func(t *testing.T) {
+		at := newAPI(t, []repos.Repo{process})
+		rr := doRequest(t, at.a.Handler(), "POST", "/deployments", `{"repo":"app","branch":"main","run":{"command":["${RELEASE}/devcontrol"],"ports":1}}`, nil)
+		if rr.Code != http.StatusCreated {
+			t.Fatalf("status = %d, want 201; body %s", rr.Code, rr.Body.String())
+		}
+	})
 
 	t.Run("name in use", func(t *testing.T) {
 		at := newAPI(t, []repos.Repo{process})

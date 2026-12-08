@@ -40,13 +40,22 @@ ports = 1
 #         "url": "git@github.com:example/kv-service.git",
 #         "build": { "command": ["go", "build", "-o", "../kv", "./cmd/kv"] },
 #         "run": {
-#           "command": ["../kv", "--http=localhost:${PORT0}", "--url=${PUBLIC_URL}"],
+#           "command": ["${RELEASE}/kv", "--http=localhost:${PORT0}", "--url=${PUBLIC_URL}"],
 #           "ports": 3,
 #           "health": "/healthz"
 #         }
 #       }
 #     ]
 #   }
+#
+# run.command placeholders: ${PORTn}, ${PORT}, ${DATA}, ${PUBLIC_URL},
+# ${RELEASE} (the release root, where a build's "-o ../kv" lands) and ${SRC}
+# (the kept checkout, the working directory). The build runs with its working
+# directory set to the checkout, so "-o ../kv" writes ${RELEASE}/kv.
+#
+# systemd resolves run.command[0] as an absolute path or a bare name on PATH,
+# never against the working directory, so a relative first argument is refused
+# when the deployment is created: use ${RELEASE}/kv, not ../kv.
 #
 # There are no declared deployments. Every deployment is created on demand, by
 # the UI or the API, and the record keeps its own repo URL and build/run:

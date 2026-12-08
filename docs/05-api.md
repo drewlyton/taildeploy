@@ -52,7 +52,9 @@ Base path `/api`. All responses are `application/json` unless noted.
   `[defaults.*]`. They are persisted in the record, and a redeploy reads them
   back — the record, not the config, is what runs. Both commands are argv
   arrays, never shell strings. The release is the kept checkout; there is no
-  separate artifact path.
+  separate artifact path, but `run.command` may name the release root with
+  `${RELEASE}` and the checkout with `${SRC}` — see
+  [04-config.md](04-config.md) for the full placeholder list.
 - `ephemeral` is whether the node is registered as ephemeral (control reaps it
   when it goes offline). It defaults to true and is a node property only.
 - `state` is `building`, `starting`, `live`, `failed`, or `stopped`.
@@ -92,7 +94,11 @@ POST /api/deployments
 - `build` and `run` override the repo's overrides in `repos.json`, which in
   turn override the host `[defaults.*]`; an omitted field falls back. The
   effective `run.command` must be non-empty — a deployment is a process on a
-  local port — or the request is a `422`.
+  local port — or the request is a `422`. A non-empty command whose first
+  argument is a relative path (a `/` that is not absolute: `..`, `x/y`) is also
+  a `422`: systemd resolves the first token as an absolute path or a bare name
+  on `PATH`, never against the working directory. Use `${RELEASE}/<binary>` or
+  `${SRC}/<script>` (see [04-config.md](04-config.md)).
 
 Responds `201` with the deployment in state `building`, **before the build
 starts.** A build takes minutes and this is triggered by a button; blocking on
@@ -194,7 +200,7 @@ record nothing when it is off.
 | 400 | `bad_request` | Malformed JSON, missing required field (`repo`) |
 | 404 | `not_found` | Unknown deployment or repo |
 | 409 | `conflict` | Name already in use, or already in the requested state |
-| 422 | `invalid` | Well-formed but not deployable — unknown branch, empty `run.command`, bad name |
+| 422 | `invalid` | Well-formed but not deployable — unknown branch, empty `run.command`, relative `run.command[0]`, bad name |
 | 503 | `no_ports` | No contiguous block available |
 | 500 | `internal` | Everything else; the message must not leak paths or keys |
 

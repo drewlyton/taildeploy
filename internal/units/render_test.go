@@ -26,14 +26,22 @@ func TestExpandArgs(t *testing.T) {
 	}{
 		{
 			name: "all documented keys",
-			args: []string{"${PORT0}", "${PORT}", "${DATA}", "${PUBLIC_URL}"},
+			args: []string{"${PORT0}", "${PORT}", "${DATA}", "${PUBLIC_URL}", "${RELEASE}", "${SRC}"},
 			vars: map[string]string{
 				"PORT0":      "8080",
 				"PORT":       "8080",
 				"DATA":       "/var/lib/taildeploy/data",
 				"PUBLIC_URL": "https://x.tail.ts.net",
+				"RELEASE":    "/var/lib/taildeploy/builds/app/abc123",
+				"SRC":        "/var/lib/taildeploy/builds/app/abc123/src",
 			},
-			want: []string{"8080", "8080", "/var/lib/taildeploy/data", "https://x.tail.ts.net"},
+			want: []string{"8080", "8080", "/var/lib/taildeploy/data", "https://x.tail.ts.net", "/var/lib/taildeploy/builds/app/abc123", "/var/lib/taildeploy/builds/app/abc123/src"},
+		},
+		{
+			name: "release placeholder names the built artifact",
+			args: []string{"${RELEASE}/devcontrol", "--src=${SRC}"},
+			vars: map[string]string{"RELEASE": "/b/app/abc", "SRC": "/b/app/abc/src"},
+			want: []string{"/b/app/abc/devcontrol", "--src=/b/app/abc/src"},
 		},
 		{
 			name: "multiple ports",

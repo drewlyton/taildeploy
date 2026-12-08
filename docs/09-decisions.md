@@ -373,6 +373,34 @@ complete.
 
 ---
 
+## The release root is a placeholder, and a relative first argument is refused
+
+**Decision.** `run.command` gains two placeholders: `${RELEASE}` is the release
+root (`<builds>/<repo>/<commit>`, the parent of the checkout) and `${SRC}` is the
+checkout itself (`WorkingDirectory=`). Creation refuses a `run.command[0]` that
+contains a `/` and is not absolute, with a `422`.
+
+**Why.** The project documented "build a binary to `../kv`, then run `../kv`",
+and it cannot work: systemd resolves `ExecStart`'s first token as an absolute
+path or a bare name on `PATH`, never against `WorkingDirectory`. A real
+deployment failed with `Failed to find executable ../devcontrol: No such file or
+directory` after a build that had in fact written `<release>/devcontrol`. The
+build's `-o ../x` already lands in the release root, so naming it needed a
+placeholder, not a copy step: `${RELEASE}/devcontrol`. The relative form is
+refused at creation rather than left to fail at start, because that failure
+lands after a multi-minute build and reads as a build problem when it is a unit
+problem.
+
+**Cost.** A command that happened to work under another process manager is
+rejected, and an operator who wants a path relative to the checkout must write
+`${SRC}/x` or an explicit `["/bin/sh","-c","..."]`. A bare name and an absolute
+path are unchanged.
+
+**Not changed.** A record is never re-validated on read: a deployment created
+before the rule keeps its command and keeps working.
+
+---
+
 ## The application unit inherits the daemon's PATH
 
 **Decision.** `PATH` is exported into the application unit from the daemon's own

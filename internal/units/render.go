@@ -47,8 +47,9 @@ func systemdNodeArgs(s NodeSpec) []string {
 }
 
 // systemdAppArgs returns the application argv with ${PORTn}, ${PORT}, ${DATA},
-// and ${PUBLIC_URL} replaced by their literal values. run.command is an argv
-// array, never a shell string: no shell sits between systemd and the process.
+// ${PUBLIC_URL}, ${RELEASE}, and ${SRC} replaced by their literal values.
+// run.command is an argv array, never a shell string: no shell sits between
+// systemd and the process.
 func systemdAppArgs(s AppSpec) []string {
 	return ExpandArgs(s.Args, s.Env)
 }
