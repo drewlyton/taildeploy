@@ -71,7 +71,8 @@ Description=taildeploy app %i
 Type=simple
 WorkingDirectory=<CHECKOUT_DIR>
 EnvironmentFile=-<ENV_FILE>
-Environment=DATA=<STATE_DIR>/deployments/<NAME>/data
+Environment="DATA=<STATE_DIR>/deployments/<NAME>/data"
+Environment="<DECLARED_ENV>=<escaped value>"
 ExecStart=<argv, fully expanded>
 
 MemoryMax=<memory_max>
@@ -91,7 +92,17 @@ generating the unit, writing literal values into `ExecStart`. This means:
 - `systemctl show` displays exactly what runs
 - the substituted values are ports, paths, and the public URL — never secrets
 
-Escape arguments per systemd's quoting rules when writing the unit file.
+Escape arguments per systemd's quoting rules when writing the unit file. Each
+`Environment=` assignment is wrapped in double quotes and its value escaped:
+`"` and `\` with a backslash, `%` doubled (because `Environment=` performs
+specifier expansion). A value containing a control character is refused rather
+than written, because systemd rejects non-printable values and a unit line
+cannot carry a newline.
+
+**Precedence.** The process-derived variables are written first, a declared
+`run.env` entry wins over one of the same name, and systemd applies
+`EnvironmentFile=` after `Environment=`, so the secrets file still wins at
+runtime.
 
 **The application's three requirements.** The process runtime must support all
 three, because real services need all of them:

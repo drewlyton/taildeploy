@@ -25,11 +25,13 @@ type NodeSpec struct {
 func (s NodeSpec) UnitName() string { return "taildeploy-" + s.Deployment + "-node" }
 
 // AppSpec is everything needed to start the application unit. Env holds the
-// values exported to the process: PORT0.., PORT, DATA, PUBLIC_URL.
+// values exported to the process: the process-derived PORT0.., PORT, DATA,
+// PUBLIC_URL (and RELEASE/SRC) plus anything a deployment declared in run.env,
+// which wins over a process-derived entry of the same name.
 type AppSpec struct {
 	Deployment, WorkingDir string
 	Args                   []string
-	Env                    map[string]string // PORT0.., PORT, DATA, PUBLIC_URL
+	Env                    map[string]string // PORT0.., PORT, DATA, PUBLIC_URL, declared env
 	EnvFile                string
 	MemoryMax, CPUQuota    string
 	TasksMax               int

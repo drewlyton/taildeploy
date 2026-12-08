@@ -109,7 +109,8 @@ func mapCreateError(err error) error {
 		return errConflictf("%v", err)
 	case errors.Is(err, deploy.ErrInvalidName),
 		errors.Is(err, deploy.ErrNoCommand),
-		errors.Is(err, deploy.ErrRelativeCommand):
+		errors.Is(err, deploy.ErrRelativeCommand),
+		errors.Is(err, deploy.ErrInvalidEnv):
 		return errInvalidf("%v", err)
 	default:
 		return err

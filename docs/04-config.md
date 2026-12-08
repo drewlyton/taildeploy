@@ -76,7 +76,8 @@ build/run overrides live. One JSON object with a `repos` array:
       "run": {
         "command": ["${RELEASE}/kv", "--data=${DATA}", "--http=localhost:${PORT0}"],
         "ports": 1,
-        "health": "/healthz"
+        "health": "/healthz",
+        "env": { "APP_ENV": "staging" }
       }
     }
   ]
@@ -87,7 +88,7 @@ build/run overrides live. One JSON object with a `repos` array:
 |---|---|
 | `name` | Short identifier used in the API, the UI, and the derived node name. Unique. |
 | `url` | Clone URL. Never committed in this repository — see below. |
-| `build`, `run` | Optional overrides for the host's `[defaults.*]`, same keys. A field left out inherits the default. |
+| `build`, `run` | Optional overrides for the host's `[defaults.*]`, same keys. A field left out inherits the default. `run.env` is a map of non-secret environment (see below). |
 
 Writes are atomic (temp file, fsync, rename, fsync the directory) and
 serialized by a process mutex plus an advisory lock on `<state_dir>/.lock`, so
@@ -186,10 +187,41 @@ loopback. That puts those ports on the host's network. Nothing in v1 prevents
 it; the mitigations are firewalling or, later, a container tier. Be aware of it
 when choosing a block.
 
+## Declared `env` (non-secret configuration)
+
+`run.env` is a map of `NAME: value`, declared per repo in `repos.json` or in a
+create request that carries `run`. It is for configuration, not secrets: the
+values become `Environment=` lines in the application unit, are visible to
+`systemctl show`, and are echoed back in the deployment record. Secrets stay in
+the file below.
+
+```json
+"run": {
+  "command": ["${RELEASE}/kv", "--addr=localhost:${PORT0}", "--env=${APP_ENV}"],
+  "env": { "APP_ENV": "staging", "LOG_LEVEL": "debug" }
+}
+```
+
+- Every declared value is also a `${NAME}` placeholder inside `run.command`.
+- **Precedence, lowest to highest.** The process-derived environment (`PORT0`…
+  `PORTn-1`, `PORT`, `DATA`, `PUBLIC_URL`, `RELEASE`, `SRC`, `PATH`) is laid down
+  first; a declared `env` entry with the same name wins over it. A deployment's
+  `EnvironmentFile` is applied after both, so the per-deployment env file still
+  wins at runtime — which is the intent for secrets.
+- **Names** must match `[A-Za-z_][A-Za-z0-9_]*`. Anything else is a `422` at
+  creation.
+- **Values** are escaped for the unit: `"` and `\` are backslash-escaped, and
+  `%` is doubled because systemd expands specifiers in `Environment=`. A value
+  containing a control character — a newline in particular — is refused at
+  creation, because a unit line cannot carry one.
+- Declared `env` is merged key by key across the layers, like every other field:
+  the request wins over `repos.json`, which wins over the host default.
+
 ## Secrets
 
 Secrets never appear in config, never appear in `ExecStart`, and never appear in
-a unit file.
+a unit file. (Declared `env` above is the opposite case by design: it is
+configuration, and it is written into the unit.)
 
 - A deployment's env file is `<state_dir>/deployments/<name>/env`: a `0600` file
   of `KEY=value` lines, passed to the unit with `EnvironmentFile=-<path>`. There
@@ -199,7 +231,8 @@ a unit file.
 - Values in that file are read by the application from its environment. They are
   **not** available for substitution into `run.command` — by design, because
   anything substituted into `ExecStart` is visible to `systemctl show` and to
-  every user on the box.
+  every user on the box. Declared `env` is, and that is exactly why it is for
+  non-secrets.
 
 `taildeploy` never writes secret values. It references files the operator
 creates.
@@ -236,7 +269,8 @@ ports = 1
       "run": {
         "command": ["${RELEASE}/kv", "--http=localhost:${PORT0}", "--url=${PUBLIC_URL}"],
         "ports": 1,
-        "health": "/healthz"
+        "health": "/healthz",
+        "env": { "APP_ENV": "staging" }
       }
     }
   ]

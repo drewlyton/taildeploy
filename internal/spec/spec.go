@@ -30,4 +30,29 @@ type Run struct {
 	Ports int `json:"ports"`
 	// Health is an optional readiness path (HTTP GET) used by the probe.
 	Health string `json:"health,omitempty"`
+	// Env is non-secret environment declared in config: rendered into the unit
+	// as Environment= lines and available to run.command as ${NAME}
+	// placeholders. It is for configuration, not secrets — a value written this
+	// way is visible to `systemctl show` and to every user on the box. Secrets
+	// stay in the per-deployment env file, read by the process through
+	// EnvironmentFile=.
+	Env map[string]string `json:"env,omitempty"`
+}
+
+// MergeEnv layers over onto base, key by key, and returns a new map (or nil
+// when both are empty). A key declared in over wins over the same key in base;
+// an absent key inherits. It is how a create request's run.env layers over the
+// repo's from repos.json, and how the repo's layers over the host default.
+func MergeEnv(base, over map[string]string) map[string]string {
+	if len(over) == 0 {
+		return base
+	}
+	out := make(map[string]string, len(base)+len(over))
+	for k, v := range base {
+		out[k] = v
+	}
+	for k, v := range over {
+		out[k] = v
+	}
+	return out
 }

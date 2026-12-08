@@ -47,7 +47,11 @@ func nodeRunOptions() []string {
 
 // RunApp starts the application as a transient unit with the checkout as its
 // working directory and PORTn, PORT, DATA, and PUBLIC_URL in its environment.
+// Env is refused if it names a variable systemd will not accept.
 func (m *systemdManager) RunApp(ctx context.Context, s AppSpec) error {
+	if err := ValidateEnv(s.Env); err != nil {
+		return fmt.Errorf("units: app %s: %w", s.Deployment, err)
+	}
 	m.stopAndReset(ctx, s.UnitName())
 	return m.runTransient(ctx, s.UnitName(), appRunOptions(s), systemdAppArgs(s))
 }
@@ -56,10 +60,13 @@ func (m *systemdManager) RunApp(ctx context.Context, s AppSpec) error {
 // are not part of its argv: the working directory, the literal environment,
 // and the EnvironmentFile. It is pure so tests can pin it.
 //
-// EnvFile is passed as `EnvironmentFile=-<path>`: the leading dash means a
-// missing file is not fatal, so a deployment with no secrets needs no file.
-// Secrets are only ever read this way — never substituted into an argument,
-// because anything in the argv is visible to `systemctl show`.
+// Each variable is one `--setenv=NAME=value` argv element, so the value needs
+// no unit-file quoting and is passed exactly as declared. EnvFile is passed as
+// `EnvironmentFile=-<path>`: the leading dash means a missing file is not fatal,
+// so a deployment with no secrets needs no file. Secrets are only ever read
+// this way — never substituted into an argument, because anything in the argv
+// is visible to `systemctl show`. systemd applies an EnvironmentFile after the
+// environment, so the file wins at runtime.
 func appRunOptions(s AppSpec) []string {
 	var opts []string
 	if s.WorkingDir != "" {

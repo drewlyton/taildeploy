@@ -211,6 +211,7 @@ func TestCreateDeploymentValidationAndErrors(t *testing.T) {
 		{"reserved name", []repos.Repo{process}, `{"repo":"app","branch":"main","name":"ui"}`, http.StatusUnprocessableEntity, "invalid"},
 		{"unclean name", []repos.Repo{process}, `{"repo":"app","branch":"main","name":"Bad Name"}`, http.StatusUnprocessableEntity, "invalid"},
 		{"relative run.command[0]", []repos.Repo{process}, `{"repo":"app","branch":"main","run":{"command":["../devcontrol"],"ports":1}}`, http.StatusUnprocessableEntity, "invalid"},
+		{"illegal run.env key", []repos.Repo{process}, `{"repo":"app","branch":"main","run":{"command":["npm","start"],"ports":1,"env":{"1bad":"x"}}}`, http.StatusUnprocessableEntity, "invalid"},
 	}
 
 	for _, tc := range tests {

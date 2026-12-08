@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/drewlyton/taildeploy/internal/spec"
@@ -168,5 +169,33 @@ func TestStorePersistsAndShape(t *testing.T) {
 	got, ok := reopened.Get("app")
 	if !ok || got.URL != "https://example.invalid/app.git" {
 		t.Fatalf("reopened Get(app) = %+v %v, want the persisted entry", got, ok)
+	}
+}
+
+// TestEffectiveRunMergesEnv pins that env layers key by key: the repo's entry
+// wins over the host default's, an undeclared default key is inherited, and a
+// repo with no run override inherits the default's env untouched.
+func TestEffectiveRunMergesEnv(t *testing.T) {
+	base := spec.Run{Ports: 1, Env: map[string]string{"A": "host", "C": "host"}}
+
+	repo := Repo{Name: "app", URL: "u", Run: &spec.Run{
+		Command: []string{"run"},
+		Env:     map[string]string{"A": "repo", "B": "repo"},
+	}}
+	got := repo.EffectiveRun(base)
+	want := map[string]string{"A": "repo", "B": "repo", "C": "host"}
+	if !reflect.DeepEqual(got.Env, want) {
+		t.Errorf("EffectiveRun env = %v, want %v", got.Env, want)
+	}
+	if !reflect.DeepEqual(got.Command, []string{"run"}) {
+		t.Errorf("EffectiveRun command = %v, want the repo's", got.Command)
+	}
+	if base.Env["A"] != "host" {
+		t.Errorf("EffectiveRun mutated its base: base[A] = %q, want %q", base.Env["A"], "host")
+	}
+
+	plain := Repo{Name: "plain", URL: "u"}
+	if got := plain.EffectiveRun(base); !reflect.DeepEqual(got.Env, base.Env) {
+		t.Errorf("EffectiveRun with no override env = %v, want the default %v", got.Env, base.Env)
 	}
 }

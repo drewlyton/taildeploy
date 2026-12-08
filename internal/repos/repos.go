@@ -72,7 +72,9 @@ func (r Repo) EffectiveBuild(base spec.Build) spec.Build {
 	return base
 }
 
-// EffectiveRun layers the repo's run overrides onto a host default.
+// EffectiveRun layers the repo's run overrides onto a host default. env is
+// merged key by key: the repo's entries win over the default's, and an
+// undeclared key is inherited.
 func (r Repo) EffectiveRun(base spec.Run) spec.Run {
 	if r.Run == nil {
 		return base
@@ -86,6 +88,7 @@ func (r Repo) EffectiveRun(base spec.Run) spec.Run {
 	if r.Run.Health != "" {
 		base.Health = r.Run.Health
 	}
+	base.Env = spec.MergeEnv(base.Env, r.Run.Env)
 	return base
 }
 

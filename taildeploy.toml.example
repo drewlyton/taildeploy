@@ -42,7 +42,8 @@ ports = 1
 #         "run": {
 #           "command": ["${RELEASE}/kv", "--http=localhost:${PORT0}", "--url=${PUBLIC_URL}"],
 #           "ports": 3,
-#           "health": "/healthz"
+#           "health": "/healthz",
+#           "env": { "APP_ENV": "staging" }
 #         }
 #       }
 #     ]
@@ -56,6 +57,12 @@ ports = 1
 # systemd resolves run.command[0] as an absolute path or a bare name on PATH,
 # never against the working directory, so a relative first argument is refused
 # when the deployment is created: use ${RELEASE}/kv, not ../kv.
+#
+# run.env is non-secret configuration, rendered into the unit as Environment=
+# lines and available to run.command as ${NAME}. Declared env wins over the
+# process-derived PORT/PORTn/DATA/PUBLIC_URL/PATH, and the per-deployment
+# secrets file (<state_dir>/deployments/<name>/env) is applied after both, so a
+# secret still wins at runtime. Secrets themselves never go here.
 #
 # There are no declared deployments. Every deployment is created on demand, by
 # the UI or the API, and the record keeps its own repo URL and build/run:

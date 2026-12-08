@@ -300,6 +300,7 @@ func TestCreateErrors(t *testing.T) {
 		{"name in use", []repos.Repo{process}, "app", Request{Repo: "app"}, ErrNameInUse},
 		{"no run command", []repos.Repo{blank}, "", Request{Repo: "blank"}, ErrNoCommand},
 		{"relative first argument", []repos.Repo{process}, "", Request{Repo: "app", Run: spec.Run{Command: []string{"../devcontrol"}, Ports: 1}}, ErrRelativeCommand},
+		{"illegal env key", []repos.Repo{process}, "", Request{Repo: "app", Run: spec.Run{Command: []string{"run"}, Ports: 1, Env: map[string]string{"1bad": "x"}}}, ErrInvalidEnv},
 		{"reserved name", []repos.Repo{process}, "", Request{Repo: "app", Name: "ui"}, ErrInvalidName},
 		{"unclean name", []repos.Repo{process}, "", Request{Repo: "app", Name: "Bad Name"}, ErrInvalidName},
 		{"unknown branch", []repos.Repo{process}, "", Request{Repo: "app", Branch: "does-not-exist"}, git.ErrNoRef},
@@ -362,6 +363,42 @@ func TestValidateCommand(t *testing.T) {
 				t.Fatalf("validateCommand(%v) = %v, want nil", tc.argv, err)
 			}
 		})
+	}
+}
+
+// TestCreateLayersEnv pins that declared env is merged key by key across the
+// three layers — the request wins, then the repo's repos.json run.env, then the
+// host default — and is persisted in the record, so a redeploy reproduces it.
+func TestCreateLayersEnv(t *testing.T) {
+	gitAvailable(t)
+	ctx := context.Background()
+
+	repo := repos.Repo{
+		Name: "app",
+		URL:  newSourceRepo(t),
+		Run: &spec.Run{
+			Command: []string{"config-run"},
+			Env:     map[string]string{"A": "repo", "B": "repo"},
+		},
+	}
+	tc := newService(t, []repos.Repo{repo})
+	tc.cfg.Defaults.Run = spec.Run{Ports: 1, Env: map[string]string{"A": "host", "C": "host"}}
+
+	rec, err := tc.svc.Create(ctx, Request{Repo: "app", Run: spec.Run{Env: map[string]string{"B": "req"}}})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	want := map[string]string{"A": "repo", "B": "req", "C": "host"}
+	if !reflect.DeepEqual(rec.Run.Env, want) {
+		t.Errorf("Run.Env = %v, want %v", rec.Run.Env, want)
+	}
+
+	stored, err := tc.st.Get(rec.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(stored.Run.Env, want) {
+		t.Errorf("stored Run.Env = %v, want %v", stored.Run.Env, want)
 	}
 }
 

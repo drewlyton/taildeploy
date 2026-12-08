@@ -542,8 +542,9 @@ func (o *Orchestrator) nodeSpec(name string, port int, ephemeral bool) nodes.Spe
 // runApp prepares the data directory and environment map, expands run.command
 // to a literal argv (no shell), and starts the application unit. The map is the
 // placeholder table for run.command: PORTn/PORT, DATA, PUBLIC_URL, RELEASE (the
-// release root), and SRC (the checkout). PATH is carried in for the unit's own
-// benefit, not as a placeholder.
+// release root), SRC (the checkout), and every entry of run.Env (which wins over
+// the derived entries). PATH is carried in for the unit's own benefit, not as a
+// placeholder.
 func (o *Orchestrator) runApp(ctx context.Context, repo repos.Repo, run spec.Run, name, commit string, block []int, url string) error {
 	dataDir := filepath.Join(o.cfg.StateDir, "deployments", name, "data")
 	if err := os.MkdirAll(dataDir, 0o755); err != nil {
@@ -557,7 +558,7 @@ func (o *Orchestrator) runApp(ctx context.Context, repo repos.Repo, run spec.Run
 	srcDir := filepath.Join(o.buildsDir, repo.Name, commit, "src")
 	releaseDir := filepath.Join(o.buildsDir, repo.Name, commit)
 
-	env := make(map[string]string, len(block)+5)
+	env := make(map[string]string, len(block)+len(run.Env)+6)
 	for i, p := range block {
 		env[fmt.Sprintf("PORT%d", i)] = strconv.Itoa(p)
 	}
@@ -570,15 +571,22 @@ func (o *Orchestrator) runApp(ctx context.Context, repo repos.Repo, run spec.Run
 	// contain the operator's toolchain — node under nvm, a Go toolchain under a
 	// home directory, and so on — so `run.command` would resolve different
 	// binaries from the build, or none at all. Carry this process's PATH into
-	// the unit. An env_file can override it, because systemd lets
-	// EnvironmentFile override Environment.
+	// the unit. A declared run.env value or an env_file can override it.
 	if p := os.Getenv("PATH"); p != "" {
 		env["PATH"] = p
 	}
 
+	// Declared run.env wins over the process-derived entries above: it is the
+	// deployment's own configuration, and a same-named entry declared here is
+	// what the process and any ${NAME} placeholder in run.command see.
+	for k, v := range run.Env {
+		env[k] = v
+	}
+
 	// A repo no longer carries an env_file: repos.json has name, url, and
 	// optional build/run only, so a deployment's secrets file is always the
-	// per-deployment default.
+	// per-deployment default. It is applied by systemd after the environment
+	// above, so it still wins at runtime — that is the intent for secrets.
 	envFile := filepath.Join(o.cfg.StateDir, "deployments", name, "env")
 
 	return o.units.RunApp(ctx, units.AppSpec{

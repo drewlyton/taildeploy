@@ -847,6 +847,67 @@ func TestUpExportsReleaseAndSrcPlaceholders(t *testing.T) {
 	}
 }
 
+// TestUpDeclaredEnvWinsAndIsACommandPlaceholder pins the declared-env
+// precedence: the process-derived entries (PORTn/PORT/DATA/PUBLIC_URL/PATH and
+// RELEASE/SRC) are laid down first, a declared run.env entry wins over the same
+// key, and the merged map is both the unit's environment and run.command's
+// placeholder table.
+func TestUpDeclaredEnvWinsAndIsACommandPlaceholder(t *testing.T) {
+	gitAvailable(t)
+	ctx := context.Background()
+
+	stateDir := t.TempDir()
+	repoURL := newSourceRepo(t, t.TempDir())
+	cfg := &config.Config{StateDir: stateDir}
+	u := newFakeUnits()
+	defer u.closeAll()
+	n := &fakeNodes{urls: []string{"https://app-main.tail1234.ts.net"}}
+	o, st, _ := newTestOrchestrator(t, cfg, u, n, processRepo(repoURL))
+
+	seed := store.Deployment{
+		Name:  "app-main",
+		Repo:  "app",
+		Ref:   "main",
+		State: store.StateBuilding,
+		Run: spec.Run{
+			Command: []string{"run", "--env=${APP_ENV}", "--url=${PUBLIC_URL}"},
+			Ports:   1,
+			Env: map[string]string{
+				"APP_ENV":    "staging",
+				"PUBLIC_URL": "https://declared.example",
+			},
+		},
+		Ephemeral: true,
+		CreatedAt: time.Now(),
+		UpdatedAt: time.Now(),
+	}
+	if err := st.Put(seed); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := o.Up(ctx, "app", "main", "app-main"); err != nil {
+		t.Fatalf("Up: %v", err)
+	}
+	if len(u.runAppCalls) != 1 {
+		t.Fatalf("RunApp calls = %d, want 1", len(u.runAppCalls))
+	}
+	s := u.runAppCalls[0]
+
+	if got := s.Env["APP_ENV"]; got != "staging" {
+		t.Errorf("Env[APP_ENV] = %q, want the declared value", got)
+	}
+	if got := s.Env["PUBLIC_URL"]; got != "https://declared.example" {
+		t.Errorf("Env[PUBLIC_URL] = %q, want the declared value to win over the node URL", got)
+	}
+	if s.Env["PORT0"] == "" || s.Env["DATA"] == "" {
+		t.Errorf("process-derived env missing: %v", s.Env)
+	}
+	want := []string{"run", "--env=staging", "--url=https://declared.example"}
+	if !reflect.DeepEqual(s.Args, want) {
+		t.Errorf("app args = %v, want %v (a declared value is a ${NAME} placeholder)", s.Args, want)
+	}
+}
+
 // TestReviveAfterDownReusesPortBlockAndNodeState pins docs/11 invariant 6 via
 // the explicit revival entry: after a deliberate stop, Revive reuses the port
 // block and restarts the node against the same name and state directory — which

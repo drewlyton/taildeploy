@@ -33,7 +33,7 @@ Base path `/api`. All responses are `application/json` unless noted.
   "ref": "main",
   "commit": "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0",
   "build": {"command": ["npm", "ci"]},
-  "run": {"command": ["npm", "start"], "ports": 1, "health": "/"},
+  "run": {"command": ["npm", "start"], "ports": 1, "health": "/", "env": {"APP_ENV": "staging"}},
   "ephemeral": true,
   "state": "live",
   "url": "https://dashboard-staging.example.ts.net",
@@ -54,7 +54,11 @@ Base path `/api`. All responses are `application/json` unless noted.
   arrays, never shell strings. The release is the kept checkout; there is no
   separate artifact path, but `run.command` may name the release root with
   `${RELEASE}` and the checkout with `${SRC}` — see
-  [04-config.md](04-config.md) for the full placeholder list.
+  [04-config.md](04-config.md) for the full placeholder list. `run.env` is
+  non-secret configuration declared per repo (or per request); its values are
+  written into the unit as `Environment=` and are visible in this record, so
+  secrets belong in the deployment's env file, never here. Precedence is
+  documented in [04-config.md](04-config.md).
 - `ephemeral` is whether the node is registered as ephemeral (control reaps it
   when it goes offline). It defaults to true and is a node property only.
 - `state` is `building`, `starting`, `live`, `failed`, or `stopped`.
@@ -92,13 +96,15 @@ POST /api/deployments
   a clean DNS label, and `ui` is reserved for the daemon's own node.
 - `ephemeral` defaults to `true`.
 - `build` and `run` override the repo's overrides in `repos.json`, which in
-  turn override the host `[defaults.*]`; an omitted field falls back. The
-  effective `run.command` must be non-empty — a deployment is a process on a
-  local port — or the request is a `422`. A non-empty command whose first
-  argument is a relative path (a `/` that is not absolute: `..`, `x/y`) is also
-  a `422`: systemd resolves the first token as an absolute path or a bare name
-  on `PATH`, never against the working directory. Use `${RELEASE}/<binary>` or
-  `${SRC}/<script>` (see [04-config.md](04-config.md)).
+  turn override the host `[defaults.*]`; an omitted field falls back. `run.env`
+  is merged key by key. The effective `run.command` must be non-empty — a
+  deployment is a process on a local port — or the request is a `422`. A
+  non-empty command whose first argument is a relative path (a `/` that is not
+  absolute: `..`, `x/y`) is also a `422`: systemd resolves the first token as an
+  absolute path or a bare name on `PATH`, never against the working directory.
+  Use `${RELEASE}/<binary>` or `${SRC}/<script>` (see
+  [04-config.md](04-config.md)). A `run.env` name that is not
+  `[A-Za-z_][A-Za-z0-9_]*`, or a value with a control character, is a `422` too.
 
 Responds `201` with the deployment in state `building`, **before the build
 starts.** A build takes minutes and this is triggered by a button; blocking on
@@ -200,7 +206,7 @@ record nothing when it is off.
 | 400 | `bad_request` | Malformed JSON, missing required field (`repo`) |
 | 404 | `not_found` | Unknown deployment or repo |
 | 409 | `conflict` | Name already in use, or already in the requested state |
-| 422 | `invalid` | Well-formed but not deployable — unknown branch, empty `run.command`, relative `run.command[0]`, bad name |
+| 422 | `invalid` | Well-formed but not deployable — unknown branch, empty `run.command`, relative `run.command[0]`, illegal `run.env`, bad name |
 | 503 | `no_ports` | No contiguous block available |
 | 500 | `internal` | Everything else; the message must not leak paths or keys |
 

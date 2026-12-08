@@ -28,6 +28,7 @@ import (
 	"github.com/drewlyton/taildeploy/internal/repos"
 	"github.com/drewlyton/taildeploy/internal/spec"
 	"github.com/drewlyton/taildeploy/internal/store"
+	"github.com/drewlyton/taildeploy/internal/units"
 )
 
 // Request is one deployment creation request. Repo is the only required field:
@@ -58,6 +59,9 @@ var (
 	ErrInvalidName  = errors.New("invalid deployment name")
 	ErrNameInUse    = errors.New("name is already in use")
 	ErrNoCommand    = errors.New("run.command is required")
+	// ErrInvalidEnv reports a run.env entry systemd cannot carry: a key that is
+	// not a legal variable name, or a value with a control character.
+	ErrInvalidEnv = errors.New("run.env is invalid")
 	// ErrRelativeCommand reports a run.command whose first argument is a
 	// relative path. systemd never resolves ExecStart's first token against
 	// WorkingDirectory, so such a command fails at start with "Failed to find
@@ -110,6 +114,12 @@ func (s *Service) Create(ctx context.Context, req Request) (store.Deployment, er
 	}
 	if err := validateCommand(run.Command); err != nil {
 		return store.Deployment{}, err
+	}
+	// A declared value becomes an Environment= line in the unit. Refuse one
+	// systemd could not carry here, before a build, rather than leaving a unit
+	// that fails to load.
+	if err := units.ValidateEnv(run.Env); err != nil {
+		return store.Deployment{}, fmt.Errorf("%w: %v", ErrInvalidEnv, err)
 	}
 
 	// Resolve the branch before the name: on the default branch the name is the
@@ -245,6 +255,7 @@ func mergeBuild(base, over spec.Build) spec.Build {
 }
 
 // mergeRun layers a requested run onto the repo's fallback, as mergeBuild does.
+// env is merged key by key: a key the request declares wins over the repo's.
 func mergeRun(base, over spec.Run) spec.Run {
 	if over.Command != nil {
 		base.Command = over.Command
@@ -255,5 +266,6 @@ func mergeRun(base, over spec.Run) spec.Run {
 	if over.Health != "" {
 		base.Health = over.Health
 	}
+	base.Env = spec.MergeEnv(base.Env, over.Env)
 	return base
 }

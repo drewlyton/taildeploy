@@ -401,6 +401,36 @@ before the rule keeps its command and keeps working.
 
 ---
 
+## Declared env for non-secrets; the file for secrets
+
+**Decision.** `run.env` — a map of `NAME: value` in `spec.Run`, declarable in a
+repo's `repos.json` `run` block or in a create request — is rendered into the
+application unit as `Environment=` lines. The per-deployment env file at
+`<state_dir>/deployments/<name>/env` and its `EnvironmentFile=-` stay exactly as
+they are, and still win at runtime.
+
+**Why.** The only way to set an environment variable was the per-deployment
+file, which nothing creates: it was hand-written during a deployment and is
+removed with the deployment's directory on delete. Non-secret configuration —
+an environment name, a log level — belongs in config, where it is reviewable and
+survives a delete/recreate. Secrets do not: they must not appear in a unit file,
+in `systemctl show`, or in an API response, so they keep the file.
+
+**Precedence.** The process-derived environment (`PORTn`/`PORT`/`DATA`/
+`PUBLIC_URL`/`RELEASE`/`SRC`/`PATH`) is laid down first and a declared value wins
+over it; systemd then applies an `EnvironmentFile` after `Environment`, so a
+secret still overrides a declared value at runtime. A declared value is also a
+`${NAME}` placeholder inside `run.command`.
+
+**Cost.** A declared value is visible in the unit, in `systemctl show`, and in
+the API's deployment record — that is the point, and the reason it is not the
+route for secrets. systemd is also picky: `Environment=` expands `%` as a
+specifier and rejects non-printable characters, so the renderer doubles `%` and
+escapes `"` and `\`, and creation refuses a key outside
+`[A-Za-z_][A-Za-z0-9_]*` or a value with a control character with a `422`.
+
+---
+
 ## The application unit inherits the daemon's PATH
 
 **Decision.** `PATH` is exported into the application unit from the daemon's own

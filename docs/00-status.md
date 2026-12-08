@@ -55,13 +55,13 @@ and application logs. The stack decision is recorded in
 | `internal/naming` | Written and tested. 4893 real branch names, zero collisions. |
 | `internal/config` | TOML **host** settings, defaults, strict parsing (unknown keys rejected), validation. |
 | `internal/repos` | The repository list: `<state_dir>/repos.json`, atomic writes under a lockfile, add/get/list/remove. |
-| `internal/spec` | The shared `Build`/`Run` value types (leaf). |
+| `internal/spec` | The shared `Build`/`Run` value types (leaf), including a deployment's declared non-secret `env` and the key-by-key merge the layers use. |
 | `internal/store` | Deployment records (including repo URL, build/run/ephemeral), atomic writes, terminal-state authority. |
 | `internal/deploy` | The one creation receiver: request → resolved branch/name/ports → `building` record. |
 | `internal/ports` | A stable contiguous block per deployment, persisted. |
 | `internal/git` | Exact ref resolution (ls-remote) and a depth-1 fetch of the one ref a build needs. |
 | `internal/build` | Build to a release, atomic `.built` marker. |
-| `internal/units` | Unit templates, transient systemd control, readiness probe. |
+| `internal/units` | Unit templates (with systemd `Environment=` escaping), transient systemd control, readiness probe. |
 | `internal/nodes` | Node lifecycle; reads the URL and the applied tags from the journal. |
 | `internal/reconcile` | The one "make it live" path: build, node, app, probe, live. Plus the poll loop (`Converge`), crash recovery (`Recover`), and the per-name `Loop`. |
 | `cmd/taildeploy` | `build`, `up`, `down`, `ls`, `open`, `repo` (`add`/`ls`/`rm`), and `serve` (the daemon on its own node), with a Linger/tssp preflight. |
@@ -96,7 +96,7 @@ allocated local port. See Phase 5 in [01-plan.md](01-plan.md).
 
 | Question | Why it matters | Where |
 |---|---|---|
-| Where do application secrets come from? | Blocks the first *internal service*. `EnvironmentFile=` is wired, but nothing creates the file. | [04-config.md](04-config.md) |
+| Where do application secrets come from? | Blocks the first *internal service*. `EnvironmentFile=` is wired, but nothing creates the file. Non-secret `run.env` is declarable in config; secrets are not, deliberately. | [04-config.md](04-config.md) |
 | Is a TTL needed in v1? | Previews are ephemeral nodes so control reaps them, but the record and the port block remain. | [01-plan.md](01-plan.md) |
 
 ## Known gaps
