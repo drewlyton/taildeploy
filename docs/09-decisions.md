@@ -747,15 +747,25 @@ the rule exists to prevent.
 **Decision.** After the application answers its readiness probe, the reconciler
 reads the TCP ports the unit's processes are listening on and fails the
 deployment if any socket is inside **another deployment's** allocated block or
-**below the allocator's floor** (`ports.MinPort`), which taildeploy can never
-have handed out. Everything else outside the block — an OS-assigned ephemeral
-port in particular — is logged on one line and tolerated. The discovery is
+is **outside this deployment's block and outside the kernel's ephemeral
+range** (`/proc/sys/net/ipv4/ip_local_port_range`), which nothing could have
+allocated. Everything else outside the block — an OS-assigned ephemeral port in
+particular — is logged on one line and tolerated. The discovery is
 behind the `internal/units` seam (`Manager.Listeners`), reads the unit's
 **cgroup** so a helper the application spawned counts, and attributes each
 socket by inode so one deployment's listeners are never read as another's (all
 units share the host's network namespace, so `/proc/<pid>/net/tcp` alone lists
 every deployment's sockets). A failed enumeration is logged and the check is
 skipped: a read must never fail a healthy deployment.
+
+The ephemeral range is the discriminator, not a floor. An earlier version of
+this check failed on any port below `ports.MinPort`; that is wrong, because
+applications legitimately listen on OS-assigned ports well *above* the
+allocator's range — devcontrol binds several — and it missed every hardcoded
+port above the floor, which is where hardcoded ports actually live (devcontrol's
+`31602`, the port that caused the incident this check exists for). Reading the
+kernel's own definition of "ports the OS assigns" separates the two cases
+correctly.
 
 **Why.** The port block is supposed to be the whole story for a deployment, but
 only `-addr`-style flags are templated from the allocation, so an application

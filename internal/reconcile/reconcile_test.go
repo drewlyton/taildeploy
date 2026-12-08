@@ -870,19 +870,23 @@ func TestUpAppBecomesReady(t *testing.T) {
 // inside the deployment's own block is fine. An OS-assigned ephemeral port
 // outside the block is normal for many applications and must NOT fail the
 // deployment — it is logged. Only two things fail: a socket inside another
-// deployment's block (a real cross-deployment conflict) and a socket below the
-// allocator's floor (a hardcoded port taildeploy could never have handed out).
+// deployment's block (a real cross-deployment conflict) and a socket that is
+// neither in this deployment's block nor in the kernel's ephemeral range (a
+// hardcoded port nothing could have allocated).
 func TestAssertListenersInBlock(t *testing.T) {
 	// The deployment's own block is fixed and high, so it never overlaps the
 	// allocator's MinPort-based allocation on a host where those ports are busy.
 	own := []int{60000, 60001}
-	const ephemeral = 41530
+	eph := kernelEphemeralRange()
+	// A port the OS could hand out, and one it never would.
+	ephemeral := eph.Lo + (eph.Hi-eph.Lo)/2
+	hardcoded := eph.Lo - 1
 
 	tests := []struct {
 		name string
 		// specs select which ports the fake reports: the deployment's own, a
 		// port in another deployment's block, an OS-assigned ephemeral port, or
-		// one below the allocator's floor.
+		// a hardcoded one outside the ephemeral range.
 		specs        []string
 		listenersErr error
 		wantErr      bool
@@ -892,8 +896,8 @@ func TestAssertListenersInBlock(t *testing.T) {
 		{name: "ephemeral outside the block is allowed and logged", specs: []string{"own", "ephemeral"}, wantLog: true},
 		{name: "no listeners at all"},
 		{name: "a port in another deployment's block fails", specs: []string{"own", "other"}, wantErr: true},
-		{name: "a port below the floor fails", specs: []string{"own", "below"}, wantErr: true},
-		{name: "several offenders are all named", specs: []string{"own", "other", "below"}, wantErr: true},
+		{name: "a hardcoded port outside the ephemeral range fails", specs: []string{"own", "hardcoded"}, wantErr: true},
+		{name: "several offenders are all named", specs: []string{"own", "other", "hardcoded"}, wantErr: true},
 		{name: "an enumeration failure is not a deployment failure", listenersErr: errors.New("systemctl exploded")},
 	}
 
@@ -909,7 +913,6 @@ func TestAssertListenersInBlock(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			below := ports.MinPort - 1
 
 			var listeners []int
 			for _, spec := range tc.specs {
@@ -920,8 +923,8 @@ func TestAssertListenersInBlock(t *testing.T) {
 					listeners = append(listeners, other[1])
 				case "ephemeral":
 					listeners = append(listeners, ephemeral)
-				case "below":
-					listeners = append(listeners, below)
+				case "hardcoded":
+					listeners = append(listeners, hardcoded)
 				}
 			}
 
@@ -947,9 +950,9 @@ func TestAssertListenersInBlock(t *testing.T) {
 						if !strings.Contains(msg, fmt.Sprintf("%d", other[1])) || !strings.Contains(msg, portRange(other)) || !strings.Contains(msg, `deployment "other"`) {
 							t.Errorf("error %q must name the other deployment's port %d and block %s", msg, other[1], portRange(other))
 						}
-					case "below":
-						if !strings.Contains(msg, fmt.Sprintf("%d", below)) || !strings.Contains(msg, fmt.Sprintf("below the allocator's floor of %d", ports.MinPort)) {
-							t.Errorf("error %q must name the below-floor port %d", msg, below)
+					case "hardcoded":
+						if !strings.Contains(msg, fmt.Sprintf("%d", hardcoded)) || !strings.Contains(msg, "outside the kernel's ephemeral range") {
+							t.Errorf("error %q must name the hardcoded port %d and say why", msg, hardcoded)
 						}
 					}
 				}
@@ -965,6 +968,32 @@ func TestAssertListenersInBlock(t *testing.T) {
 				t.Errorf("log %q does not report the enumeration failure", joined)
 			}
 		})
+	}
+}
+
+// TestParseEphemeralRange pins the kernel range parse and its fallbacks: the
+// check is a safety net, so a missing or nonsensical file must never turn into
+// a deployment failure.
+func TestParseEphemeralRange(t *testing.T) {
+	tests := []struct {
+		in     string
+		wantLo int
+		wantHi int
+	}{
+		{"32768\t60999\n", 32768, 60999},
+		{"1024 65535", 1024, 65535},
+		{"", defaultEphemeralRange.Lo, defaultEphemeralRange.Hi},
+		{"32768", defaultEphemeralRange.Lo, defaultEphemeralRange.Hi},
+		{"not ports", defaultEphemeralRange.Lo, defaultEphemeralRange.Hi},
+		{"60999 32768", defaultEphemeralRange.Lo, defaultEphemeralRange.Hi},
+		{"0 65535", defaultEphemeralRange.Lo, defaultEphemeralRange.Hi},
+		{"32768 70000", defaultEphemeralRange.Lo, defaultEphemeralRange.Hi},
+	}
+	for _, tc := range tests {
+		got := parseEphemeralRange(tc.in)
+		if got.Lo != tc.wantLo || got.Hi != tc.wantHi {
+			t.Errorf("parseEphemeralRange(%q) = %s, want %d-%d", tc.in, got, tc.wantLo, tc.wantHi)
+		}
 	}
 }
 

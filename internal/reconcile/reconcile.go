@@ -383,11 +383,11 @@ func (o *Orchestrator) up(ctx context.Context, repo repos.Repo, ref, name string
 	}
 
 	// Step 9b: the application has answered, so its listening sockets have
-	// settled. A socket inside another deployment's block, or one below the
-	// allocator's floor, is never legitimate — taildeploy could not have handed
-	// it out — so the deployment fails. Any other outside socket, an OS-assigned
-	// ephemeral port in particular, is normal for many applications and is only
-	// logged.
+	// settled. A socket inside another deployment's block, or one outside this
+	// deployment's block and outside the kernel's ephemeral range, is never
+	// legitimate — nothing could have allocated it — so the deployment fails.
+	// Any other outside socket, an OS-assigned ephemeral port in particular, is
+	// normal for many applications and is only logged.
 	if err := o.assertListenersInBlock(ctx, name, appUnit, block); err != nil {
 		return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, built, block, existing != nil, err)
 	}
@@ -695,11 +695,11 @@ type listenerViolation struct {
 
 // assertListenersInBlock fails a deployment that is listening on a port it
 // cannot own: one inside another deployment's allocated block (a real
-// cross-deployment conflict) or one below the allocator's floor, which
-// taildeploy can never have handed out (a hardcoded port). Every other outside
-// port — OS-assigned ephemeral ports in particular — is normal for many
-// applications, so it is logged and left alone rather than failing a healthy
-// deployment.
+// cross-deployment conflict) or one that is outside its own block and outside
+// the kernel's ephemeral range, which no allocator could have handed out (a
+// hardcoded port). A port inside the ephemeral range may belong to any process
+// on the host, so it is normal for many applications: it is logged and left
+// alone rather than failing a healthy deployment.
 //
 // A read failure is not a deployment failure: if the unit's sockets cannot be
 // enumerated, this logs and returns nil. The other deployments' blocks come
@@ -719,7 +719,7 @@ func (o *Orchestrator) assertListenersInBlock(ctx context.Context, name, unit st
 	for _, p := range block {
 		own[p] = true
 	}
-	if violations := listenerViolations(listening, own, o.otherBlocks(name), ports.MinPort); len(violations) > 0 {
+	if violations := listenerViolations(listening, own, o.otherBlocks(name), kernelEphemeralRange()); len(violations) > 0 {
 		return listenerBlockError(unit, block, violations)
 	}
 	if outside := outsidePorts(listening, own); len(outside) > 0 {
@@ -748,11 +748,17 @@ func (o *Orchestrator) otherBlocks(name string) map[string][]int {
 }
 
 // listenerViolations returns the listening ports that are unambiguously wrong:
-// a port inside another deployment's block, or one below the allocator's floor.
-// own are the deployment's own ports, which are never a violation; a port in
-// own wins over any other classification. The result is sorted by port so a
-// message is deterministic.
-func listenerViolations(listening []int, own map[int]bool, others map[string][]int, floor int) []listenerViolation {
+// a port inside another deployment's block, or one that is neither in this
+// deployment's block nor in the kernel's ephemeral range. own are the
+// deployment's own ports, which are never a violation; a port in own wins over
+// any other classification. The result is sorted by port so a message is
+// deterministic.
+//
+// The ephemeral range is the discriminator rather than a floor, because
+// applications legitimately listen on OS-assigned ports well above the
+// allocator's range (devcontrol's mock servers, for instance). A floor missed
+// every hardcoded port above it.
+func listenerViolations(listening []int, own map[int]bool, others map[string][]int, eph ephemeralRange) []listenerViolation {
 	owner := map[int]string{}
 	ownerBlock := map[int][]int{}
 	for n, b := range others {
@@ -772,12 +778,58 @@ func listenerViolations(listening []int, own map[int]bool, others map[string][]i
 			out = append(out, listenerViolation{p, fmt.Sprintf("inside deployment %q's allocated port block %s", n, portRange(ownerBlock[p]))})
 			continue
 		}
-		if p < floor {
-			out = append(out, listenerViolation{p, fmt.Sprintf("below the allocator's floor of %d", floor)})
+		if eph.contains(p) {
+			// The OS hands these out at random, so a listener here says nothing
+			// about the application. outsidePorts has already logged it.
+			continue
 		}
+		out = append(out, listenerViolation{p, fmt.Sprintf("outside this deployment's block and outside the kernel's ephemeral range %s", eph)})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].port < out[j].port })
 	return out
+}
+
+// ephemeralRange is the kernel's local port range: the ports an unbound socket
+// is given. A listener inside it may belong to any process on the host, so it
+// is never evidence of a hardcoded port; one outside it, and outside the
+// deployment's own block, is a port nothing could have allocated.
+type ephemeralRange struct{ Lo, Hi int }
+
+// defaultEphemeralRange is Linux's default, used only when the kernel's own
+// range cannot be read or parsed.
+var defaultEphemeralRange = ephemeralRange{Lo: 32768, Hi: 60999}
+
+// ephemeralRangePath is a variable so tests can point at a fixture.
+var ephemeralRangePath = "/proc/sys/net/ipv4/ip_local_port_range"
+
+func (r ephemeralRange) contains(p int) bool { return p >= r.Lo && p <= r.Hi }
+
+func (r ephemeralRange) String() string { return fmt.Sprintf("%d-%d", r.Lo, r.Hi) }
+
+// kernelEphemeralRange reads the kernel's local port range. A read or parse
+// failure is not fatal: the Linux default is assumed, because this check is a
+// safety net and must never fail a deployment on its own account.
+func kernelEphemeralRange() ephemeralRange {
+	data, err := os.ReadFile(ephemeralRangePath)
+	if err != nil {
+		return defaultEphemeralRange
+	}
+	return parseEphemeralRange(string(data))
+}
+
+// parseEphemeralRange parses "lo hi" from ip_local_port_range, falling back to
+// the default when the value is missing or is not two sane port numbers.
+func parseEphemeralRange(s string) ephemeralRange {
+	f := strings.Fields(s)
+	if len(f) != 2 {
+		return defaultEphemeralRange
+	}
+	lo, errLo := strconv.Atoi(f[0])
+	hi, errHi := strconv.Atoi(f[1])
+	if errLo != nil || errHi != nil || lo < 1 || hi > 65535 || lo > hi {
+		return defaultEphemeralRange
+	}
+	return ephemeralRange{Lo: lo, Hi: hi}
 }
 
 // outsidePorts returns the ports that are not in the deployment's own block,

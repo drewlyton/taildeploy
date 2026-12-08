@@ -66,14 +66,21 @@ See [02-architecture.md](02-architecture.md).
 
 Once the application has answered, its listening sockets have settled, so the
 reconciler reads the TCP ports its unit is listening on and fails the
-deployment if any is inside another deployment's block or below the allocator's
-floor (`ports.MinPort`), which taildeploy can never have handed out. The check
-goes through the unit's **cgroup**, not its `MainPID`, so a helper the
+deployment if any is inside another deployment's block, or is outside its own
+block and outside the kernel's ephemeral range
+(`/proc/sys/net/ipv4/ip_local_port_range`), which nothing could have allocated.
+The check goes through the unit's **cgroup**, not its `MainPID`, so a helper the
 application spawned counts as part of the unit, and each socket is attributed
 by inode, so one deployment's listeners are never read as another's (all units
 share the host's network namespace). Anything else outside the block — an
 OS-assigned ephemeral port in particular, which several applications bind with
 no flag controlling it — is normal and is only logged.
+
+The ephemeral range is the discriminator rather than a floor because
+applications legitimately listen on OS-assigned ports well above the
+allocator's own range: devcontrol, for instance, binds several such ports while
+its flag-controlled ports sit in its block. A floor below the allocation missed
+every hardcoded port above it, which is where they actually live.
 
 This is what turns a hardcoded listening port into a named failure instead of a
 later symptom. Only one flag is templated from the allocation, so an
@@ -137,11 +144,12 @@ Carry them over rather than rediscovering them.
    everything that should be running is started. A restart of the daemon must
    leave the system converged, not merely alive.
 8. **A deployment may only bind its own block.** After readiness, every
-   listening socket is checked against the block and the allocator's floor. A
-   socket inside another deployment's block, or below the floor, fails the
-   deployment loudly — named port, named block, named unit. An ephemeral port
-   outside the block is normal and only logged. The block is the whole story for
-   a deployment; a port outside it is a real conflict or a hardcoded port, and
+   listening socket is checked against the block and the kernel's ephemeral
+   range. A socket inside another deployment's block, or one that is neither in
+   this deployment's block nor in the ephemeral range, fails the deployment
+   loudly — named port, named block, named unit. An ephemeral port outside the
+   block is normal and only logged. The block is the whole story for a
+   deployment; a port outside it is a real conflict or a hardcoded port, and
    either must surface at start rather than as a timeout later.
 
 ## Triggers
