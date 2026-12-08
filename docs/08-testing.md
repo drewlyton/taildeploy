@@ -8,7 +8,7 @@ verified without a tailnet and without systemd.** Protect that.
 | Package | What to test |
 |---|---|
 | `internal/naming` | Table tests. Truncation at 63 characters, two long refs sharing a prefix staying distinct, mixed case, dots, underscores, slashes, empty input. Includes a corpus scan behind an environment variable — see below. |
-| `internal/config` | Parsing, defaults, per-repo fallbacks, every config validation error in [04-config.md](04-config.md). |
+| `internal/config` | Parsing, defaults, strict unknown-key rejection, every config validation error in [04-config.md](04-config.md). |
 | `internal/spec` | The shared `Build`/`Run` value types. No logic to test; they are the vocabulary the config, store, and reconciler share. |
 | `internal/deploy` | The creation receiver: branch defaulting, name derivation (repo alone on the default branch, `<repo>-<branch>` otherwise), request-over-repo-fallback merge, ephemeral default, every rejection, and that a rejected request writes no record and allocates no port block. |
 | `internal/ports` | Allocation, reuse by name across restarts, exhaustion, release, and that a block never moves for an existing deployment. |

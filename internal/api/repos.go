@@ -15,11 +15,17 @@ type refsJSON struct {
 	Default string   `json:"default"`
 }
 
-// handleRepos answers GET /repos with the configured repo names in config
-// order, as an array never null.
+// handleRepos answers GET /repos with the repo names in repos.json, in file
+// order, as an array never null. The wire shape is unchanged; the source is now
+// the daemon's own data file rather than the TOML config.
 func (a *API) handleRepos(w http.ResponseWriter, r *http.Request) {
-	names := make([]string, 0, len(a.cfg.Repos))
-	for _, repo := range a.cfg.Repos {
+	list, err := a.repos.List()
+	if err != nil {
+		a.serveError(w, err)
+		return
+	}
+	names := make([]string, 0, len(list))
+	for _, repo := range list {
 		names = append(names, repo.Name)
 	}
 	writeJSON(w, http.StatusOK, map[string][]string{"repos": names})
@@ -40,7 +46,7 @@ func (a *API) handleRepos(w http.ResponseWriter, r *http.Request) {
 // always agree on what the default is.
 func (a *API) handleRefs(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("repo")
-	crepo, ok := a.cfg.Repo(name)
+	crepo, ok := a.repos.Get(name)
 	if !ok {
 		a.serveError(w, errNotFoundf("no repo named %q", name))
 		return

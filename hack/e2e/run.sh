@@ -111,8 +111,11 @@ REPO_GIT="$(bash "$HERE/setup.sh" "$STATE/work")"
 log "writing resolved config"
 sed -e "s|@STATE_DIR@|$STATEROOT|g" \
   -e "s|@AUTH_KEY_FILE@|$TAILDEPLOY_AUTH_KEY_FILE|g" \
-  -e "s|@REPO_URL@|file://$REPO_GIT|g" \
   "$HERE/taildeploy.toml" > "$CONFIG"
+
+# The repository list is daemon data, not config: write the fixture repo's
+# entry to <state_dir>/repos.json.
+bash "$HERE/write-repos.sh" "$STATEROOT" "file://$REPO_GIT"
 
 # -- deploy ----------------------------------------------------------------
 log "taildeploy up $REPO $REF"

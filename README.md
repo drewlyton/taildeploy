@@ -71,10 +71,14 @@ compiling or testing.
 
 ```sh
 cp taildeploy.toml.example taildeploy.toml
-$EDITOR taildeploy.toml          # your repos, your auth key path, your tag
+$EDITOR taildeploy.toml          # your state dir, auth key path, tag
+taildeploy repo add <name> <url> # repositories live in <state_dir>/repos.json
 make build
 ./bin/taildeploy up <repo> [branch]
 ```
+
+`taildeploy.toml` is host settings only; the repository list is
+`<state_dir>/repos.json`, managed with `taildeploy repo add|ls|rm`.
 
 It prints the URL the deployment is reachable at. `taildeploy ls` lists what is
 up and `taildeploy down <name>` takes it away. `taildeploy serve` runs the
@@ -86,7 +90,8 @@ ephemeral flag — see [docs/05-api.md](docs/05-api.md).
 
 ```
 cmd/taildeploy/       CLI and daemon
-internal/config/      TOML, defaults, per-repo fallbacks
+internal/config/      TOML host settings and build/run defaults
+internal/repos/       the repository list (repos.json)
 internal/spec/        the shared Build/Run value types
 internal/naming/      repo + branch -> node name
 internal/git/         ref resolution; shallow fetch of one ref

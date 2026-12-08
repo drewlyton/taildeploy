@@ -478,18 +478,55 @@ cannot do is force Tailscale to release the node name immediately; that reaping
 
 ---
 
+## Host config in TOML; repositories in repos.json
+
+**Decision.** `taildeploy.toml` is host and operator configuration only:
+`state_dir`, `listen`, `ui_name`, `auth_key_file`, `tag`, `identity`,
+`poll_interval`, the unit limits, and `[defaults.build]`/`[defaults.run]`. The
+repository list — name, clone URL, and optional per-repo build/run overrides —
+moves to `<state_dir>/repos.json`, a daemon-owned JSON file written atomically
+(temp file + rename) under a process mutex and an advisory lockfile, with
+`taildeploy repo add|ls|rm` as its CLI (`internal/repos`, reusing
+`internal/lockfile`). A create request keeps its exact shape; the daemon
+resolves `repo` against `repos.json`, layers the request's build/run over the
+repo's overrides over the host defaults, and persists the **repo URL** and the
+effective scripts in the deployment record. `config.Load` now rejects unknown
+keys, naming the key, so a leftover `[[repo]]` or `output = ...` fails loudly.
+
+**Why.** The repo list is mutable while the daemon runs — adding a repo should
+not require editing a file the daemon is holding and restarting it — and it is
+written by a different actor than the host settings. Keeping it in the config
+meant the daemon owned a TOML file it could not safely rewrite and a create
+could only use a repo that was in the file at startup. Splitting the two gives
+the list a small atomic JSON store and a CLI, and makes the config a file only
+the operator edits by hand. Persisting the repo URL is what lets a deployment
+keep working after its repo is removed from `repos.json`: a redeploy, a poll
+converge, and recovery all read the record, not the repo list.
+
+**Cost.** Two files to know about in place of one. `repo add` sets only name and
+url; per-repo build/run overrides are edited in the JSON. A record written
+before this change carries no `repo_url` and falls back to `repos.json` for its
+repo; a record whose repo is gone from `repos.json` and has no URL cannot be
+re-driven and is honestly recorded stopped.
+
+**Supersedes** the `[[repo]]` allowlist in the config described by "One
+creation request; the record carries build and run" and in
+[04-config.md](04-config.md).
+
+---
+
 ## One creation request; the record carries build and run
 
 **Decision.** Deployment creation has exactly one receiver,
 `deploy.Service.Create`, used by both the HTTP API and the CLI. A request is
 `{repo, branch?, name?, ephemeral?, build?, run?}`: `repo` is required, the
-build and start commands are argv arrays that override the repo's configured
-fallback, `branch` defaults to the remote's default branch, and `ephemeral`
+build and start commands are argv arrays that override the repo's fallback,
+`branch` defaults to the remote's default branch, and `ephemeral`
 defaults to true. The effective build, run, and ephemeral are persisted **in the
 deployment record**, and the reconciler reads them from the record rather than
 from config. The config's `[[service]]` layer — parse-validated and never
 materialized — is deleted; `[[repo]]` becomes an allowlist whose build/run are
-fallbacks.
+fallbacks (superseded below: the allowlist is now `repos.json`).
 
 **Why.** Three things were tangled: name derivation lived in the API
 handler, the CLI orchestrated separately, and the scripts that actually ran came
@@ -565,8 +602,8 @@ accepts traffic:
   (do not guess which commit is running); otherwise write `stopped` and stop the
   leftover units.
 
-A record whose repo is no longer in the allowlist cannot be re-driven and is
-recorded `stopped`. Recovery and the poll converge with the down-then-up
+A record that carries no clone URL and names a repo no longer in `repos.json`
+cannot be re-driven and is recorded `stopped`. Recovery and the poll converge with the down-then-up
 revival disabled, so a stop that lands in the window between their decision and
 the converge is never mistaken for an explicit down-then-up.
 

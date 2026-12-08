@@ -169,7 +169,7 @@ func commitAll(t *testing.T, dir, msg string) string {
 func TestPollAndRecoveryDoNotReviveAStop(t *testing.T) {
 	ctx := context.Background()
 	o, st, u, _, _, c1 := recoverFixture(t, processRepo(""))
-	repo, ok := o.cfg.Repo("app")
+	repo, ok := o.repos.Get("app")
 	if !ok {
 		t.Fatal("repo app not configured")
 	}

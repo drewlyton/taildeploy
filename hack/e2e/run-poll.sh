@@ -256,9 +256,12 @@ REPO_GIT="$(bash "$HERE/setup.sh" "$STATE/work")"
 log "writing resolved config (poll_interval=2s)"
 sed -e "s|@STATE_DIR@|$STATEROOT|g" \
   -e "s|@AUTH_KEY_FILE@|$TAILDEPLOY_AUTH_KEY_FILE|g" \
-  -e "s|@REPO_URL@|file://$REPO_GIT|g" \
   "$HERE/taildeploy.toml" |
   awk '{ print } /^auth_key_file[[:space:]]*=/ { print "poll_interval = \"2s\"" }' > "$CONFIG"
+
+# The repository list is daemon data, not config: write the fixture repo's
+# entry to <state_dir>/repos.json.
+bash "$HERE/write-repos.sh" "$STATEROOT" "file://$REPO_GIT"
 grep -q '^poll_interval = "2s"$' "$CONFIG" ||
   die "failed to inject poll_interval into the resolved config"
 # The injected key must precede the first table, or TOML would bind it there.

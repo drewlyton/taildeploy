@@ -60,8 +60,9 @@ One binary, three surfaces:
 
 A deployment is an optional build, a run command on an allocated port block,
 and a node fronting port 0 of that block. A create request carries its own
-build/run, falling back to the repo's configured defaults; the effective values
-are persisted in the record and a redeploy reads them back. The request must
+build/run, falling back to the repo's overrides in `repos.json` and then the
+host `[defaults.*]`; the effective values and the repo URL are persisted in the
+record and a redeploy reads them back. The request must
 resolve to a non-empty `run.command` or it is rejected. There is no `kind` field: `static` and `external` are out of v1.
 
 ## The rules that must not be broken
@@ -133,7 +134,8 @@ text in [07-reconciler.md](07-reconciler.md).
 
 ```
 cmd/taildeploy/       CLI and daemon entry point
-internal/config/      TOML, defaults, per-repo fallbacks
+internal/config/      TOML host settings and build/run defaults
+internal/repos/       the repository list (repos.json): add, get, list, remove
 internal/spec/        shared Build/Run value types
 internal/naming/      repo + branch -> node name
 internal/git/         ref resolution; depth-1 fetch of one ref into a work tree

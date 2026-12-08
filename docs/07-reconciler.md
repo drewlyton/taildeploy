@@ -69,8 +69,8 @@ record:
   mid-swap), converge it to the ref rather than guess which commit is running;
   otherwise mark it stopped and stop its leftover units.
 
-A record whose repo is no longer in the allowlist cannot be re-driven and is
-recorded stopped, with its leftover units stopped.
+A record that carries no clone URL and names a repo no longer in `repos.json`
+cannot be re-driven and is recorded stopped, with its leftover units stopped.
 
 Invariant 7 has two halves that apply to disjoint states: "anything not actually
 active is marked stopped" is the in-flight (`building`/`starting`) case, and

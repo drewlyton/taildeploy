@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/drewlyton/taildeploy/internal/config"
 	"github.com/drewlyton/taildeploy/internal/git"
 	"github.com/drewlyton/taildeploy/internal/ports"
 	"github.com/drewlyton/taildeploy/internal/store"
@@ -220,12 +219,10 @@ func TestReposList(t *testing.T) {
 		t.Fatalf("repos = %#v, want a non-nil empty array", repos.Repos)
 	}
 
-	// Two repos, in config order. GET /repos never touches the remote, so the
+	// Two repos, in file order. GET /repos never touches the remote, so the
 	// URLs need not resolve; refs coverage lives in TestRepoRefsDefaultBranch.
-	at.cfg.Repos = []config.Repo{
-		processRepo("https://example.invalid/app.git"), // "app"
-		{Name: "site", URL: "https://example.invalid/site.git", Run: config.Run{Command: []string{"true"}, Ports: 1}},
-	}
+	addRepo(t, at, processRepo("https://example.invalid/app.git")) // "app"
+	addRepoNamed(t, at, "site", "https://example.invalid/site.git")
 
 	rr = doRequest(t, at.a.Handler(), "GET", "/repos", "", nil)
 	decodeJSON(t, rr, &repos)

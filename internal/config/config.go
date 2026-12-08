@@ -1,14 +1,14 @@
 // Package config loads and validates the taildeploy TOML configuration.
 //
-// The config file is the one place operator intent is written down, so this
-// package does two things that look small but are load-bearing: it resolves
-// the two-layer override structure (top-level defaults, then per-repo) into
-// the effective settings a create request falls back to, and it refuses to
-// hand back a config that would half-start.
+// The TOML file is host and operator configuration only: where state lives,
+// what the daemon listens on, how it registers nodes, and the default build and
+// run scripts every repository inherits. The repository list — the names, clone
+// URLs, and per-repo overrides a create request resolves against — is daemon
+// data, not config, and lives in <state_dir>/repos.json (internal/repos).
 //
-// A repo's build and run are fallbacks a create request may override; a
-// deployment persists its own effective copy, so the config is not the source
-// of truth for a deployment that already exists.
+// Load is strict: an unknown key is an error naming the key, so a leftover
+// `[[repo]]` table or a removed `output = ...` fails loudly rather than being
+// silently ignored.
 package config
 
 import (
@@ -17,6 +17,7 @@ import (
 	"net"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/BurntSushi/toml"
@@ -34,18 +35,6 @@ type Build = spec.Build
 // allocate; the first is PORT0 and the node fronts it. Health is an optional
 // readiness path.
 type Run = spec.Run
-
-// Repo is one allowlisted repository with its effective build/run after the
-// top-level defaults have been applied and any per-repo overrides merged in.
-// Its build and run are fallbacks a create request may override; they are not
-// the source of truth for a deployment that already exists.
-type Repo struct {
-	Name    string
-	URL     string
-	Build   Build
-	Run     Run
-	EnvFile string
-}
 
 // Config is a fully parsed and validated configuration.
 type Config struct {
@@ -68,8 +57,6 @@ type Config struct {
 		Build Build
 		Run   Run
 	}
-
-	Repos []Repo
 }
 
 // fileConfig mirrors the TOML shape. Override layers use pointer fields so an
@@ -89,7 +76,6 @@ type fileConfig struct {
 	CPUQuota     string       `toml:"cpu_quota"`
 	TasksMax     int          `toml:"tasks_max"`
 	Defaults     defaultsFile `toml:"defaults"`
-	Repo         []repoFile   `toml:"repo"`
 }
 
 type defaultsFile struct {
@@ -108,22 +94,22 @@ type runFile struct {
 	Health  *string   `toml:"health"`
 }
 
-type repoFile struct {
-	Name    string    `toml:"name"`
-	URL     string    `toml:"url"`
-	EnvFile string    `toml:"env_file"`
-	Build   buildFile `toml:"build"`
-	Run     runFile   `toml:"run"`
-}
-
-// Load parses path, applies defaults and the override layers, validates the
-// result, and returns it. It is pure parse plus validate: nothing is memoised
-// and no external state is consulted beyond the file and the paths the file
-// names.
+// Load parses path, applies the scalar defaults to the effective
+// `[defaults.build]`/`[defaults.run]`, validates the result, and returns it. It
+// is pure parse plus validate: nothing is memoised and no external state is
+// consulted beyond the file and the paths the file names.
 func Load(path string) (*Config, error) {
 	var raw fileConfig
-	if _, err := toml.DecodeFile(path, &raw); err != nil {
+	md, err := toml.DecodeFile(path, &raw)
+	if err != nil {
 		return nil, fmt.Errorf("parse %s: %w", path, err)
+	}
+	if und := md.Undecoded(); len(und) > 0 {
+		keys := make([]string, 0, len(und))
+		for _, k := range und {
+			keys = append(keys, k.String())
+		}
+		return nil, fmt.Errorf("parse %s: unknown key(s): %s", path, strings.Join(keys, ", "))
 	}
 
 	c := &Config{
@@ -180,41 +166,18 @@ func Load(path string) (*Config, error) {
 		c.PollInterval = d
 	}
 
-	// Compute the effective defaults, then layer them under each repo.
+	// Compute the effective defaults a repository inherits. Per-repo overrides
+	// live in repos.json and are merged at creation time, not here.
 	c.Defaults.Build = mergeBuildFile(Build{}, raw.Defaults.Build)
 	c.Defaults.Run = mergeRunFile(Run{}, raw.Defaults.Run)
 	if raw.Defaults.Run.Ports == nil {
 		c.Defaults.Run.Ports = 1
 	}
 
-	// Each repo resolves its own overrides over the defaults. These are the
-	// fallbacks a create request overrides; a deployment persists its own
-	// effective build/run once created.
-	for _, r := range raw.Repo {
-		repo := Repo{
-			Name:    r.Name,
-			URL:     r.URL,
-			EnvFile: r.EnvFile,
-			Build:   mergeBuildFile(c.Defaults.Build, r.Build),
-			Run:     mergeRunFile(c.Defaults.Run, r.Run),
-		}
-		c.Repos = append(c.Repos, repo)
-	}
-
 	if err := c.Validate(); err != nil {
 		return nil, err
 	}
 	return c, nil
-}
-
-// Repo returns the repo named name and whether it exists.
-func (c *Config) Repo(name string) (Repo, bool) {
-	for _, r := range c.Repos {
-		if r.Name == name {
-			return r, true
-		}
-	}
-	return Repo{}, false
 }
 
 // Validate checks every pure rule in the config reference. It returns the first

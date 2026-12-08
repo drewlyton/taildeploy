@@ -1,16 +1,16 @@
 // Package deploy is the single receiver of deployment creation requests.
 //
 // Every creation path goes through Service.Create: the HTTP API and the CLI
-// both assemble a Request and hand it here. Create resolves the branch (the
-// repo's default branch when none is given), derives or validates the
-// deployment name, merges the requested build/run over the repo's configured
-// fallback, resolves the commit, allocates the stable port block, and writes a
-// `building` record.
+// both assemble a Request and hand it here. Create resolves the repo against
+// repos.json, resolves the branch (the repo's default branch when none is
+// given), derives or validates the deployment name, merges the requested
+// build/run over the repo's overrides and the host defaults, resolves the
+// commit, allocates the stable port block, and writes a `building` record.
 //
-// The record — not the config — is what the reconciler reads afterwards, so a
-// deployment carries its own build and run. Persisting the request's scripts
-// in the record is what makes a redeploy reproduce the deployment that was
-// actually asked for.
+// The record — not repos.json and not the config — is what the reconciler
+// reads afterwards, so a deployment carries its own repo URL, build, and run.
+// Persisting the URL is what lets a later redeploy survive the repo being
+// removed from repos.json.
 package deploy
 
 import (
@@ -24,6 +24,7 @@ import (
 	"github.com/drewlyton/taildeploy/internal/git"
 	"github.com/drewlyton/taildeploy/internal/naming"
 	"github.com/drewlyton/taildeploy/internal/ports"
+	"github.com/drewlyton/taildeploy/internal/repos"
 	"github.com/drewlyton/taildeploy/internal/spec"
 	"github.com/drewlyton/taildeploy/internal/store"
 )
@@ -62,17 +63,18 @@ var (
 // New.
 type Service struct {
 	cfg   *config.Config
+	repos *repos.Store
 	store *store.Store
 	ports *ports.Allocator
 	now   func() time.Time
 }
 
 // New returns a creation service. now defaults to time.Now.
-func New(cfg *config.Config, st *store.Store, pa *ports.Allocator, now func() time.Time) *Service {
+func New(cfg *config.Config, rs *repos.Store, st *store.Store, pa *ports.Allocator, now func() time.Time) *Service {
 	if now == nil {
 		now = time.Now
 	}
-	return &Service{cfg: cfg, store: st, ports: pa, now: now}
+	return &Service{cfg: cfg, repos: rs, store: st, ports: pa, now: now}
 }
 
 // Create validates a request, resolves its branch, name, commit, and port
@@ -82,15 +84,15 @@ func (s *Service) Create(ctx context.Context, req Request) (store.Deployment, er
 	if req.Repo == "" {
 		return store.Deployment{}, ErrRepoRequired
 	}
-	repo, ok := s.cfg.Repo(req.Repo)
+	repo, ok := s.repos.Get(req.Repo)
 	if !ok {
 		return store.Deployment{}, fmt.Errorf("%w: %q", ErrUnknownRepo, req.Repo)
 	}
 
-	// Merge the request's scripts over the repo's configured fallback. A
-	// non-empty (or non-nil) requested field wins.
-	build := mergeBuild(repo.Build, req.Build)
-	run := mergeRun(repo.Run, req.Run)
+	// Merge the request's scripts over the repo's overrides and the host
+	// defaults: the request wins, then the repo, then [defaults.*].
+	build := mergeBuild(repo.EffectiveBuild(s.cfg.Defaults.Build), req.Build)
+	run := mergeRun(repo.EffectiveRun(s.cfg.Defaults.Run), req.Run)
 	if run.Ports == 0 {
 		run.Ports = 1
 	}
@@ -153,6 +155,7 @@ func (s *Service) Create(ctx context.Context, req Request) (store.Deployment, er
 	rec := store.Deployment{
 		Name:      name,
 		Repo:      repo.Name,
+		RepoURL:   repo.URL,
 		Ref:       branch,
 		Commit:    commit,
 		State:     store.StateBuilding,

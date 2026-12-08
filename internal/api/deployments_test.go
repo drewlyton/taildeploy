@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/drewlyton/taildeploy/internal/config"
+	"github.com/drewlyton/taildeploy/internal/repos"
 	"github.com/drewlyton/taildeploy/internal/store"
 )
 
@@ -23,7 +23,7 @@ import (
 func TestCreateDeploymentIsAsync(t *testing.T) {
 	gitAvailable(t)
 	at := newTestAPI(t, nil)
-	at.cfg.Repos = []config.Repo{processRepo(newSourceRepo(t, t.TempDir()))}
+	addRepo(t, at, processRepo(newSourceRepo(t, t.TempDir())))
 
 	upEntered := make(chan struct{}, 1)
 	upRelease := make(chan struct{})
@@ -72,7 +72,7 @@ func TestCreateDeploymentSyncSteps(t *testing.T) {
 	gitAvailable(t)
 	at := newTestAPI(t, nil)
 	repoURL := newSourceRepo(t, t.TempDir())
-	at.cfg.Repos = []config.Repo{processRepo(repoURL)}
+	addRepo(t, at, processRepo(repoURL))
 	// The build is dispatched but not part of the assertion; stub it out.
 	at.a.upFn = func(ctx context.Context, repo, ref, name string) (store.Deployment, error) {
 		return store.Deployment{Name: name, State: store.StateLive}, nil
@@ -123,7 +123,7 @@ func TestCreateDeploymentSyncSteps(t *testing.T) {
 func TestCreateDeploymentNameOverride(t *testing.T) {
 	gitAvailable(t)
 	at := newTestAPI(t, nil)
-	at.cfg.Repos = []config.Repo{processRepo(newSourceRepo(t, t.TempDir()))}
+	addRepo(t, at, processRepo(newSourceRepo(t, t.TempDir())))
 	at.a.upFn = func(ctx context.Context, repo, ref, name string) (store.Deployment, error) {
 		return store.Deployment{Name: name}, nil
 	}
@@ -142,7 +142,7 @@ func TestCreateDeploymentNameOverride(t *testing.T) {
 func TestCreateCarriesRequestScriptsAndEphemeral(t *testing.T) {
 	gitAvailable(t)
 	at := newTestAPI(t, nil)
-	at.cfg.Repos = []config.Repo{processRepo(newSourceRepo(t, t.TempDir()))}
+	addRepo(t, at, processRepo(newSourceRepo(t, t.TempDir())))
 	at.a.upFn = func(ctx context.Context, repo, ref, name string) (store.Deployment, error) {
 		return store.Deployment{Name: name}, nil
 	}
@@ -180,10 +180,12 @@ func TestCreateDeploymentValidationAndErrors(t *testing.T) {
 	// Cases that need a real repo (ref resolution).
 	gitAvailable(t)
 
-	newAPI := func(t *testing.T, repos []config.Repo) *apiTest {
+	newAPI := func(t *testing.T, repoList []repos.Repo) *apiTest {
 		t.Helper()
 		at := newTestAPI(t, nil)
-		at.cfg.Repos = repos
+		for _, r := range repoList {
+			addRepo(t, at, r)
+		}
 		at.a.upFn = func(ctx context.Context, repo, ref, name string) (store.Deployment, error) {
 			return store.Deployment{Name: name}, nil
 		}
@@ -191,23 +193,23 @@ func TestCreateDeploymentValidationAndErrors(t *testing.T) {
 	}
 
 	repoURL := newSourceRepo(t, t.TempDir())
-	noCommandRepo := config.Repo{Name: "blank", URL: repoURL}
+	noCommandRepo := repos.Repo{Name: "blank", URL: repoURL}
 	process := processRepo(repoURL)
 
 	tests := []struct {
 		name       string
-		repos      []config.Repo
+		repos      []repos.Repo
 		body       string
 		wantStatus int
 		wantCode   string
 	}{
-		{"malformed JSON", []config.Repo{process}, `{"repo":`, http.StatusBadRequest, "bad_request"},
-		{"missing repo", []config.Repo{process}, `{"branch":"main"}`, http.StatusBadRequest, "bad_request"},
-		{"unknown repo", []config.Repo{process}, `{"repo":"nope","branch":"main"}`, http.StatusNotFound, "not_found"},
-		{"unknown branch", []config.Repo{process}, `{"repo":"app","branch":"does-not-exist"}`, http.StatusUnprocessableEntity, "invalid"},
-		{"repo with no run command", []config.Repo{noCommandRepo}, `{"repo":"blank","branch":"main"}`, http.StatusUnprocessableEntity, "invalid"},
-		{"reserved name", []config.Repo{process}, `{"repo":"app","branch":"main","name":"ui"}`, http.StatusUnprocessableEntity, "invalid"},
-		{"unclean name", []config.Repo{process}, `{"repo":"app","branch":"main","name":"Bad Name"}`, http.StatusUnprocessableEntity, "invalid"},
+		{"malformed JSON", []repos.Repo{process}, `{"repo":`, http.StatusBadRequest, "bad_request"},
+		{"missing repo", []repos.Repo{process}, `{"branch":"main"}`, http.StatusBadRequest, "bad_request"},
+		{"unknown repo", []repos.Repo{process}, `{"repo":"nope","branch":"main"}`, http.StatusNotFound, "not_found"},
+		{"unknown branch", []repos.Repo{process}, `{"repo":"app","branch":"does-not-exist"}`, http.StatusUnprocessableEntity, "invalid"},
+		{"repo with no run command", []repos.Repo{noCommandRepo}, `{"repo":"blank","branch":"main"}`, http.StatusUnprocessableEntity, "invalid"},
+		{"reserved name", []repos.Repo{process}, `{"repo":"app","branch":"main","name":"ui"}`, http.StatusUnprocessableEntity, "invalid"},
+		{"unclean name", []repos.Repo{process}, `{"repo":"app","branch":"main","name":"Bad Name"}`, http.StatusUnprocessableEntity, "invalid"},
 	}
 
 	for _, tc := range tests {
@@ -222,7 +224,7 @@ func TestCreateDeploymentValidationAndErrors(t *testing.T) {
 	}
 
 	t.Run("name in use", func(t *testing.T) {
-		at := newAPI(t, []config.Repo{process})
+		at := newAPI(t, []repos.Repo{process})
 		seedRecord(t, at.st, liveProcessRecord("app"))
 		rr := doRequest(t, at.a.Handler(), "POST", "/deployments", `{"repo":"app"}`, nil)
 		if rr.Code != http.StatusConflict {
@@ -235,7 +237,7 @@ func TestCreateDeploymentValidationAndErrors(t *testing.T) {
 func TestCreateDeploymentNoPorts(t *testing.T) {
 	gitAvailable(t)
 	at := newTestAPI(t, nil)
-	at.cfg.Repos = []config.Repo{processRepo(newSourceRepo(t, t.TempDir()))}
+	addRepo(t, at, processRepo(newSourceRepo(t, t.TempDir())))
 	at.a.upFn = func(ctx context.Context, repo, ref, name string) (store.Deployment, error) {
 		return store.Deployment{Name: name}, nil
 	}

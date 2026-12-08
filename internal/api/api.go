@@ -21,17 +21,19 @@ import (
 	"github.com/drewlyton/taildeploy/internal/jobs"
 	"github.com/drewlyton/taildeploy/internal/ports"
 	"github.com/drewlyton/taildeploy/internal/reconcile"
+	"github.com/drewlyton/taildeploy/internal/repos"
 	"github.com/drewlyton/taildeploy/internal/store"
 	"github.com/drewlyton/taildeploy/internal/units"
 )
 
 // Options is everything the API needs besides the request itself. Config,
-// Store, Ports, Orch, Units, Hub, and Jobs are required; BuildsDir, Logf, and
-// Now have defaults.
+// Store, Ports, Repos, Orch, Units, Hub, and Jobs are required; BuildsDir,
+// Logf, and Now have defaults.
 type Options struct {
 	Config    *config.Config
 	Store     *store.Store
 	Ports     *ports.Allocator
+	Repos     *repos.Store
 	Orch      *reconcile.Orchestrator // already wired with the seams
 	Units     units.Manager           // Journal / Follow for logs
 	Hub       *events.Hub
@@ -46,6 +48,7 @@ type API struct {
 	cfg       *config.Config
 	store     *store.Store
 	ports     *ports.Allocator
+	repos     *repos.Store
 	orch      *reconcile.Orchestrator
 	units     units.Manager
 	hub       *events.Hub
@@ -72,6 +75,8 @@ func New(o Options) (*API, error) {
 		return nil, errors.New("api: Store is required")
 	case o.Ports == nil:
 		return nil, errors.New("api: Ports is required")
+	case o.Repos == nil:
+		return nil, errors.New("api: Repos is required")
 	case o.Orch == nil:
 		return nil, errors.New("api: Orch is required")
 	case o.Units == nil:
@@ -99,11 +104,12 @@ func New(o Options) (*API, error) {
 		cfg:       o.Config,
 		store:     o.Store,
 		ports:     o.Ports,
+		repos:     o.Repos,
 		orch:      o.Orch,
 		units:     o.Units,
 		hub:       o.Hub,
 		jobs:      o.Jobs,
-		deployer:  deploy.New(o.Config, o.Store, o.Ports, now),
+		deployer:  deploy.New(o.Config, o.Repos, o.Store, o.Ports, now),
 		buildsDir: buildsDir,
 		logf:      logf,
 		now:       now,

@@ -94,6 +94,41 @@ func TestParseArgsConfigPathAndCommands(t *testing.T) {
 			want: &command{verb: "serve", configPath: "/etc/taildeploy.toml"},
 		},
 		{
+			name: "repo add",
+			args: []string{"repo", "add", "app", "https://example.com/app.git"},
+			want: &command{verb: "repo", repoSub: "add", repoName: "app", repoURL: "https://example.com/app.git", configPath: "./taildeploy.toml"},
+		},
+		{
+			name: "repo ls",
+			args: []string{"repo", "ls"},
+			want: &command{verb: "repo", repoSub: "ls", configPath: "./taildeploy.toml"},
+		},
+		{
+			name: "repo rm",
+			args: []string{"repo", "rm", "app"},
+			want: &command{verb: "repo", repoSub: "rm", repoName: "app", configPath: "./taildeploy.toml"},
+		},
+		{
+			name:    "repo no subcommand",
+			args:    []string{"repo"},
+			wantErr: true,
+		},
+		{
+			name:    "repo add wrong arity",
+			args:    []string{"repo", "add", "app"},
+			wantErr: true,
+		},
+		{
+			name:    "repo rm wrong arity",
+			args:    []string{"repo", "rm"},
+			wantErr: true,
+		},
+		{
+			name:    "repo unknown subcommand",
+			args:    []string{"repo", "frob"},
+			wantErr: true,
+		},
+		{
 			name:    "serve wrong arity",
 			args:    []string{"serve", "extra"},
 			wantErr: true,

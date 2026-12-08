@@ -2,6 +2,11 @@
 # clone URLs, and key paths belong there, never in a committed file.
 #
 # Full reference: docs/04-config.md
+#
+# This file is HOST SETTINGS ONLY. The repository list — names, clone URLs, and
+# per-repo build/run overrides — lives in <state_dir>/repos.json, managed with
+# `taildeploy repo add <name> <url>`, `taildeploy repo ls`, and
+# `taildeploy repo rm <name>`.
 
 state_dir     = "/var/lib/taildeploy"
 listen        = "127.0.0.1:8080"
@@ -11,7 +16,7 @@ tag           = "tag:preview"
 poll_interval = "30s"
 
 # ---------------------------------------------------------------------------
-# Defaults, applied to every repo unless overridden.
+# Defaults every repository inherits unless its repos.json entry overrides them.
 
 [defaults.build]
 # command is argv, never a shell string.
@@ -21,39 +26,31 @@ command = ["npm", "ci"]
 ports = 1
 
 # ---------------------------------------------------------------------------
-# The allowlist the UI offers, and where per-repo build/run fallbacks live.
-# A create request may override them with its own build/run.
-
-[[repo]]
-name = "dashboard"
-url  = "git@github.com:example/dashboard.git"
-
-[[repo]]
-name = "kv-service"
-url  = "git@github.com:example/kv-service.git"
-
-  # Overrides. A repo that builds to a binary and runs as a process. A repo
-  # with no run.command is not deployable until a create request supplies one.
-  [repo.build]
-  command = ["go", "build", "-o", "../kv", "./cmd/kv"]
-
-  [repo.run]
-  ports   = 3
-  command = [
-    "../kv",
-    "--data=${DATA}",
-    "--http=localhost:${PORT0}",
-    "--metrics=localhost:${PORT1}",
-    "--grpc=localhost:${PORT2}",
-    "--url=${PUBLIC_URL}",
-  ]
-  health = "/healthz"
-
-# ---------------------------------------------------------------------------
+# A repository is added with the CLI, or by editing <state_dir>/repos.json:
+#
+#   taildeploy repo add dashboard git@github.com:example/dashboard.git
+#
+# repos.json:
+#
+#   {
+#     "repos": [
+#       { "name": "dashboard", "url": "git@github.com:example/dashboard.git" },
+#       {
+#         "name": "kv-service",
+#         "url": "git@github.com:example/kv-service.git",
+#         "build": { "command": ["go", "build", "-o", "../kv", "./cmd/kv"] },
+#         "run": {
+#           "command": ["../kv", "--http=localhost:${PORT0}", "--url=${PUBLIC_URL}"],
+#           "ports": 3,
+#           "health": "/healthz"
+#         }
+#       }
+#     ]
+#   }
+#
 # There are no declared deployments. Every deployment is created on demand, by
-# the UI or the API, and the record keeps its own build/run/ephemeral:
+# the UI or the API, and the record keeps its own repo URL and build/run:
 #
 #   POST /api/deployments {"repo":"dashboard"}                       # default branch -> "dashboard"
 #   POST /api/deployments {"repo":"dashboard","branch":"feature/x"}  # -> "dashboard-feature-x"
 #   POST /api/deployments {"repo":"dashboard","run":{"command":["npm","start"]}}
-

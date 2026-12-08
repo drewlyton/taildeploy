@@ -1,0 +1,172 @@
+package repos
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/drewlyton/taildeploy/internal/spec"
+)
+
+func newStore(t *testing.T) *Store {
+	t.Helper()
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	return s
+}
+
+func TestStoreAddGetListRemove(t *testing.T) {
+	s := newStore(t)
+
+	// An absent repos.json is an empty list, not an error.
+	list, err := s.List()
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if list == nil || len(list) != 0 {
+		t.Fatalf("List = %#v, want a non-nil empty slice", list)
+	}
+	if _, ok := s.Get("app"); ok {
+		t.Error("Get(app) = true on an empty store")
+	}
+
+	app := Repo{
+		Name:  "app",
+		URL:   "https://example.invalid/app.git",
+		Build: &spec.Build{Command: []string{"npm", "ci"}},
+		Run:   &spec.Run{Command: []string{"npm", "start"}, Ports: 1, Health: "/healthz"},
+	}
+	site := Repo{Name: "site", URL: "https://example.invalid/site.git"}
+
+	if err := s.Add(app); err != nil {
+		t.Fatalf("Add(app): %v", err)
+	}
+	if err := s.Add(site); err != nil {
+		t.Fatalf("Add(site): %v", err)
+	}
+
+	// File order is list order.
+	list, err = s.List()
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(list) != 2 || list[0].Name != "app" || list[1].Name != "site" {
+		t.Fatalf("List = %+v, want [app site] in file order", list)
+	}
+
+	got, ok := s.Get("app")
+	if !ok {
+		t.Fatal("Get(app) not found")
+	}
+	if got.URL != app.URL || got.Run == nil || got.Run.Command[1] != "start" {
+		t.Errorf("Get(app) = %+v, want the added entry", got)
+	}
+
+	if err := s.Remove("app"); err != nil {
+		t.Fatalf("Remove(app): %v", err)
+	}
+	if _, ok := s.Get("app"); ok {
+		t.Error("Get(app) still true after Remove")
+	}
+	if _, err := s.List(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Remove("app"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("Remove(missing) = %v, want ErrNotFound", err)
+	}
+}
+
+func TestStoreAddRejectsDuplicateAndInvalid(t *testing.T) {
+	s := newStore(t)
+	if err := s.Add(Repo{Name: "app", URL: "https://example.invalid/app.git"}); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name string
+		repo Repo
+		want error
+	}{
+		{"duplicate name", Repo{Name: "app", URL: "https://example.invalid/other.git"}, ErrExists},
+		{"missing name", Repo{URL: "https://example.invalid/app.git"}, nil},
+		{"missing url", Repo{Name: "nourl"}, nil},
+		{"slash in name", Repo{Name: "a/b", URL: "https://example.invalid/x.git"}, nil},
+		{"dot name", Repo{Name: "..", URL: "https://example.invalid/x.git"}, nil},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := s.Add(tc.repo)
+			if tc.want != nil {
+				if !errors.Is(err, tc.want) {
+					t.Fatalf("Add = %v, want %v", err, tc.want)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("Add(%+v) = nil, want a validation error", tc.repo)
+			}
+		})
+	}
+
+	// The rejected entries must not have been written.
+	list, err := s.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].Name != "app" {
+		t.Fatalf("List = %+v, want only the valid entry", list)
+	}
+}
+
+// TestStorePersistsAndShape pins the on-disk shape: {"repos":[...]} with the
+// optional build/run omitted when unset, and a fresh Open reading it back.
+func TestStorePersistsAndShape(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Add(Repo{
+		Name: "app",
+		URL:  "https://example.invalid/app.git",
+		Run:  &spec.Run{Command: []string{"true"}, Ports: 1},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := os.ReadFile(filepath.Join(dir, "repos.json"))
+	if err != nil {
+		t.Fatalf("read repos.json: %v", err)
+	}
+	var shape struct {
+		Repos []map[string]json.RawMessage `json:"repos"`
+	}
+	if err := json.Unmarshal(data, &shape); err != nil {
+		t.Fatalf("decode repos.json: %v\n%s", err, data)
+	}
+	if len(shape.Repos) != 1 {
+		t.Fatalf("repos = %+v, want one entry", shape.Repos)
+	}
+	entry := shape.Repos[0]
+	for _, key := range []string{"name", "url", "run"} {
+		if _, ok := entry[key]; !ok {
+			t.Errorf("entry missing %q key: %s", key, data)
+		}
+	}
+	if _, ok := entry["build"]; ok {
+		t.Errorf("entry has a build key it never set: %s", data)
+	}
+
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := reopened.Get("app")
+	if !ok || got.URL != "https://example.invalid/app.git" {
+		t.Fatalf("reopened Get(app) = %+v %v, want the persisted entry", got, ok)
+	}
+}

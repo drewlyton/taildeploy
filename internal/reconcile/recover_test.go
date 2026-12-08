@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/drewlyton/taildeploy/internal/config"
+	"github.com/drewlyton/taildeploy/internal/repos"
 	"github.com/drewlyton/taildeploy/internal/spec"
 	"github.com/drewlyton/taildeploy/internal/store"
 )
@@ -14,17 +15,17 @@ import (
 // recoverFixture builds an orchestrator over a real (temporary) source repo and
 // the injectable fakes, plus the repo's HEAD so a test can seed a record that
 // matches what up will resolve.
-func recoverFixture(t *testing.T, repo config.Repo) (*Orchestrator, *store.Store, *fakeUnits, *fakeNodes, string, string) {
+func recoverFixture(t *testing.T, repo repos.Repo) (*Orchestrator, *store.Store, *fakeUnits, *fakeNodes, string, string) {
 	t.Helper()
 	gitAvailable(t)
 	stateDir := t.TempDir()
 	repoURL := newSourceRepo(t, t.TempDir())
 	repo.URL = repoURL
-	cfg := &config.Config{StateDir: stateDir, Repos: []config.Repo{repo}}
+	cfg := &config.Config{StateDir: stateDir}
 	u := newFakeUnits()
 	t.Cleanup(u.closeAll)
 	n := &fakeNodes{active: true, urls: []string{"https://app-main.tail1234.ts.net"}}
-	o, st, _ := newTestOrchestrator(t, cfg, u, n)
+	o, st, _ := newTestOrchestrator(t, cfg, u, n, repo)
 	return o, st, u, n, repoURL, runGit(t, repoURL, "rev-parse", "HEAD")
 }
 
@@ -285,5 +286,43 @@ func TestRecoverUnknownRepoStops(t *testing.T) {
 	}
 	if got.State != store.StateStopped {
 		t.Errorf("state = %q, want %q (repo gone, so it cannot be running)", got.State, store.StateStopped)
+	}
+}
+
+// TestRecoverUsesRecordedRepoURLWhenRepoRemoved pins the durable half of the
+// config/repo split: a record that carries its clone URL is re-driven even
+// though the repo is no longer in repos.json. Before RepoURL was persisted this
+// case could only be recorded stopped.
+func TestRecoverUsesRecordedRepoURLWhenRepoRemoved(t *testing.T) {
+	ctx := context.Background()
+	stateDir := t.TempDir()
+	repoURL := newSourceRepo(t, t.TempDir())
+	commit := runGit(t, repoURL, "rev-parse", "HEAD")
+
+	cfg := &config.Config{StateDir: stateDir}
+	u := newFakeUnits()
+	defer u.closeAll()
+	// active:false forces the live-but-inactive branch, so recovery actually
+	// re-drives the deployment rather than leaving it alone.
+	n := &fakeNodes{active: false, urls: []string{"https://app-main.tail1234.ts.net"}}
+	o, st, _ := newTestOrchestrator(t, cfg, u, n) // no repos in repos.json
+
+	rec := trackedRecord("app-main", "deadbeef", store.StateLive)
+	rec.Repo = "gone"
+	rec.RepoURL = repoURL
+	seedRecord(t, st, rec)
+
+	if err := o.Recover(ctx); err != nil {
+		t.Fatalf("Recover: %v", err)
+	}
+	got, err := st.Get("app-main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != store.StateLive {
+		t.Errorf("state = %q, want live: a record with a URL is re-drivable without repos.json", got.State)
+	}
+	if got.Commit != commit {
+		t.Errorf("commit = %s, want %s (resolved through the recorded URL)", got.Commit, commit)
 	}
 }

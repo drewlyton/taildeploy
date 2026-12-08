@@ -21,6 +21,15 @@ unused `[[service]]` config layer was deleted. See
 [09-decisions.md](09-decisions.md) ("One creation request; the record carries
 build and run").
 
+Config and repo data were then split: `taildeploy.toml` is host and operator
+settings only, and `<state_dir>/repos.json` holds the repository list and its
+per-repo overrides, managed with `taildeploy repo add|ls|rm` (`internal/repos`,
+atomic writes under the same lockfile scheme as `internal/store`). A create
+resolves the repo there and persists the repo URL in the record, so a redeploy
+survives the repo being removed. `config.Load` now rejects unknown keys. See
+[09-decisions.md](09-decisions.md) ("Host config in TOML; repositories in
+repos.json").
+
 **Phase 3 — reconciler, done.** The daemon polls every tracked deployment on
 `poll_interval` (`git ls-remote`, build-then-swap, never taking down a working
 release for a failed build), recovers on `serve` start (a `live` deployment
@@ -44,9 +53,10 @@ and application logs. The stack decision is recorded in
 | Specification and work plan | `docs/01`–`docs/12`. Settled (Phase 2 contract in [12-phase2-design.md](12-phase2-design.md)). |
 | Architecture validated end to end | `hack/spike/`, numbers in [10-spikes.md](10-spikes.md). |
 | `internal/naming` | Written and tested. 4893 real branch names, zero collisions. |
-| `internal/config` | TOML, defaults, per-repo fallbacks, validation. |
+| `internal/config` | TOML **host** settings, defaults, strict parsing (unknown keys rejected), validation. |
+| `internal/repos` | The repository list: `<state_dir>/repos.json`, atomic writes under a lockfile, add/get/list/remove. |
 | `internal/spec` | The shared `Build`/`Run` value types (leaf). |
-| `internal/store` | Deployment records (including build/run/ephemeral), atomic writes, terminal-state authority. |
+| `internal/store` | Deployment records (including repo URL, build/run/ephemeral), atomic writes, terminal-state authority. |
 | `internal/deploy` | The one creation receiver: request → resolved branch/name/ports → `building` record. |
 | `internal/ports` | A stable contiguous block per deployment, persisted. |
 | `internal/git` | Exact ref resolution (ls-remote) and a depth-1 fetch of the one ref a build needs. |
@@ -54,7 +64,7 @@ and application logs. The stack decision is recorded in
 | `internal/units` | Unit templates, transient systemd control, readiness probe. |
 | `internal/nodes` | Node lifecycle; reads the URL and the applied tags from the journal. |
 | `internal/reconcile` | The one "make it live" path: build, node, app, probe, live. Plus the poll loop (`Converge`), crash recovery (`Recover`), and the per-name `Loop`. |
-| `cmd/taildeploy` | `build`, `up`, `down`, `ls`, `open`, and `serve` (the daemon on its own node), with a Linger/tssp preflight. |
+| `cmd/taildeploy` | `build`, `up`, `down`, `ls`, `open`, `repo` (`add`/`ls`/`rm`), and `serve` (the daemon on its own node), with a Linger/tssp preflight. |
 | `hack/e2e/` | The fixture repo and the driver. Verified: a real node, reached from a second device. Offline mode (stub node) exercises the whole path against real systemd. |
 | `internal/web` + `web/` | The embedded SPA, served at the daemon; the Vite dev server is reverse-proxied under `-tags dev`. The screens are wired to the live API: list, create, detail (TanStack Router + Tailwind + shadcn/ui). |
 | `internal/api` | The JSON and SSE contract in [05-api.md](05-api.md), plus async create/redeploy, identity gating, and lock-free log streaming. |

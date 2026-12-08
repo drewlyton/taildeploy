@@ -59,22 +59,6 @@ command = ["npm", "ci"]
 
 [defaults.run]
 ports = 1
-
-[[repo]]
-name = "dashboard"
-url  = "git@github.com:example/dashboard.git"
-
-[[repo]]
-name = "kv-service"
-url  = "git@github.com:example/kv-service.git"
-
-  [repo.build]
-  command = ["go", "build", "-o", "../kv", "./cmd/kv"]
-
-  [repo.run]
-  ports   = 3
-  command = ["../kv", "--data=${DATA}"]
-  health  = "/healthz"
 `, stateDir, key)
 
 	c := mustLoad(t, doc)
@@ -103,46 +87,6 @@ url  = "git@github.com:example/kv-service.git"
 	if c.Defaults.Run.Ports != 1 {
 		t.Errorf("defaults run ports = %d", c.Defaults.Run.Ports)
 	}
-
-	// Repos, defaults merged and overrides applied.
-	if len(c.Repos) != 2 {
-		t.Fatalf("repos = %d, want 2", len(c.Repos))
-	}
-	dash := c.Repos[0]
-	if dash.Name != "dashboard" {
-		t.Errorf("repo[0].Name = %q", dash.Name)
-	}
-	if !equalStrings(dash.Build.Command, []string{"npm", "ci"}) {
-		t.Errorf("dashboard build = %+v", dash.Build)
-	}
-	if dash.Run.Ports != 1 {
-		t.Errorf("dashboard run ports = %d, want inherited 1", dash.Run.Ports)
-	}
-
-	kv := c.Repos[1]
-	if kv.Name != "kv-service" {
-		t.Errorf("repo[1].Name = %q", kv.Name)
-	}
-	if !equalStrings(kv.Build.Command, []string{"go", "build", "-o", "../kv", "./cmd/kv"}) {
-		t.Errorf("kv build command = %v", kv.Build.Command)
-	}
-	if kv.Run.Ports != 3 {
-		t.Errorf("kv run ports = %d, want 3", kv.Run.Ports)
-	}
-	if !equalStrings(kv.Run.Command, []string{"../kv", "--data=${DATA}"}) {
-		t.Errorf("kv run command = %v", kv.Run.Command)
-	}
-	if kv.Run.Health != "/healthz" {
-		t.Errorf("kv run health = %q", kv.Run.Health)
-	}
-
-	// Repo lookup.
-	if _, ok := c.Repo("kv-service"); !ok {
-		t.Error("Repo(kv-service) not found")
-	}
-	if _, ok := c.Repo("nope"); ok {
-		t.Error("Repo(nope) unexpectedly found")
-	}
 }
 
 func TestLoadDefaults(t *testing.T) {
@@ -151,10 +95,6 @@ func TestLoadDefaults(t *testing.T) {
 	doc := fmt.Sprintf(`
 state_dir     = %q
 auth_key_file = %q
-
-[[repo]]
-name = "app"
-url  = "git@example.com:a/app.git"
 `, stateDir, key)
 
 	c := mustLoad(t, doc)
@@ -183,13 +123,47 @@ url  = "git@example.com:a/app.git"
 	if c.Defaults.Run.Ports != 1 {
 		t.Errorf("Defaults.Run.Ports = %d, want default 1", c.Defaults.Run.Ports)
 	}
+}
 
-	// The default port count flows through to a repo that sets nothing.
-	if len(c.Repos) != 1 {
-		t.Fatalf("repos = %d, want 1", len(c.Repos))
+// TestLoadRejectsUnknownKeys pins the strict parse: a leftover [[repo]] table or
+// a removed build key must fail loudly, naming the key, rather than being
+// silently ignored.
+func TestLoadRejectsUnknownKeys(t *testing.T) {
+	stateDir := t.TempDir()
+	key := keyFile(t, 0o600)
+
+	tests := []struct {
+		name string
+		doc  string
+		want string
+	}{
+		{
+			"leftover repo table",
+			fmt.Sprintf("state_dir = %q\nauth_key_file = %q\n\n[[repo]]\nname = \"app\"\nurl = \"example.com:a/app.git\"\n", stateDir, key),
+			"repo",
+		},
+		{
+			"removed build output key",
+			fmt.Sprintf("state_dir = %q\nauth_key_file = %q\n\n[defaults.build]\noutput = \"static\"\n", stateDir, key),
+			"output",
+		},
+		{
+			"unknown top-level key",
+			fmt.Sprintf("state_dir = %q\nauth_key_file = %q\nbanana = 1\n", stateDir, key),
+			"banana",
+		},
 	}
-	if c.Repos[0].Run.Ports != 1 {
-		t.Errorf("repo Run.Ports = %d, want inherited 1", c.Repos[0].Run.Ports)
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := loadDoc(t, tc.doc)
+			if err == nil {
+				t.Fatalf("Load() = nil, want an error naming %q", tc.want)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Load() error = %q, want naming %q", err, tc.want)
+			}
+		})
 	}
 }
 

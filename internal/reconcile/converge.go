@@ -60,9 +60,9 @@ func (o *Orchestrator) Converge(ctx context.Context, name string) (store.Deploym
 		return d, nil
 	}
 
-	repo, ok := o.cfg.Repo(d.Repo)
+	repo, ok := o.repoFor(d)
 	if !ok {
-		return d, fmt.Errorf("reconcile: converge %q: unknown repo %q", name, d.Repo)
+		return d, fmt.Errorf("reconcile: converge %q: unknown repo %q and no recorded URL", name, d.Repo)
 	}
 
 	// Resolve the ref against the remote to get the desired commit. There is

@@ -18,6 +18,9 @@ type command struct {
 	ref        string
 	dir        string // build <dir>
 	name       string // up --name / down <name> / open <name>
+	repoSub    string // repo add|ls|rm
+	repoName   string // repo add|rm
+	repoURL    string // repo add
 }
 
 // configPathFrom resolves the config path: the -config flag (already applied
@@ -99,6 +102,31 @@ func parseArgs(args []string, getenv func(string) string) (*command, error) {
 	case "ls", "serve":
 		if len(rest) != 0 {
 			return nil, fmt.Errorf("%s: takes no arguments", cmd.verb)
+		}
+
+	case "repo":
+		if len(rest) == 0 {
+			return nil, errors.New("repo: want add|ls|rm")
+		}
+		cmd.repoSub = rest[0]
+		sub := rest[1:]
+		switch cmd.repoSub {
+		case "add":
+			if len(sub) != 2 {
+				return nil, errors.New("repo add: want <name> <url>")
+			}
+			cmd.repoName, cmd.repoURL = sub[0], sub[1]
+		case "rm":
+			if len(sub) != 1 {
+				return nil, errors.New("repo rm: want <name>")
+			}
+			cmd.repoName = sub[0]
+		case "ls":
+			if len(sub) != 0 {
+				return nil, errors.New("repo ls: takes no arguments")
+			}
+		default:
+			return nil, fmt.Errorf("repo: unknown subcommand %q", cmd.repoSub)
 		}
 
 	default:

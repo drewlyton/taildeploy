@@ -1,11 +1,19 @@
 # Config
 
-One TOML file. Defaults at the top level, per-repo overrides, and a repo
-allowlist. Every deployment is created on demand through the same request
-([05-api.md](05-api.md)) — the config supplies the allowlist and the fallback
-build/run that a request may override. There are no declared deployments.
+Two files, two owners.
 
-## Top level
+- **`taildeploy.toml`** is host and operator configuration: where state lives,
+  what the daemon listens on, how it registers nodes, and the default build and
+  run scripts every repository inherits. It is read once at startup.
+- **`<state_dir>/repos.json`** is the repository list: the names, clone URLs,
+  and per-repo build/run overrides a create request resolves against. It is
+  daemon data, written by `taildeploy repo add|rm` while the daemon runs.
+
+There are no declared deployments in either file. Every deployment is created on
+demand through the same request ([05-api.md](05-api.md)); the two files supply
+the repo allowlist and the fallback build/run a request may override.
+
+## `taildeploy.toml`
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -21,9 +29,18 @@ build/run that a request may override. There are no declared deployments.
 | `tasks_max` | `256` | Default `TasksMax`. |
 | `http_port` | none | API port. Defaults to the port in `listen`. |
 
-## `[defaults.build]` and `[defaults.run]`
+Parsing is **strict**: an unknown key is a fatal error naming the key, so a
+leftover `[[repo]]` table (repositories live in `repos.json` now) or a removed
+`output = ...` fails loudly instead of being silently ignored:
 
-Applied to every repo unless overridden.
+```
+parse taildeploy.toml: unknown key(s): repo, repo.name, repo.url
+```
+
+### `[defaults.build]` and `[defaults.run]`
+
+Applied to every repository unless the repo's entry in `repos.json` overrides
+them.
 
 ```toml
 [defaults.build]
@@ -40,33 +57,83 @@ health  = ""             # optional HTTP path used for readiness
 needs shell features, use `["/bin/sh", "-c", "..."]` explicitly and accept that
 a shell then sits in the process tree.
 
-## `[[repo]]`
+## `<state_dir>/repos.json`
 
-The allowlist the UI offers, and where per-repo build/run fallbacks live.
+The repository list the API and the create form offer, and where per-repo
+build/run overrides live. One JSON object with a `repos` array:
 
-| Key | Meaning |
+```json
+{
+  "repos": [
+    {
+      "name": "dashboard",
+      "url": "git@github.com:example/dashboard.git"
+    },
+    {
+      "name": "kv-service",
+      "url": "git@github.com:example/kv-service.git",
+      "build": { "command": ["go", "build", "-o", "../kv", "./cmd/kv"] },
+      "run": {
+        "command": ["../kv", "--data=${DATA}", "--http=localhost:${PORT0}"],
+        "ports": 1,
+        "health": "/healthz"
+      }
+    }
+  ]
+}
+```
+
+| Field | Meaning |
 |---|---|
-| `name` | Short identifier used in the API, the UI, and the derived node name. |
+| `name` | Short identifier used in the API, the UI, and the derived node name. Unique. |
 | `url` | Clone URL. Never committed in this repository — see below. |
-| `build`, `run` | Optional override tables, same keys as `[defaults.*]`. These are the fallback a create request overrides. |
-| `env_file` | Optional path to a `0600` file of `KEY=value` lines. Defaults to `<state_dir>/deployments/<name>/env`. |
+| `build`, `run` | Optional overrides for the host's `[defaults.*]`, same keys. A field left out inherits the default. |
+
+Writes are atomic (temp file, fsync, rename, fsync the directory) and
+serialized by a process mutex plus an advisory lock on `<state_dir>/.lock`, so
+the CLI and a running daemon cannot lose an update. There is no database; it is
+a JSON file.
+
+The `repo` command manages it:
+
+```
+taildeploy repo add <name> <url>   # add an entry (name and url only)
+taildeploy repo ls                 # NAME<TAB>URL, in file order
+taildeploy repo rm <name>          # remove an entry
+```
+
+`repo add` sets only `name` and `url`. Per-repo `build`/`run` overrides are
+edited in the file directly.
+
+## How a create resolves a repository
+
+A create request is `{repo, branch?, name?, ephemeral?, build?, run?}`
+([05-api.md](05-api.md)). The effective scripts are layered, each layer winning
+over the next:
+
+1. the request's `build`/`run` (an omitted field falls through),
+2. the repo's `build`/`run` from `repos.json`,
+3. the host's `[defaults.build]`/`[defaults.run]`.
+
+The resolved values — and the repo's clone URL — are then **persisted in the
+deployment record**. A redeploy, a poll converge, and crash recovery read the
+record, not `repos.json` and not the config, so a deployment keeps working even
+after its repo is removed from `repos.json`.
+
+The record is the source of truth for what runs. Once created, the effective
+build, run, and ephemeral are written into it.
 
 ## The run command
 
 A deployment is a process on an allocated local port, so it must have a
-`run.command`. There is no kind to derive and no `build.output`: the release is
-the kept checkout, and `WorkingDirectory=` points at it. A create request whose
-effective `run.command` — its own, or the repo's fallback — is empty is rejected
-with a `422`.
-
-Once created, the effective `build`, `run`, and `ephemeral` are written into
-the deployment record, and a redeploy reads them back — not the config. The
-record is the source of truth for what runs.
+`run.command`. The release is the kept checkout, and `WorkingDirectory=` points
+at it. A create request whose effective `run.command` — its own, the repo's from
+`repos.json`, or the host default — is empty is rejected with a `422`.
 
 ## Ports
 
-A `process` deployment with `run.ports = n` gets a block of `n` consecutive free
-ports, allocated once and reused by every release.
+A deployment with `run.ports = n` gets a block of `n` consecutive free ports,
+allocated once and reused by every release.
 
 - Exported as `PORT0` … `PORTn-1`, plus `PORT` as an alias for `PORT0`.
 - Reserved in `<state_dir>/ports.json` so a restart reuses the same block.
@@ -75,17 +142,18 @@ ports, allocated once and reused by every release.
   property. See [02-architecture.md](02-architecture.md).
 
 Some applications bind internal listeners to the wildcard address rather than
-loopback. That puts those ports on the host's network. Nothing in v1 prevents it;
-the mitigations are firewalling or, later, a container tier. Be aware of it when
-choosing a block.
+loopback. That puts those ports on the host's network. Nothing in v1 prevents
+it; the mitigations are firewalling or, later, a container tier. Be aware of it
+when choosing a block.
 
 ## Secrets
 
 Secrets never appear in config, never appear in `ExecStart`, and never appear in
 a unit file.
 
-- `env_file` names a `0600` file of `KEY=value` lines. It is passed to the unit
-  with `EnvironmentFile=-<path>`.
+- A deployment's env file is `<state_dir>/deployments/<name>/env`: a `0600` file
+  of `KEY=value` lines, passed to the unit with `EnvironmentFile=-<path>`. There
+  is no per-repo `env_file` in `repos.json`.
 - The leading `-` means a missing file is not fatal, so a deployment with no
   secrets works without one.
 - Values in that file are read by the application from its environment. They are
@@ -97,6 +165,8 @@ a unit file.
 creates.
 
 ## Example
+
+`taildeploy.toml`:
 
 ```toml
 state_dir     = "/var/lib/taildeploy"
@@ -111,43 +181,49 @@ command = ["npm", "ci"]
 
 [defaults.run]
 ports = 1
+```
 
-[[repo]]
-name = "dashboard"
-url  = "git@github.com:example/dashboard.git"
+`/var/lib/taildeploy/repos.json` (or via the CLI):
 
-[[repo]]
-name = "kv-service"
-url  = "git@github.com:example/kv-service.git"
+```json
+{
+  "repos": [
+    { "name": "dashboard", "url": "git@github.com:example/dashboard.git" },
+    {
+      "name": "kv-service",
+      "url": "git@github.com:example/kv-service.git",
+      "build": { "command": ["go", "build", "-o", "../kv", "./cmd/kv"] },
+      "run": {
+        "command": ["../kv", "--http=localhost:${PORT0}", "--url=${PUBLIC_URL}"],
+        "ports": 1,
+        "health": "/healthz"
+      }
+    }
+  ]
+}
+```
 
-  [repo.build]
-  command = ["go", "build", "-o", "../kv", "./cmd/kv"]
+Deployments are created on demand, e.g.
 
-  [repo.run]
-  ports   = 3
-  command = ["../kv", "--data=${DATA}", "--http=localhost:${PORT0}",
-             "--metrics=localhost:${PORT1}", "--grpc=localhost:${PORT2}",
-             "--url=${PUBLIC_URL}"]
-  health  = "/healthz"
-
-# The repos above are the allowlist; deployments are created on demand, e.g.
-#   POST /api/deployments {"repo":"dashboard"}                      # default branch -> "dashboard"
-#   POST /api/deployments {"repo":"dashboard","branch":"feature/x"} # -> "dashboard-feature-x"
-# A request may also carry its own "build"/"run" to override the fallback here.
+```
+POST /api/deployments {"repo":"dashboard"}                      # default branch -> "dashboard"
+POST /api/deployments {"repo":"dashboard","branch":"feature/x"} # -> "dashboard-feature-x"
+POST /api/deployments {"repo":"dashboard","run":{"command":["npm","start"]}}
 ```
 
 ## Validation
 
 Startup must fail, with a message naming the offending key, when:
 
+- the config contains an unknown key (`repo`, `output`, …)
 - `state_dir` is missing or not writable
 - `auth_key_file` is missing, empty, or not mode `0600`
 - `listen` does not parse as `host:port`
 
 The `Linger=yes` requirement is checked at startup by `cmd/taildeploy`'s
 preflight, not by config parsing (see [03-runtime.md](03-runtime.md)). A repo
-whose fallback has no `run.command` is not a startup error: a create request can
-supply one.
+whose effective `run.command` is empty is not a startup error: a create request
+can supply one.
 
 Validation errors are fatal and are printed on stderr with a non-zero exit. The
 daemon does not half-start.

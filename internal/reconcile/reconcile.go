@@ -33,6 +33,7 @@ import (
 	"github.com/drewlyton/taildeploy/internal/naming"
 	"github.com/drewlyton/taildeploy/internal/nodes"
 	"github.com/drewlyton/taildeploy/internal/ports"
+	"github.com/drewlyton/taildeploy/internal/repos"
 	"github.com/drewlyton/taildeploy/internal/spec"
 	"github.com/drewlyton/taildeploy/internal/store"
 	"github.com/drewlyton/taildeploy/internal/units"
@@ -45,11 +46,13 @@ var errConcurrentStop = errors.New("reconcile: deployment was stopped by a concu
 
 // Options is everything the orchestrator needs besides the repository itself.
 // Units and Nodes are the injectable seams; Config is the only place this
-// package accepts anything config-shaped.
+// package accepts anything config-shaped, and Repos is the repos.json lookup
+// used when a record does not carry its own URL.
 type Options struct {
 	Config    *config.Config
 	Store     *store.Store
 	Ports     *ports.Allocator
+	Repos     *repos.Store
 	Units     units.Manager
 	Nodes     nodes.Manager
 	BuildsDir string
@@ -67,6 +70,7 @@ type Orchestrator struct {
 	cfg          *config.Config
 	store        *store.Store
 	ports        *ports.Allocator
+	repos        *repos.Store
 	units        units.Manager
 	nodes        nodes.Manager
 	buildsDir    string
@@ -94,6 +98,7 @@ func New(o Options) *Orchestrator {
 		cfg:          o.Config,
 		store:        o.Store,
 		ports:        o.Ports,
+		repos:        o.Repos,
 		units:        o.Units,
 		nodes:        o.Nodes,
 		buildsDir:    buildsDir,
@@ -105,9 +110,9 @@ func New(o Options) *Orchestrator {
 // Up resolves repoName and ref, builds the commit if it is not already built,
 // and brings up the application behind a tssp node, returning the live
 // deployment record. name may be empty, in which case naming.NodeName derives
-// it.
+// it. repoName is resolved against repos.json; a create must name a known repo.
 func (o *Orchestrator) Up(ctx context.Context, repoName, ref, name string) (store.Deployment, error) {
-	repo, ok := o.cfg.Repo(repoName)
+	repo, ok := o.repos.Get(repoName)
 	if !ok {
 		return store.Deployment{}, fmt.Errorf("reconcile: unknown repo %q", repoName)
 	}
@@ -126,11 +131,24 @@ func (o *Orchestrator) Up(ctx context.Context, repoName, ref, name string) (stor
 // command reaches it yet; it exists so the behaviour is real and tested rather
 // than implied.
 func (o *Orchestrator) Revive(ctx context.Context, repoName, ref, name string) (store.Deployment, error) {
-	repo, ok := o.cfg.Repo(repoName)
+	repo, ok := o.repos.Get(repoName)
 	if !ok {
 		return store.Deployment{}, fmt.Errorf("reconcile: unknown repo %q", repoName)
 	}
 	return o.up(ctx, repo, ref, name, false, true)
+}
+
+// repoFor returns the repo a record belongs to. The record's own URL wins, so
+// a repo removed from repos.json can still be built and redeployed; repos.json
+// is consulted only for a record that predates the persisted URL.
+func (o *Orchestrator) repoFor(d store.Deployment) (repos.Repo, bool) {
+	if d.RepoURL != "" {
+		return repos.Repo{Name: d.Repo, URL: d.RepoURL}, true
+	}
+	if o.repos == nil {
+		return repos.Repo{}, false
+	}
+	return o.repos.Get(d.Repo)
 }
 
 // up is the one code path that makes a deployment live: it resolves the name,
@@ -142,18 +160,18 @@ func (o *Orchestrator) Revive(ctx context.Context, repoName, ref, name string) (
 // and recovery set it false: a deliberate stop must win even if it lands in the
 // window between their decision and this call, so they never treat a stop as an
 // invitation to redeploy.
-func (o *Orchestrator) up(ctx context.Context, repo config.Repo, ref, name string, forceBuild, reviveStopped bool) (store.Deployment, error) {
+func (o *Orchestrator) up(ctx context.Context, repo repos.Repo, ref, name string, forceBuild, reviveStopped bool) (store.Deployment, error) {
 	name, err := o.resolveName(repo, ref, name)
 	if err != nil {
 		return store.Deployment{}, err
 	}
 
-	// Step 2: if a record exists, its build and run — captured from the create
-	// request — are authoritative, and the repo's configured values are only a
-	// fallback for a record that predates them. Its port block and node state
-	// dir are reused on principle (both are derived from name), and its stored
-	// URL is reused when the node is still active. The URL is only ever read,
-	// never recomputed.
+	// Step 2: if a record exists, its build and run — captured at creation, from
+	// repos.json and the request — are authoritative, and the repo's values are
+	// only a fallback for a record that predates them. Its port block and node
+	// state dir are reused on principle (both are derived from name), and its
+	// stored URL is reused when the node is still active. The URL is only ever
+	// read, never recomputed.
 	prev, prevErr := o.store.Get(name)
 	var existing *store.Deployment
 	switch {
@@ -165,7 +183,7 @@ func (o *Orchestrator) up(ctx context.Context, repo config.Repo, ref, name strin
 		return store.Deployment{}, fmt.Errorf("reconcile: read deployment %q: %w", name, prevErr)
 	}
 
-	effBuild, effRun, ephemeral := effective(repo, existing)
+	effBuild, effRun, ephemeral := effective(repo, o.cfg.Defaults.Build, o.cfg.Defaults.Run, existing)
 
 	// Step 3: resolve the ref against the remote. There is no local mirror:
 	// Resolve is a plain ls-remote, and the exact ref it matched is carried
@@ -276,6 +294,7 @@ func (o *Orchestrator) up(ctx context.Context, repo config.Repo, ref, name strin
 			return errConcurrentStop
 		}
 		cur.Repo = repo.Name
+		cur.RepoURL = repo.URL
 		cur.Ref = ref
 		cur.Commit = built
 		cur.State = store.StateStarting
@@ -411,11 +430,11 @@ func (o *Orchestrator) Restart(ctx context.Context, name string) (store.Deployme
 }
 
 // Redeploy rebuilds the current commit in place and swaps the application,
-// reusing the node and its URL. It refuses a deployment that does not exist,
-// is not a process, or is stopped. The building state is legal here because the
-// API sets it to building before dispatching the async job; the API's handler
-// atomically guards the conflicting states (building/starting/stopped) with a
-// 409 before it ever sets building, so a stopped record never reaches this.
+// reusing the node and its URL. It refuses a deployment that does not exist or
+// is stopped. The building state is legal here because the API sets it to
+// building before dispatching the async job; the API's handler atomically
+// guards the conflicting states (building/starting/stopped) with a 409 before it
+// ever sets building, so a stopped record never reaches this.
 func (o *Orchestrator) Redeploy(ctx context.Context, name string) (store.Deployment, error) {
 	rec, err := o.store.Get(name)
 	if err != nil {
@@ -424,9 +443,9 @@ func (o *Orchestrator) Redeploy(ctx context.Context, name string) (store.Deploym
 	if rec.State == store.StateStopped {
 		return store.Deployment{}, fmt.Errorf("reconcile: redeploy %q: state %q is not redeployable", name, rec.State)
 	}
-	repo, ok := o.cfg.Repo(rec.Repo)
+	repo, ok := o.repoFor(rec)
 	if !ok {
-		return store.Deployment{}, fmt.Errorf("reconcile: redeploy %q: unknown repo %q", name, rec.Repo)
+		return store.Deployment{}, fmt.Errorf("reconcile: redeploy %q: unknown repo %q and no recorded URL", name, rec.Repo)
 	}
 	return o.up(ctx, repo, rec.Ref, name, true, false)
 }
@@ -463,7 +482,7 @@ func (o *Orchestrator) emit(d store.Deployment) {
 	}
 }
 
-func (o *Orchestrator) resolveName(repo config.Repo, ref, name string) (string, error) {
+func (o *Orchestrator) resolveName(repo repos.Repo, ref, name string) (string, error) {
 	if name == "" {
 		name = naming.NodeName(repo.Name, ref)
 	}
@@ -483,10 +502,10 @@ func (o *Orchestrator) resolveName(repo config.Repo, ref, name string) (string, 
 }
 
 // effective picks the build/run a deployment will actually use: the record's
-// when it carries them (the create request wrote them), else the repo's
-// configured fallback. A record's ephemeral flag is used as stored; a
+// when it carries them (creation wrote them), else the repo's overrides layered
+// on the host defaults. A record's ephemeral flag is used as stored; a
 // brand-new deployment defaults to ephemeral.
-func effective(repo config.Repo, rec *store.Deployment) (spec.Build, spec.Run, bool) {
+func effective(repo repos.Repo, defBuild spec.Build, defRun spec.Run, rec *store.Deployment) (spec.Build, spec.Run, bool) {
 	if rec != nil && hasBuildRun(*rec) {
 		return rec.Build, rec.Run, rec.Ephemeral
 	}
@@ -495,7 +514,7 @@ func effective(repo config.Repo, rec *store.Deployment) (spec.Build, spec.Run, b
 	if rec != nil {
 		ephemeral = rec.Ephemeral
 	}
-	return repo.Build, repo.Run, ephemeral
+	return repo.EffectiveBuild(defBuild), repo.EffectiveRun(defRun), ephemeral
 }
 
 // hasBuildRun reports whether a record carries its own build or run settings.
@@ -522,7 +541,7 @@ func (o *Orchestrator) nodeSpec(name string, port int, ephemeral bool) nodes.Spe
 
 // runApp prepares the data directory and environment map, expands run.command
 // to a literal argv (no shell), and starts the application unit.
-func (o *Orchestrator) runApp(ctx context.Context, repo config.Repo, run spec.Run, name, commit string, block []int, url string) error {
+func (o *Orchestrator) runApp(ctx context.Context, repo repos.Repo, run spec.Run, name, commit string, block []int, url string) error {
 	dataDir := filepath.Join(o.cfg.StateDir, "deployments", name, "data")
 	if err := os.MkdirAll(dataDir, 0o755); err != nil {
 		return fmt.Errorf("reconcile: create data dir: %w", err)
@@ -545,10 +564,10 @@ func (o *Orchestrator) runApp(ctx context.Context, repo config.Repo, run spec.Ru
 		env["PATH"] = p
 	}
 
-	envFile := repo.EnvFile
-	if envFile == "" {
-		envFile = filepath.Join(o.cfg.StateDir, "deployments", name, "env")
-	}
+	// A repo no longer carries an env_file: repos.json has name, url, and
+	// optional build/run only, so a deployment's secrets file is always the
+	// per-deployment default.
+	envFile := filepath.Join(o.cfg.StateDir, "deployments", name, "env")
 
 	return o.units.RunApp(ctx, units.AppSpec{
 		Deployment: name,
@@ -571,7 +590,7 @@ func (o *Orchestrator) stopApp(ctx context.Context, name string) {
 // the application is best-effort and idempotent; the node is torn down only
 // when this call started it, so a node that was already serving a release is
 // left alone. It returns the wrapped cause for the caller to surface.
-func (o *Orchestrator) fail(ctx context.Context, name string, nodeSpec nodes.Spec, nodeStarted bool, repo config.Repo, ref, commit string, block []int, hadRecord bool, cause error) error {
+func (o *Orchestrator) fail(ctx context.Context, name string, nodeSpec nodes.Spec, nodeStarted bool, repo repos.Repo, ref, commit string, block []int, hadRecord bool, cause error) error {
 	o.stopApp(ctx, name)
 	if nodeStarted {
 		if err := o.nodes.Down(ctx, nodeSpec); err != nil {
@@ -645,7 +664,7 @@ func (o *Orchestrator) buildRelease(ctx context.Context, url, repoName, ref stri
 // re-drive), so the next poll or the next start re-drives it. Without this, a
 // SIGTERM mid-build wrote failed at the new commit and the poll's commit check
 // then never retried it.
-func (o *Orchestrator) markFailed(ctx context.Context, name string, repo config.Repo, ref, commit string, block []int, hadRecord bool, cause error) error {
+func (o *Orchestrator) markFailed(ctx context.Context, name string, repo repos.Repo, ref, commit string, block []int, hadRecord bool, cause error) error {
 	if ctx.Err() != nil {
 		return fmt.Errorf("deployment %q aborted during shutdown: %w", name, cause)
 	}
@@ -663,6 +682,9 @@ func (o *Orchestrator) markFailed(ctx context.Context, name string, repo config.
 			return nil
 		}
 		cur.Repo = repo.Name
+		if cur.RepoURL == "" {
+			cur.RepoURL = repo.URL
+		}
 		cur.Ref = ref
 		cur.Commit = commit
 		cur.State = store.StateFailed
@@ -671,10 +693,10 @@ func (o *Orchestrator) markFailed(ctx context.Context, name string, repo config.
 		cur.UpdatedAt = now
 		if !hasBuildRun(*cur) {
 			// A fresh record (or one from before build/run were stored): fill in
-			// the repo's configured fallback. An existing record keeps the build
-			// and run the create request wrote.
-			cur.Build = repo.Build
-			cur.Run = repo.Run
+			// the repo's overrides on the host defaults. An existing record keeps
+			// the build and run creation wrote.
+			cur.Build = repo.EffectiveBuild(o.cfg.Defaults.Build)
+			cur.Run = repo.EffectiveRun(o.cfg.Defaults.Run)
 		}
 		if len(cur.Ports) == 0 && len(block) > 0 {
 			cur.Ports = block

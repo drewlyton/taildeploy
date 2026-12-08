@@ -67,7 +67,7 @@ func runServe(cmd *command, stdout, stderr io.Writer) error {
 		return err
 	}
 
-	st, pa, err := openState(cfg)
+	st, pa, rs, err := openState(cfg)
 	if err != nil {
 		return err
 	}
@@ -83,6 +83,7 @@ func runServe(cmd *command, stdout, stderr io.Writer) error {
 		Config:    cfg,
 		Store:     st,
 		Ports:     pa,
+		Repos:     rs,
 		Units:     um,
 		Nodes:     nm,
 		BuildsDir: buildsDir,
@@ -97,6 +98,7 @@ func runServe(cmd *command, stdout, stderr io.Writer) error {
 		Config:    cfg,
 		Store:     st,
 		Ports:     pa,
+		Repos:     rs,
 		Orch:      orch,
 		Units:     um,
 		Hub:       hub,

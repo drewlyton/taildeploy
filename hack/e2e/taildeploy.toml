@@ -1,13 +1,12 @@
 # Template for the end-to-end harness. This committed file contains only
-# placeholders and local paths. `hack/e2e/run.sh` substitutes the @...@ tokens
-# and writes the result to `hack/e2e/.state/taildeploy.toml` (gitignored) at
-# run time. Real values — the auth key path and the throwaway repo URL — are
+# placeholders and local paths. The harness substitutes the @...@ tokens and
+# writes the result to `hack/e2e/.state/taildeploy.toml` (gitignored) at run
+# time. Real values — the auth key path and the throwaway repo URL — are
 # therefore never committed. See hack/e2e/README.md.
 #
 # The tokens:
 #   @STATE_DIR@      -> hack/e2e/.state/state (absolute, made writable)
 #   @AUTH_KEY_FILE@  -> $TAILDEPLOY_AUTH_KEY_FILE (reusable auth key, mode 0600)
-#   @REPO_URL@       -> file://<path-to>/repo.git created by setup.sh
 
 state_dir     = "@STATE_DIR@"
 auth_key_file = "@AUTH_KEY_FILE@"
@@ -18,6 +17,8 @@ auth_key_file = "@AUTH_KEY_FILE@"
 
 # A deployment is a process on an allocated local port: a non-empty
 # run.command is required. Commands are argv arrays, never shell strings.
+# These are the host defaults; the fixture repo adds its own overrides in
+# <state_dir>/repos.json, which the harness writes with write-repos.sh.
 [defaults.build]
 command = ["node", "build.mjs"]
 
@@ -25,21 +26,11 @@ command = ["node", "build.mjs"]
 ports  = 1
 health = "/"
 
-[[repo]]
-name = "fixture"
-url  = "@REPO_URL@"
-
-  [repo.build]
-  command = ["node", "build.mjs"]
-
-  [repo.run]
-  command = ["node", "server.mjs"]
-  ports   = 1
-  health  = "/"
-
-# There are no declared deployments: this daemon has no [[service]] concept.
-# Every deployment is created on demand, and the record keeps its own scripts.
-# The equivalent invocations, which run.sh performs, are:
+# There are no declared repositories in the config: the repository list is
+# daemon data in <state_dir>/repos.json, managed with `taildeploy repo
+# add|ls|rm` (or written directly by this harness). There are no declared
+# deployments either; every deployment is created on demand, and the record
+# keeps its own scripts. The equivalent invocations, which run.sh performs, are:
 #
 #   taildeploy -config hack/e2e/.state/taildeploy.toml up fixture feature/x
 #   taildeploy -config hack/e2e/.state/taildeploy.toml down <name>

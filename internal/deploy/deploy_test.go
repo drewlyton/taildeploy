@@ -14,6 +14,7 @@ import (
 	"github.com/drewlyton/taildeploy/internal/config"
 	"github.com/drewlyton/taildeploy/internal/git"
 	"github.com/drewlyton/taildeploy/internal/ports"
+	"github.com/drewlyton/taildeploy/internal/repos"
 	"github.com/drewlyton/taildeploy/internal/spec"
 	"github.com/drewlyton/taildeploy/internal/store"
 )
@@ -69,10 +70,19 @@ type svcTest struct {
 	cfg *config.Config
 }
 
-func newService(t *testing.T, repos []config.Repo) *svcTest {
+func newService(t *testing.T, repoList []repos.Repo) *svcTest {
 	t.Helper()
 	stateDir := t.TempDir()
-	cfg := &config.Config{StateDir: stateDir, Tag: "tag:preview", Repos: repos}
+	cfg := &config.Config{StateDir: stateDir, Tag: "tag:preview"}
+	rs, err := repos.Open(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range repoList {
+		if err := rs.Add(r); err != nil {
+			t.Fatal(err)
+		}
+	}
 	st, err := store.Open(filepath.Join(stateDir, "deployments"))
 	if err != nil {
 		t.Fatal(err)
@@ -81,16 +91,16 @@ func newService(t *testing.T, repos []config.Repo) *svcTest {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &svcTest{svc: New(cfg, st, pa, func() time.Time { return fixedTime }), st: st, pa: pa, cfg: cfg}
+	return &svcTest{svc: New(cfg, rs, st, pa, func() time.Time { return fixedTime }), st: st, pa: pa, cfg: cfg}
 }
 
-// processRepo is a repo whose configured run is the fallback a request
-// overrides.
-func processRepo(url string) config.Repo {
-	return config.Repo{
+// processRepo is a repo whose overrides are the fallback a request overrides in
+// turn.
+func processRepo(url string) repos.Repo {
+	return repos.Repo{
 		Name: "app",
 		URL:  url,
-		Run:  config.Run{Command: []string{"config-run"}, Ports: 1},
+		Run:  &spec.Run{Command: []string{"config-run"}, Ports: 1},
 	}
 }
 
@@ -99,7 +109,7 @@ func processRepo(url string) config.Repo {
 func TestCreateDerivesNameOnDefaultBranch(t *testing.T) {
 	gitAvailable(t)
 	ctx := context.Background()
-	tc := newService(t, []config.Repo{processRepo(newSourceRepo(t))})
+	tc := newService(t, []repos.Repo{processRepo(newSourceRepo(t))})
 
 	rec, err := tc.svc.Create(ctx, Request{Repo: "app"})
 	if err != nil {
@@ -111,6 +121,9 @@ func TestCreateDerivesNameOnDefaultBranch(t *testing.T) {
 	}
 	if rec.Repo != "app" || rec.Ref != "main" {
 		t.Errorf("repo/ref = %q/%q, want app/main", rec.Repo, rec.Ref)
+	}
+	if rec.RepoURL == "" {
+		t.Error("RepoURL empty; the record must carry the clone URL for a later redeploy")
 	}
 	if rec.State != store.StateBuilding {
 		t.Errorf("State = %q, want building", rec.State)
@@ -146,7 +159,7 @@ func TestCreateCustomBranchName(t *testing.T) {
 	ctx := context.Background()
 	repoURL := newSourceRepo(t)
 	runGit(t, repoURL, "branch", "feature/x")
-	tc := newService(t, []config.Repo{processRepo(repoURL)})
+	tc := newService(t, []repos.Repo{processRepo(repoURL)})
 
 	rec, err := tc.svc.Create(ctx, Request{Repo: "app", Branch: "feature/x"})
 	if err != nil {
@@ -166,7 +179,7 @@ func TestCreateCustomBranchName(t *testing.T) {
 func TestCreateExplicitDefaultBranchIsStillTheRepoName(t *testing.T) {
 	gitAvailable(t)
 	ctx := context.Background()
-	tc := newService(t, []config.Repo{processRepo(newSourceRepo(t))})
+	tc := newService(t, []repos.Repo{processRepo(newSourceRepo(t))})
 
 	rec, err := tc.svc.Create(ctx, Request{Repo: "app", Branch: "main"})
 	if err != nil {
@@ -180,7 +193,7 @@ func TestCreateExplicitDefaultBranchIsStillTheRepoName(t *testing.T) {
 func TestCreateRequestOverridesFallback(t *testing.T) {
 	gitAvailable(t)
 	ctx := context.Background()
-	tc := newService(t, []config.Repo{processRepo(newSourceRepo(t))})
+	tc := newService(t, []repos.Repo{processRepo(newSourceRepo(t))})
 
 	rec, err := tc.svc.Create(ctx, Request{
 		Repo:  "app",
@@ -209,8 +222,8 @@ func TestCreateOmittedFieldsFallBackToRepo(t *testing.T) {
 	ctx := context.Background()
 	repoURL := newSourceRepo(t)
 	repo := processRepo(repoURL)
-	repo.Build = config.Build{Command: []string{"config-build"}}
-	tc := newService(t, []config.Repo{repo})
+	repo.Build = &spec.Build{Command: []string{"config-build"}}
+	tc := newService(t, []repos.Repo{repo})
 
 	rec, err := tc.svc.Create(ctx, Request{Repo: "app"})
 	if err != nil {
@@ -229,7 +242,7 @@ func TestCreateEphemeral(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("explicit false", func(t *testing.T) {
-		tc := newService(t, []config.Repo{processRepo(newSourceRepo(t))})
+		tc := newService(t, []repos.Repo{processRepo(newSourceRepo(t))})
 		f := false
 		rec, err := tc.svc.Create(ctx, Request{Repo: "app", Ephemeral: &f})
 		if err != nil {
@@ -241,7 +254,7 @@ func TestCreateEphemeral(t *testing.T) {
 	})
 
 	t.Run("explicit true", func(t *testing.T) {
-		tc := newService(t, []config.Repo{processRepo(newSourceRepo(t))})
+		tc := newService(t, []repos.Repo{processRepo(newSourceRepo(t))})
 		tr := true
 		rec, err := tc.svc.Create(ctx, Request{Repo: "app", Ephemeral: &tr})
 		if err != nil {
@@ -256,7 +269,7 @@ func TestCreateEphemeral(t *testing.T) {
 func TestCreateNameOverride(t *testing.T) {
 	gitAvailable(t)
 	ctx := context.Background()
-	tc := newService(t, []config.Repo{processRepo(newSourceRepo(t))})
+	tc := newService(t, []repos.Repo{processRepo(newSourceRepo(t))})
 
 	rec, err := tc.svc.Create(ctx, Request{Repo: "app", Name: "custom"})
 	if err != nil {
@@ -273,22 +286,22 @@ func TestCreateErrors(t *testing.T) {
 
 	repoURL := newSourceRepo(t)
 	process := processRepo(repoURL)
-	blank := config.Repo{Name: "blank", URL: repoURL}
+	blank := repos.Repo{Name: "blank", URL: repoURL}
 
 	tests := []struct {
 		name    string
-		repos   []config.Repo
+		repos   []repos.Repo
 		seed    string
 		req     Request
 		wantErr error
 	}{
-		{"missing repo", []config.Repo{process}, "", Request{}, ErrRepoRequired},
-		{"unknown repo", []config.Repo{process}, "", Request{Repo: "nope"}, ErrUnknownRepo},
-		{"name in use", []config.Repo{process}, "app", Request{Repo: "app"}, ErrNameInUse},
-		{"no run command", []config.Repo{blank}, "", Request{Repo: "blank"}, ErrNoCommand},
-		{"reserved name", []config.Repo{process}, "", Request{Repo: "app", Name: "ui"}, ErrInvalidName},
-		{"unclean name", []config.Repo{process}, "", Request{Repo: "app", Name: "Bad Name"}, ErrInvalidName},
-		{"unknown branch", []config.Repo{process}, "", Request{Repo: "app", Branch: "does-not-exist"}, git.ErrNoRef},
+		{"missing repo", []repos.Repo{process}, "", Request{}, ErrRepoRequired},
+		{"unknown repo", []repos.Repo{process}, "", Request{Repo: "nope"}, ErrUnknownRepo},
+		{"name in use", []repos.Repo{process}, "app", Request{Repo: "app"}, ErrNameInUse},
+		{"no run command", []repos.Repo{blank}, "", Request{Repo: "blank"}, ErrNoCommand},
+		{"reserved name", []repos.Repo{process}, "", Request{Repo: "app", Name: "ui"}, ErrInvalidName},
+		{"unclean name", []repos.Repo{process}, "", Request{Repo: "app", Name: "Bad Name"}, ErrInvalidName},
+		{"unknown branch", []repos.Repo{process}, "", Request{Repo: "app", Branch: "does-not-exist"}, git.ErrNoRef},
 	}
 
 	for _, tc := range tests {
@@ -319,7 +332,7 @@ func TestCreateErrors(t *testing.T) {
 func TestCreateRejectsOccupiedNameWithoutTouchingPorts(t *testing.T) {
 	gitAvailable(t)
 	ctx := context.Background()
-	tc := newService(t, []config.Repo{processRepo(newSourceRepo(t))})
+	tc := newService(t, []repos.Repo{processRepo(newSourceRepo(t))})
 
 	if err := tc.st.Put(store.Deployment{Name: "app", State: store.StateLive}); err != nil {
 		t.Fatal(err)
@@ -329,5 +342,55 @@ func TestCreateRejectsOccupiedNameWithoutTouchingPorts(t *testing.T) {
 	}
 	if got := tc.pa.Snapshot(); len(got) != 0 {
 		t.Errorf("ports allocated for a rejected create: %v", got)
+	}
+}
+
+// TestCreateLayersHostDefaultsRepoOverridesAndRequest pins the three-layer
+// resolution: the request wins, then the repo's repos.json overrides, then the
+// host [defaults.*].
+func TestCreateLayersHostDefaultsRepoOverridesAndRequest(t *testing.T) {
+	gitAvailable(t)
+	ctx := context.Background()
+
+	repoURL := newSourceRepo(t)
+	repo := repos.Repo{
+		Name: "app",
+		URL:  repoURL,
+		// Overrides the host default build and run command; inherits the
+		// host default port count because it sets none.
+		Build: &spec.Build{Command: []string{"repo-build"}},
+		Run:   &spec.Run{Command: []string{"repo-run"}},
+	}
+	tc := newService(t, []repos.Repo{repo})
+	tc.cfg.Defaults.Build = spec.Build{Command: []string{"host-build"}}
+	tc.cfg.Defaults.Run = spec.Run{Ports: 2}
+
+	rec, err := tc.svc.Create(ctx, Request{Repo: "app"})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if !reflect.DeepEqual(rec.Build.Command, []string{"repo-build"}) {
+		t.Errorf("Build.Command = %v, want the repo's override", rec.Build.Command)
+	}
+	if !reflect.DeepEqual(rec.Run.Command, []string{"repo-run"}) {
+		t.Errorf("Run.Command = %v, want the repo's override", rec.Run.Command)
+	}
+	if rec.Run.Ports != 2 {
+		t.Errorf("Run.Ports = %d, want the host default 2", rec.Run.Ports)
+	}
+
+	rec, err = tc.svc.Create(ctx, Request{
+		Repo: "app",
+		Name: "req",
+		Run:  spec.Run{Command: []string{"req-run"}, Ports: 1},
+	})
+	if err != nil {
+		t.Fatalf("Create(request override): %v", err)
+	}
+	if !reflect.DeepEqual(rec.Build.Command, []string{"repo-build"}) {
+		t.Errorf("Build.Command = %v, want the repo's override (request did not set one)", rec.Build.Command)
+	}
+	if !reflect.DeepEqual(rec.Run.Command, []string{"req-run"}) {
+		t.Errorf("Run.Command = %v, want the request's override", rec.Run.Command)
 	}
 }

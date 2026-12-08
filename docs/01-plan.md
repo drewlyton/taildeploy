@@ -14,7 +14,8 @@ unit-testable on any machine.
 | Task | Package | Notes |
 |---|---|---|
 | Node naming | `internal/naming` | **Done.** Validated against 4893 real branch names. |
-| Config parsing and validation | `internal/config` | TOML; defaults plus per-repo overrides. |
+| Config parsing and validation | `internal/config` | TOML host settings; build/run defaults; strict parse. |
+| Repository list | `internal/repos` | `repos.json`: names, URLs, per-repo overrides. |
 | Port allocation | `internal/ports` | A contiguous block per deployment, stable across releases, persisted to `<state>/ports.json`. |
 | Deployment store | `internal/store` | One JSON record per deployment. Atomic writes. Terminal states authoritative. |
 | Git | `internal/git` | `ls-remote` ref resolution; a shallow fetch of one ref into a kept working tree. |

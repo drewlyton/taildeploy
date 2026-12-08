@@ -60,8 +60,12 @@ func (s State) Terminal() bool {
 type Deployment struct {
 	Name   string `json:"name"`
 	Repo   string `json:"repo"`
-	Ref    string `json:"ref"`
-	Commit string `json:"commit"`
+	// RepoURL is the clone URL captured from repos.json at creation. Persisting
+	// it means a redeploy, a poll converge, or recovery can still reach the
+	// source after the repo has been removed from repos.json.
+	RepoURL string `json:"repo_url,omitempty"`
+	Ref     string `json:"ref"`
+	Commit  string `json:"commit"`
 
 	State State `json:"state"`
 

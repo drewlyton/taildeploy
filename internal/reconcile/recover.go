@@ -60,12 +60,14 @@ func (o *Orchestrator) recoverOne(ctx context.Context, d store.Deployment) error
 		return nil
 	}
 
-	// A deployment cannot be re-driven without its repo still in the allowlist
-	// (the record does not carry a clone URL). If it is gone, the honest record
-	// is "not running".
-	repo, ok := o.cfg.Repo(d.Repo)
+	// A deployment is re-driven from its record: the persisted repo URL, ref,
+	// build, and run are enough, even if the repo has since been removed from
+	// repos.json. Only a record that carries no URL at all and names a repo that
+	// is no longer configured cannot be re-driven, and is honestly recorded not
+	// running.
+	repo, ok := o.repoFor(d)
 	if !ok {
-		o.logf("reconcile: recover %s: repo %q is no longer configured; marking stopped", d.Name, d.Repo)
+		o.logf("reconcile: recover %s: repo %q is unrecorded and no longer configured; marking stopped", d.Name, d.Repo)
 		return o.recoverStopped(ctx, d.Name)
 	}
 

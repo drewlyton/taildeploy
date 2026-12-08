@@ -21,6 +21,7 @@ import (
 	"github.com/drewlyton/taildeploy/internal/nodes"
 	"github.com/drewlyton/taildeploy/internal/ports"
 	"github.com/drewlyton/taildeploy/internal/reconcile"
+	"github.com/drewlyton/taildeploy/internal/repos"
 	"github.com/drewlyton/taildeploy/internal/store"
 	"github.com/drewlyton/taildeploy/internal/units"
 )
@@ -33,10 +34,14 @@ commands:
   down <name>                 stop a deployment; its node name is kept
   ls                          list deployments (NAME STATE URL)
   open <name>                 print a deployment's stored URL
+  repo add <name> <url>       add a repository to <state_dir>/repos.json
+  repo ls                     list repositories (NAME URL)
+  repo rm <name>              remove a repository
   serve                       run the daemon: API + UI on its own node
 
 The config path is taken from -config, else $TAILDEPLOY_CONFIG, else
-./taildeploy.toml.
+./taildeploy.toml. The config holds host settings only; repositories live in
+<state_dir>/repos.json and are managed with the repo command.
 `
 
 func main() {
@@ -68,6 +73,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return runLs(cmd, stdout)
 	case "open":
 		return runOpen(cmd, stdout)
+	case "repo":
+		return runRepo(cmd, stdout)
 	case "serve":
 		return runServe(cmd, stdout, stderr)
 	default:
@@ -86,12 +93,13 @@ func loadConfig(path string) (*config.Config, error) {
 
 // newOrchestrator wires the real systemd- and tailnet-backed managers into the
 // reconciler. The seam exists so cmd tests never touch systemd.
-func newOrchestrator(cfg *config.Config, st *store.Store, pa *ports.Allocator) *reconcile.Orchestrator {
+func newOrchestrator(cfg *config.Config, rs *repos.Store, st *store.Store, pa *ports.Allocator) *reconcile.Orchestrator {
 	um := units.NewSystemd()
 	return reconcile.New(reconcile.Options{
 		Config:    cfg,
 		Store:     st,
 		Ports:     pa,
+		Repos:     rs,
 		Units:     um,
 		Nodes:     nodes.New(um, 30*time.Second),
 		BuildsDir: filepath.Join(cfg.StateDir, "builds"),
@@ -107,7 +115,11 @@ func runBuild(cmd *command, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	repo, ok := cfg.Repo(cmd.repo)
+	rs, err := repos.Open(cfg.StateDir)
+	if err != nil {
+		return err
+	}
+	repo, ok := rs.Get(cmd.repo)
 	if !ok {
 		return fmt.Errorf("unknown repo %q", cmd.repo)
 	}
@@ -124,12 +136,13 @@ func runBuild(cmd *command, stdout, stderr io.Writer) error {
 		return err
 	}
 
+	effBuild := repo.EffectiveBuild(cfg.Defaults.Build)
 	res, err := build.Run(ctx, "", repo.Name, sha, build.Spec{
 		Root:    cmd.dir,
 		Dir:     cmd.dir,
 		Ref:     cmd.ref,
-		Before:  repo.Build.Before,
-		Command: repo.Build.Command,
+		Before:  effBuild.Before,
+		Command: effBuild.Command,
 		Log:     stderr,
 	}, false)
 	if err != nil {
@@ -141,8 +154,9 @@ func runBuild(cmd *command, stdout, stderr io.Writer) error {
 }
 
 // runUp deploys and prints the public URL on stdout. It goes through the one
-// creation receiver (deploy.Create) as the API does, so the record carries the
-// request's build/run and the reconciler reads it back rather than the config.
+// creation receiver (deploy.Create) as the API does, so the record carries its
+// repo URL and effective build/run and the reconciler reads them back rather
+// than resolving the repo again.
 func runUp(cmd *command, stdout io.Writer) error {
 	ctx := context.Background()
 	cfg, err := loadConfig(cmd.configPath)
@@ -153,11 +167,11 @@ func runUp(cmd *command, stdout io.Writer) error {
 		return err
 	}
 
-	st, pa, err := openState(cfg)
+	st, pa, rs, err := openState(cfg)
 	if err != nil {
 		return err
 	}
-	rec, err := deploy.New(cfg, st, pa, time.Now).Create(ctx, deploy.Request{
+	rec, err := deploy.New(cfg, rs, st, pa, time.Now).Create(ctx, deploy.Request{
 		Repo:   cmd.repo,
 		Branch: cmd.ref,
 		Name:   cmd.name,
@@ -165,7 +179,7 @@ func runUp(cmd *command, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	d, err := newOrchestrator(cfg, st, pa).Up(ctx, rec.Repo, rec.Ref, rec.Name)
+	d, err := newOrchestrator(cfg, rs, st, pa).Up(ctx, rec.Repo, rec.Ref, rec.Name)
 	if err != nil {
 		return err
 	}
@@ -183,11 +197,11 @@ func runDown(cmd *command, stdout io.Writer) error {
 	// Down deliberately runs no preflight. Stopping units needs systemd, not
 	// tssp or Linger: an operator whose tssp is gone must still be able to take
 	// a deployment away.
-	st, pa, err := openState(cfg)
+	st, pa, rs, err := openState(cfg)
 	if err != nil {
 		return err
 	}
-	if err := newOrchestrator(cfg, st, pa).Down(ctx, cmd.name); err != nil {
+	if err := newOrchestrator(cfg, rs, st, pa).Down(ctx, cmd.name); err != nil {
 		return err
 	}
 	fmt.Fprintf(stdout, "stopped %s; the node is not logged out, so control holds its name until it reaps the offline node\n", cmd.name)
@@ -223,7 +237,11 @@ func runOpen(cmd *command, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	d, err := newOrchestrator(cfg, st, nil).Status(ctx, cmd.name)
+	rs, err := repos.Open(cfg.StateDir)
+	if err != nil {
+		return err
+	}
+	d, err := newOrchestrator(cfg, rs, st, nil).Status(ctx, cmd.name)
 	if err != nil {
 		return err
 	}
@@ -231,16 +249,57 @@ func runOpen(cmd *command, stdout io.Writer) error {
 	return nil
 }
 
-// openState opens the store and the port allocator from the config's state
-// directory.
-func openState(cfg *config.Config) (*store.Store, *ports.Allocator, error) {
+// openState opens the store, the port allocator, and the repo list from the
+// config's state directory.
+func openState(cfg *config.Config) (*store.Store, *ports.Allocator, *repos.Store, error) {
 	st, err := store.Open(filepath.Join(cfg.StateDir, "deployments"))
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	pa, err := ports.Open(cfg.StateDir)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	return st, pa, nil
+	rs, err := repos.Open(cfg.StateDir)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return st, pa, rs, nil
+}
+
+// runRepo manages <state_dir>/repos.json: `repo add <name> <url>`, `repo ls`,
+// and `repo rm <name>`. Per-repo build/run overrides are edited in the file.
+func runRepo(cmd *command, stdout io.Writer) error {
+	cfg, err := loadConfig(cmd.configPath)
+	if err != nil {
+		return err
+	}
+	rs, err := repos.Open(cfg.StateDir)
+	if err != nil {
+		return err
+	}
+
+	switch cmd.repoSub {
+	case "add":
+		if err := rs.Add(repos.Repo{Name: cmd.repoName, URL: cmd.repoURL}); err != nil {
+			return err
+		}
+		fmt.Fprintf(stdout, "added %s\n", cmd.repoName)
+	case "ls":
+		list, err := rs.List()
+		if err != nil {
+			return err
+		}
+		for _, r := range list {
+			fmt.Fprintf(stdout, "%s\t%s\n", r.Name, r.URL)
+		}
+	case "rm":
+		if err := rs.Remove(cmd.repoName); err != nil {
+			return err
+		}
+		fmt.Fprintf(stdout, "removed %s\n", cmd.repoName)
+	default:
+		return fmt.Errorf("unknown repo subcommand %q", cmd.repoSub)
+	}
+	return nil
 }

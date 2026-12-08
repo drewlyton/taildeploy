@@ -22,6 +22,8 @@ import (
 	"github.com/drewlyton/taildeploy/internal/nodes"
 	"github.com/drewlyton/taildeploy/internal/ports"
 	"github.com/drewlyton/taildeploy/internal/reconcile"
+	"github.com/drewlyton/taildeploy/internal/repos"
+	"github.com/drewlyton/taildeploy/internal/spec"
 	"github.com/drewlyton/taildeploy/internal/store"
 	"github.com/drewlyton/taildeploy/internal/units"
 )
@@ -131,6 +133,7 @@ type apiTest struct {
 	a        *API
 	st       *store.Store
 	pa       *ports.Allocator
+	rs       *repos.Store
 	hub      *events.Hub
 	units    *fakeUnits
 	nodes    *fakeNodes
@@ -150,7 +153,6 @@ func newTestAPI(t *testing.T, mutate func(*Options)) *apiTest {
 		StateDir: stateDir,
 		Tag:      "tag:preview",
 		Identity: false,
-		Repos:    []config.Repo{},
 	}
 
 	st, err := store.Open(filepath.Join(stateDir, "deployments"))
@@ -161,10 +163,14 @@ func newTestAPI(t *testing.T, mutate func(*Options)) *apiTest {
 	if err != nil {
 		t.Fatal(err)
 	}
+	rs, err := repos.Open(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	u := &fakeUnits{}
 	n := &fakeNodes{}
-	orch := reconcile.New(reconcile.Options{Config: cfg, Store: st, Ports: pa, Units: u, Nodes: n})
+	orch := reconcile.New(reconcile.Options{Config: cfg, Store: st, Ports: pa, Repos: rs, Units: u, Nodes: n})
 	hub := events.NewHub()
 	runner := jobs.New()
 	logBuf := &syncBuffer{}
@@ -173,6 +179,7 @@ func newTestAPI(t *testing.T, mutate func(*Options)) *apiTest {
 		Config: cfg,
 		Store:  st,
 		Ports:  pa,
+		Repos:  rs,
 		Orch:   orch,
 		Units:  u,
 		Hub:    hub,
@@ -195,6 +202,7 @@ func newTestAPI(t *testing.T, mutate func(*Options)) *apiTest {
 		a:        a,
 		st:       st,
 		pa:       pa,
+		rs:       rs,
 		hub:      hub,
 		units:    u,
 		nodes:    n,
@@ -297,13 +305,27 @@ func newSourceRepo(t *testing.T, parent string) string {
 	return repo
 }
 
-// processRepo is a hand-built process repo for config.Repos in API tests.
-func processRepo(url string) config.Repo {
-	return config.Repo{
+// processRepo is a hand-built process repo for repos.json in API tests.
+func processRepo(url string) repos.Repo {
+	return repos.Repo{
 		Name: "app",
 		URL:  url,
-		Run:  config.Run{Command: []string{"true"}, Ports: 1},
+		Run:  &spec.Run{Command: []string{"true"}, Ports: 1},
 	}
+}
+
+// addRepo adds a repo to the test API's repos.json.
+func addRepo(t *testing.T, at *apiTest, r repos.Repo) {
+	t.Helper()
+	if err := at.rs.Add(r); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// addRepoNamed adds a deployable repo under an explicit name.
+func addRepoNamed(t *testing.T, at *apiTest, name, url string) {
+	t.Helper()
+	addRepo(t, at, repos.Repo{Name: name, URL: url, Run: &spec.Run{Command: []string{"true"}, Ports: 1}})
 }
 
 // liveProcessRecord is a ready-to-seed live deployment record.

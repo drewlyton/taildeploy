@@ -11,7 +11,7 @@ Base path `/api`. All responses are `application/json` unless noted.
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/api/me` | Who the caller is, if identity injection is on |
-| `GET` | `/api/repos` | The configured repo names |
+| `GET` | `/api/repos` | The repo names in `repos.json` |
 | `GET` | `/api/repos/{repo}/refs` | Remote head names and the default branch for a repo |
 | `GET` | `/api/deployments` | All deployments |
 | `POST` | `/api/deployments` | Create one. **Returns immediately.** |
@@ -48,10 +48,11 @@ Base path `/api`. All responses are `application/json` unless noted.
 ```
 
 - `build` and `run` are the effective scripts for this deployment: the create
-  request's, falling back to the repo's configured defaults. They are persisted
-  in the record, and a redeploy reads them back — the record, not the config, is
-  what runs. Both commands are argv arrays, never shell strings. The release is
-  the kept checkout; there is no separate artifact path.
+  request's, falling back to the repo's overrides in `repos.json`, then the host
+  `[defaults.*]`. They are persisted in the record, and a redeploy reads them
+  back — the record, not the config, is what runs. Both commands are argv
+  arrays, never shell strings. The release is the kept checkout; there is no
+  separate artifact path.
 - `ephemeral` is whether the node is registered as ephemeral (control reaps it
   when it goes offline). It defaults to true and is a node property only.
 - `state` is `building`, `starting`, `live`, `failed`, or `stopped`.
@@ -88,9 +89,10 @@ POST /api/deployments
   otherwise (`dashboard-feature-foo`). The name is the URL label, so it must be
   a clean DNS label, and `ui` is reserved for the daemon's own node.
 - `ephemeral` defaults to `true`.
-- `build` and `run` override the repo's configured fallback; an omitted field
-  falls back. The effective `run.command` must be non-empty — a deployment is a
-  process on a local port — or the request is a `422`.
+- `build` and `run` override the repo's overrides in `repos.json`, which in
+  turn override the host `[defaults.*]`; an omitted field falls back. The
+  effective `run.command` must be non-empty — a deployment is a process on a
+  local port — or the request is a `422`.
 
 Responds `201` with the deployment in state `building`, **before the build
 starts.** A build takes minutes and this is triggered by a button; blocking on
@@ -99,6 +101,13 @@ it is the wrong shape. Progress arrives over `/api/events`.
 Every creation path — the API and `taildeploy up` — goes through the same
 receiver (`internal/deploy`), so the persisted record always carries what was
 asked for.
+
+## Listing repos
+
+`GET /api/repos` returns `{"repos": [...]}`: the names in
+`<state_dir>/repos.json`, in file order. That file is daemon data (managed with
+`taildeploy repo add|ls|rm`), not the TOML config. See
+[04-config.md](04-config.md).
 
 ## Listing refs
 

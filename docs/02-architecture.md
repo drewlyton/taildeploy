@@ -35,7 +35,8 @@ and a config file.
 
 ```
 cmd/taildeploy/       CLI and daemon entry point
-internal/config/      TOML, defaults, per-repo overrides
+internal/config/      TOML host settings, and the build/run defaults
+internal/repos/       the repository list (repos.json): add, get, list, remove
 internal/naming/      repo + branch -> node name                      [done]
 internal/git/         remote ref resolution; shallow fetch of one ref
 internal/build/       build command -> release, atomic marker
@@ -93,7 +94,8 @@ and leaves the working one alone.
 | Field | Meaning |
 |---|---|
 | `name` | The URL label. Unique. Derived from the repo and branch, or given. |
-| `repo`, `ref` | Source. `ref` is the resolved branch; a created deployment always tracks one. |
+| `repo`, `repo_url` | Source. `repo` names the repo in repos.json; `repo_url` is the clone URL captured at creation, so a redeploy survives the repo being removed from repos.json. |
+| `ref` | The resolved branch; a created deployment always tracks one. |
 | `commit` | The commit currently built or building. |
 | `build`, `run` | The effective scripts, from the create request or the repo's fallback. The record, not the config, is what a redeploy runs. |
 | `ephemeral` | Whether the node is registered as ephemeral. True by default. |
@@ -117,6 +119,7 @@ not overwrite them, so a concurrent stop cannot be reversed.
 ## State on disk
 
 ```
+<state_dir>/repos.json
 <state_dir>/builds/<repo>/<sha>/{src,meta.json,.built}
 <state_dir>/deployments/<name>/{deployment.json,env,data/,releases/<sha>/,current}
 <state_dir>/nodes/<hostname>/tailscaled.state

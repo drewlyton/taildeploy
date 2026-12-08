@@ -8,8 +8,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/drewlyton/taildeploy/internal/config"
 )
 
 // TestRepoRefsDefaultBranch drives GET /repos/{repo}/refs at the handler seam
@@ -78,7 +76,7 @@ func TestRepoRefsDefaultBranch(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			at := newTestAPI(t, nil)
 			if tc.url != "" {
-				at.cfg.Repos = []config.Repo{processRepo(tc.url)}
+				addRepo(t, at, processRepo(tc.url))
 			}
 
 			rr := doRequest(t, at.a.Handler(), "GET", tc.target, "", nil)
