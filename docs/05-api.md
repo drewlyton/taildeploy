@@ -74,7 +74,7 @@ POST /api/deployments
   "branch": "feature/foo",
   "name": "optional-override",
   "ephemeral": true,
-  "build": {"command": ["npm", "ci"], "before": [], "output": ""},
+  "build": {"command": ["npm", "ci"]},
   "run":   {"command": ["npm", "start"], "ports": 1, "health": "/"}
 }
 ```

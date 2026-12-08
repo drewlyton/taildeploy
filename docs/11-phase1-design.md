@@ -71,7 +71,9 @@ func DeriveKind(b Build, r Run, port int, subject string) (Kind, error)
 > so the config and the deployment record share one shape. The `Service` type and
 > `[[service]]` table were removed: they were parse-validated and read by nothing
 > outside this package. Deployment creation lives in `internal/deploy`
-> ([09-decisions.md](09-decisions.md)).
+> ([09-decisions.md](09-decisions.md)), and the CLI invocation is now
+> `up <repo> [branch] [--name N]` — the branch is optional and defaults to the
+> repo's default branch.
 
 ### internal/store
 

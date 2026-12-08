@@ -39,7 +39,7 @@ and a config file.
 ```
 cmd/taildeploy/       CLI and daemon entry point
 internal/config/      TOML, defaults, per-repo overrides, kind derivation
-internal/naming/      repo + ref -> node name                          [done]
+internal/naming/      repo + branch -> node name                      [done]
 internal/git/         bare mirror, ref resolution, checkout at commit
 internal/build/       build command -> release, atomic marker
 internal/ports/       a stable contiguous block per deployment

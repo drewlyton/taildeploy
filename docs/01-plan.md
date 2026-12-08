@@ -81,7 +81,7 @@ without the URL changing. Kill the daemon mid-build and nothing is corrupted.
 | Deployment detail | URL, commit, state, actions, build and app logs. |
 | Build plumbing | `make web`, `make build`, `make dev`. `go build ./...` must work with no Node present. |
 
-**Exit:** open the daemon's tailnet URL in a browser, pick a repo and a ref,
+**Exit:** open the daemon's tailnet URL in a browser, pick a repo and a branch,
 click Deploy, watch it reach live, click the URL it gives you, and land on the
 running application. No CLI involved.
 

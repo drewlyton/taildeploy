@@ -87,8 +87,7 @@ In dependency order:
 - **The build takes minutes per commit** and nothing optimises it. Deliberate;
   see [09-decisions.md](09-decisions.md).
 - **`PATH` is captured from the daemon's environment.** Correct for the CLI;
-  under a future `serve` daemon it is the service's `PATH`, which the operator
-  must configure.
+  under `serve` it is the service's `PATH`, which the operator must configure.
 - **The record stores the configured tag, not the one control applied.** An auth
   key that carries a tag produces a node tagged even when the config names none,
   and the record shows `tag: ""`. The mismatch check only fires when a tag is

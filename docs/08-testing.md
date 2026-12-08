@@ -8,11 +8,13 @@ verified without a tailnet and without systemd.** Protect that.
 | Package | What to test |
 |---|---|
 | `internal/naming` | Table tests. Truncation at 63 characters, two long refs sharing a prefix staying distinct, mixed case, dots, underscores, slashes, empty input. Includes a corpus scan behind an environment variable — see below. |
-| `internal/config` | Parsing, defaults, per-repo overrides, kind derivation for all four cases (including invalid), every validation error in [04-config.md](04-config.md). |
+| `internal/config` | Parsing, defaults, per-repo fallbacks, `DeriveKind` for all four cases (including invalid), every config validation error in [04-config.md](04-config.md). |
+| `internal/spec` | The shared `Build`/`Run` value types. No logic to test; they are the vocabulary the config, store, and reconciler share. |
+| `internal/deploy` | The creation receiver: branch defaulting, name derivation (repo alone on the default branch, `<repo>-<branch>` otherwise), request-over-repo-fallback merge, ephemeral default, every rejection, and that a rejected request writes no record and allocates no port block. |
 | `internal/ports` | Allocation, reuse by name across restarts, exhaustion, release, and that a block never moves for an existing deployment. |
-| `internal/store` | Atomic writes, terminal-state authority, re-read-before-write, concurrent access under `-race`. |
+| `internal/store` | Atomic writes, terminal-state authority, re-read-before-write, concurrent access under `-race`, and that `build`/`run`/`ephemeral` round-trip. |
 | `internal/build` | Marker behaviour: an interrupted build is not reused; a completed one is. |
-| `internal/reconcile` | Every invariant in [07-reconciler.md](07-reconciler.md), with fakes. Especially: a failed build leaves the running release alone, and a queued older commit is superseded. |
+| `internal/reconcile` | Every invariant in [07-reconciler.md](07-reconciler.md), with fakes. Especially: a failed build leaves the running release alone, a queued older commit is superseded, and the record's build/run win over the config fallback. |
 
 The corpus scan is worth keeping and extending:
 
@@ -39,7 +41,9 @@ Both must be interfaces with a real implementation and a fake. Tests use the
 fake; there is no build tag and no network.
 
 `internal/git` shells out to `git` — use a real temporary repository rather than
-faking it, since `git` is cheap and its behaviour is the thing under test.
+faking it, since `git` is cheap and its behaviour is the thing under test. That
+includes the default-branch read (`ls-remote --symref HEAD`), which must be
+tested against a real remote, including one whose `HEAD` is unborn.
 
 ## Testable with a tailnet but no repository
 

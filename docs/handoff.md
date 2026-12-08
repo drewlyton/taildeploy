@@ -52,8 +52,9 @@ One binary, three surfaces:
 1. `taildeploy serve` — the daemon. Reads config, reconciles, serves the API and
    the UI.
 2. `taildeploy up|ls|logs|open|restart|down <name>` — a CLI over the same API.
-3. A React application at the daemon's own node: pick a repo and a ref, click
-   Deploy, watch it reach live, click the URL.
+3. A React application at the daemon's own node: pick a repo and a branch, set
+   the build/start commands and ephemeral flag, click Deploy, watch it reach
+   live, click the URL.
 
 ## Three kinds, derived not declared
 
@@ -138,15 +139,17 @@ text in [07-reconciler.md](07-reconciler.md).
 
 ```
 cmd/taildeploy/       CLI and daemon entry point
-internal/config/      TOML, defaults, per-repo overrides, kind derivation
-internal/naming/      repo + ref -> node name
-internal/git/         bare mirror, ref resolution, checkout at commit
+internal/config/      TOML, defaults, per-repo fallbacks, kind derivation
+internal/spec/        shared Build/Run value types
+internal/naming/      repo + branch -> node name
+internal/git/         bare mirror, ref resolution, default-branch read, checkout at commit
 internal/build/       build command -> release, atomic marker
 internal/ports/       a stable contiguous block per deployment
 internal/units/       systemd unit generation and control; injectable
 internal/nodes/       node lifecycle and journal reading
 internal/static/      per-deployment file server and symlink activation
-internal/store/       deployment records
+internal/store/       deployment records (build/run/ephemeral included)
+internal/deploy/      the one creation receiver (request -> building record)
 internal/reconcile/   desired commit vs live, on a poll
 internal/api/         HTTP JSON + SSE
 internal/web/         embedded SPA, plus the dev proxy
@@ -184,8 +187,9 @@ sharing a long prefix staying distinct.
 Vite + React + TypeScript, embedded in the Go binary. Full specification in
 [06-ui.md](06-ui.md); the essentials:
 
-- Three routes: a live deployments list, a create screen with repo and ref
-  pickers, and a detail screen with the URL, state, actions, and logs.
+- Three routes: a live deployments list, a create screen with repo and branch
+  pickers (plus build/start commands and an ephemeral toggle), and a detail
+  screen with the URL, state, actions, and logs.
 - **`go build ./...` and `go test ./...` must work with no Node installed.** Use
   a committed placeholder in `web/dist` plus a `//go:build !dev` /
   `//go:build dev` split in `internal/web`, so the frontend build is a
@@ -219,7 +223,7 @@ A database. Multi-host.
 - A failed build leaves the previous release running and marks the deployment
   failed.
 - Restarting the daemon does not change any URL.
-- The browser flow works end to end: pick a repo and a ref, click Deploy, watch
+- The browser flow works end to end: pick a repo and a branch, click Deploy, watch
   it reach live, click the URL, land on the running application.
 - Reaching a deployment's URL from a **second device** is verified by hand. It
   cannot be verified from the host running the node and cannot be verified in

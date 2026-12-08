@@ -1,7 +1,7 @@
 # End-to-end harness
 
 A driven, throwaway proof of the Phase 1 exit criterion: `taildeploy up <repo>
-<ref>` builds a real application, starts it behind a real node, and
+[branch]` builds a real application, starts it behind a real node, and
 `taildeploy down <name>` takes it away.
 
 ## What lives here

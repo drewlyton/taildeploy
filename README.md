@@ -14,10 +14,10 @@ binary and a config file.
 
 ## Status
 
-**Alpha. Phase 1.** One `process` deployment comes up end to end from the CLI
-against real systemd — build, node, application, readiness probe, and `down`.
-The HTTP API, the reconciler loop, and the `static` and `external` kinds are
-ahead. See [docs/00-status.md](docs/00-status.md) for exactly where things are.
+**Alpha. Phase 2.** The daemon serves the JSON and SSE API on its own tailnet
+node, and the whole system is drivable with `curl`. The reconciler poll loop,
+the `static` and `external` kinds, and the finished UI are ahead. See
+[docs/00-status.md](docs/00-status.md) for exactly where things are.
 
 ## Documentation
 
@@ -72,26 +72,30 @@ compiling or testing.
 cp taildeploy.toml.example taildeploy.toml
 $EDITOR taildeploy.toml          # your repos, your auth key path, your tag
 make build
-./bin/taildeploy up <repo> <ref>
+./bin/taildeploy up <repo> [branch]
 ```
 
-It prints the URL the deployment is reachable at. `taildeploy ls` lists
-what is up and `taildeploy down <name>` takes it away. The daemon and its own
-URL (`taildeploy serve`) arrive with the API in Phase 2.
+It prints the URL the deployment is reachable at. `taildeploy ls` lists what is
+up and `taildeploy down <name>` takes it away. `taildeploy serve` runs the
+daemon (API and UI) on its own node. The branch defaults to the repository's
+default branch; a create also takes its own build/start commands, a name, and an
+ephemeral flag — see [docs/05-api.md](docs/05-api.md).
 
 ## Layout
 
 ```
 cmd/taildeploy/       CLI and daemon
-internal/config/      TOML, defaults, per-repo overrides
-internal/naming/      repo + ref -> node name
-internal/git/         mirrors, ref resolution, checkouts
+internal/config/      TOML, defaults, per-repo fallbacks, kind derivation
+internal/spec/        the shared Build/Run value types
+internal/naming/      repo + branch -> node name
+internal/git/         mirrors, ref resolution, default-branch read
 internal/build/       build command -> release
 internal/ports/       a stable port block per deployment
 internal/units/       systemd unit generation and control
 internal/nodes/       node lifecycle and journal reading
 internal/static/      static release serving
-internal/store/       deployment records
+internal/store/       deployment records (build/run/ephemeral included)
+internal/deploy/      the one creation receiver (request -> record)
 internal/reconcile/   the keep-up-to-date loop
 internal/api/         HTTP JSON and SSE
 internal/web/         the embedded UI, and the dev proxy

@@ -132,14 +132,17 @@ is true, do not depend on an event arriving.
 
 ---
 
-## Three kinds, derived from config
+## Three kinds, derived from the effective build/run
 
 **Decision.** `process`, `static`, and `external`, derived from which keys are
-set rather than declared.
+set rather than declared. The effective build/run is the create request's,
+falling back to the repo's configured defaults; the port case is a create
+request field. See "One creation request; the record carries build and run"
+below.
 
 **Why.** The rule underneath is that a deployment is just a local port. Three
 derived kinds express every case with no mode field to keep consistent, and an
-ambiguous config is an error rather than a guess.
+ambiguous input is an error rather than a guess.
 
 ---
 
