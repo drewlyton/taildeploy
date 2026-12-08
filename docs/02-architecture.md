@@ -9,19 +9,16 @@ a database, something already running — reduces to *something listening on a
 stable loopback port, fronted by a `tssp` node*. Everything below the port may
 differ; nothing above it does.
 
-If you find yourself special-casing a deployment kind anywhere above the port,
-the abstractions are wrong.
+If you find yourself special-casing how a deployment is served anywhere above
+the port, the abstractions are wrong.
 
-## Three kinds, derived not declared
+## One kind: a process on an allocated port
 
-| Kind | Build | Run | The node fronts |
-|---|---|---|---|
-| `process` | optional | a command on an allocated port block | port 0 of that block |
-| `static` | optional | nothing — the daemon serves the release directory | the deployment's port |
-| `external` | none | nothing — adopt a port something else owns | that port |
-
-Derivation, in order: `run.command` set → `process`; else `build.output` set →
-`static`; else `port` set → `external`. If none match, the config is invalid.
+A deployment is an optional build, a run command on an allocated port block,
+and a node fronting port 0 of that block. There is no kind field and nothing is
+derived: a create request must name a `run.command`, or it is rejected. `static`
+and `external` were speculative surface, not a storage model for a real need,
+and are not in v1; see [09-decisions.md](09-decisions.md).
 
 ## Why this shape
 
@@ -38,14 +35,13 @@ and a config file.
 
 ```
 cmd/taildeploy/       CLI and daemon entry point
-internal/config/      TOML, defaults, per-repo overrides, kind derivation
+internal/config/      TOML, defaults, per-repo overrides
 internal/naming/      repo + branch -> node name                      [done]
 internal/git/         bare mirror, ref resolution, checkout at commit
 internal/build/       build command -> release, atomic marker
 internal/ports/       a stable contiguous block per deployment
 internal/units/       systemd unit generation and control; injectable
 internal/nodes/       node lifecycle and journal reading
-internal/static/      per-deployment file server and symlink activation
 internal/spec/        the shared Build/Run value types (leaf, no deps)
 internal/store/       deployment records
 internal/deploy/      the one creation receiver: request -> building record
@@ -99,7 +95,6 @@ and leaves the working one alone.
 | `name` | The URL label. Unique. Derived from the repo and branch, or given. |
 | `repo`, `ref` | Source. `ref` is the resolved branch; a created deployment always tracks one. |
 | `commit` | The commit currently built or building. |
-| `kind` | Derived from the effective build/run at creation. |
 | `build`, `run` | The effective scripts, from the create request or the repo's fallback. The record, not the config, is what a redeploy runs. |
 | `ephemeral` | Whether the node is registered as ephemeral. True by default. |
 | `ports` | The allocated block, persisted. |

@@ -1,7 +1,5 @@
 // Mirrors docs/05-api.md. Keep in step with the Go types.
 
-export type Kind = 'process' | 'static' | 'external'
-
 export type State = 'building' | 'starting' | 'live' | 'failed' | 'stopped'
 
 /** How a repository becomes a release. Both commands are argv arrays, never
@@ -9,7 +7,6 @@ export type State = 'building' | 'starting' | 'live' | 'failed' | 'stopped'
 export interface Build {
   command?: string[]
   before?: string[]
-  output?: string
 }
 
 /** How a release runs. `command` is argv, never a shell string. */
@@ -24,7 +21,6 @@ export interface Deployment {
   repo: string
   ref: string
   commit: string
-  kind: Kind
   build: Build
   run: Run
   /** Whether the node is registered as ephemeral (control reaps it offline). */

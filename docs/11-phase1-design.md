@@ -6,6 +6,10 @@ tailnet, and `taildeploy down <name>` takes it away. Frozen for implementation.
 Any deviation from a signature below is a design change and belongs here, not in
 a review comment.
 
+> Superseded in part by [09-decisions.md](09-decisions.md), "v1 has one
+deployment kind": the `Kind` types and derivation below are gone. Kept as the
+Phase 1 record.
+
 ## Scope
 
 In: `config`, `store`, `ports`, `git`, `build`, `units`, `nodes`, `reconcile`,

@@ -16,11 +16,10 @@ auth_key_file = "@AUTH_KEY_FILE@"
 # deploy. Drop a full override at hack/e2e/local/taildeploy.toml if you want to
 # exercise tags (that path is gitignored).
 
-# A `process` deployment: a non-empty run.command is what makes it `process`.
-# Commands are argv arrays, never shell strings.
+# A deployment is a process on an allocated local port: a non-empty
+# run.command is required. Commands are argv arrays, never shell strings.
 [defaults.build]
 command = ["node", "build.mjs"]
-output  = ""
 
 [defaults.run]
 ports  = 1

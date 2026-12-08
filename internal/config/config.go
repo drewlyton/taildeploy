@@ -6,11 +6,9 @@
 // the effective settings a create request falls back to, and it refuses to
 // hand back a config that would half-start.
 //
-// Kind is never declared in the file. It is derived from what a deployment
-// actually does — a run command, a build artifact, or an adopted port — so a
-// config cannot claim a kind it fails to back up. The derivation lives here,
-// not in the reconciler, because every package below the reconciler must not
-// need to know about config shape; they receive plain kinds and settings.
+// A repo's build and run are fallbacks a create request may override; a
+// deployment persists its own effective copy, so the config is not the source
+// of truth for a deployment that already exists.
 package config
 
 import (
@@ -25,22 +23,10 @@ import (
 	"github.com/drewlyton/taildeploy/internal/spec"
 )
 
-// Kind is the derived class of a deployment. It is one of three values and is
-// never user-declared; it follows from run.command, build.output, or port.
-type Kind string
-
-const (
-	KindProcess  Kind = "process"
-	KindStatic   Kind = "static"
-	KindExternal Kind = "external"
-)
-
 // Build describes how a repository becomes a release. It is an alias for
 // spec.Build so the config, the deployment record, and the reconciler all speak
 // the same shape. Command and Before are argv arrays, never shell strings, so a
-// genuine shell must be named explicitly. Output, when non-empty, marks the
-// subdirectory of the checkout that is served and makes a deployment `static`
-// by default.
+// genuine shell must be named explicitly.
 type Build = spec.Build
 
 // Run describes how a release runs. It is an alias for spec.Run. Command is an
@@ -114,7 +100,6 @@ type defaultsFile struct {
 type buildFile struct {
 	Command *[]string `toml:"command"`
 	Before  *[]string `toml:"before"`
-	Output  *string   `toml:"output"`
 }
 
 type runFile struct {
@@ -232,22 +217,6 @@ func (c *Config) Repo(name string) (Repo, bool) {
 	return Repo{}, false
 }
 
-// Kind derives the kind of a repo from its already overridden build/run. A
-// repo has no port, so a repo that sets neither run.command nor build.output is
-// invalid as a fallback: a create request that supplies no run.command and
-// falls back to such a repo is rejected there.
-func (r Repo) Kind() (Kind, error) {
-	return deriveKind(r.Build, r.Run, 0, fmt.Sprintf("repo %q", r.Name))
-}
-
-// DeriveKind applies the kind derivation rules to a build and run: run.command
-// set is process, else build.output set is static, else port set is external,
-// else it is an error naming subject. It is exported because the reconciler
-// derives the kind from a record's stored build/run, not from config.
-func DeriveKind(b Build, r Run, port int, subject string) (Kind, error) {
-	return deriveKind(b, r, port, subject)
-}
-
 // Validate checks every pure rule in the config reference. It returns the first
 // violation, named by the offending key, so a daemon never half-starts.
 func (c *Config) Validate() error {
@@ -272,20 +241,6 @@ func (c *Config) Validate() error {
 	return nil
 }
 
-// deriveKind applies the derivation rules in order, first match wins.
-func deriveKind(b Build, r Run, port int, subject string) (Kind, error) {
-	switch {
-	case len(r.Command) > 0:
-		return KindProcess, nil
-	case b.Output != "":
-		return KindStatic, nil
-	case port > 0:
-		return KindExternal, nil
-	default:
-		return "", fmt.Errorf("%s: cannot derive kind: run.command is empty, build.output is empty, and no port is set", subject)
-	}
-}
-
 // mergeBuildFile layers an override table onto a base, honouring pointer
 // presence so an explicitly empty value can cancel an inherited one.
 func mergeBuildFile(base Build, over buildFile) Build {
@@ -294,9 +249,6 @@ func mergeBuildFile(base Build, over buildFile) Build {
 	}
 	if over.Before != nil {
 		base.Before = *over.Before
-	}
-	if over.Output != nil {
-		base.Output = *over.Output
 	}
 	return base
 }

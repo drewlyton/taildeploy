@@ -29,8 +29,8 @@ revived by a poll. `building` and `starting` describe an operation in flight
 that the per-name slot already owns, so the poll never races them.
 
 `tracked` means the reconciler follows this deployment's `ref`. Creation sets
-it true because a create request always resolves to a branch; the Phase 5
-`external` kind will set it false, having no build and no ref to follow.
+it true because a create request always resolves to a branch; nothing sets it
+false in v1, where every deployment is a process that tracks its branch.
 
 The build goes through the same "make it live" path creation uses, which
 re-resolves the ref. So the scheduled work is "converge this deployment to

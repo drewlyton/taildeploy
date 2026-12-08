@@ -16,8 +16,6 @@ poll_interval = "30s"
 [defaults.build]
 # command is argv, never a shell string.
 command = ["npm", "ci"]
-# output makes a deployment `static` by default.
-output = "dist"
 
 [defaults.run]
 ports = 1
@@ -34,11 +32,10 @@ url  = "git@github.com:example/dashboard.git"
 name = "kv-service"
 url  = "git@github.com:example/kv-service.git"
 
-  # Overrides. A repo that builds to a binary and runs as a process: the
-  # presence of run.command is what makes it `process`.
+  # Overrides. A repo that builds to a binary and runs as a process. A repo
+  # with no run.command is not deployable until a create request supplies one.
   [repo.build]
   command = ["go", "build", "-o", "../kv", "./cmd/kv"]
-  output  = ""
 
   [repo.run]
   ports   = 3

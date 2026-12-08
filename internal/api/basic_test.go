@@ -13,7 +13,6 @@ import (
 	"github.com/drewlyton/taildeploy/internal/config"
 	"github.com/drewlyton/taildeploy/internal/git"
 	"github.com/drewlyton/taildeploy/internal/ports"
-	"github.com/drewlyton/taildeploy/internal/reconcile"
 	"github.com/drewlyton/taildeploy/internal/store"
 )
 
@@ -23,7 +22,6 @@ func TestPresentWireShape(t *testing.T) {
 		Repo:      "r",
 		Ref:       "ref",
 		Commit:    "c",
-		Kind:      "process",
 		State:     store.StateLive,
 		URL:       "https://u.example",
 		Ports:     nil,
@@ -45,7 +43,7 @@ func TestPresentWireShape(t *testing.T) {
 	if err := json.Unmarshal(data, &m); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"name", "repo", "ref", "commit", "kind", "build", "run", "ephemeral", "state", "url", "ports", "tag", "tracked", "error", "created_at", "updated_at", "built_at"}
+	want := []string{"name", "repo", "ref", "commit", "build", "run", "ephemeral", "state", "url", "ports", "tag", "tracked", "error", "created_at", "updated_at", "built_at"}
 	if len(m) != len(want) {
 		t.Fatalf("field count = %d, want %d; fields = %v", len(m), len(want), reflect.ValueOf(m).MapKeys())
 	}
@@ -89,7 +87,6 @@ func TestClassifyMapsSentinels(t *testing.T) {
 		{"wrapped store not found", fmt.Errorf("down: %w", store.ErrNotFound), http.StatusNotFound, "not_found"},
 		{"no ports", ports.ErrNoPorts, http.StatusServiceUnavailable, "no_ports"},
 		{"git no ref", git.ErrNoRef, http.StatusUnprocessableEntity, "invalid"},
-		{"not implemented", reconcile.ErrNotImplemented, http.StatusUnprocessableEntity, "invalid"},
 		{"typed bad request", errBadRequestf("y"), http.StatusBadRequest, "bad_request"},
 		{"everything else", errors.New("boom"), http.StatusInternalServerError, "internal"},
 	}

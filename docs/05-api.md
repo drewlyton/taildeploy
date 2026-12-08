@@ -32,8 +32,7 @@ Base path `/api`. All responses are `application/json` unless noted.
   "repo": "dashboard",
   "ref": "main",
   "commit": "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0",
-  "kind": "process",
-  "build": {"command": ["npm", "ci"], "output": ""},
+  "build": {"command": ["npm", "ci"]},
   "run": {"command": ["npm", "start"], "ports": 1, "health": "/"},
   "ephemeral": true,
   "state": "live",
@@ -48,11 +47,11 @@ Base path `/api`. All responses are `application/json` unless noted.
 }
 ```
 
-- `kind` is `process`, `static`, or `external`.
 - `build` and `run` are the effective scripts for this deployment: the create
   request's, falling back to the repo's configured defaults. They are persisted
   in the record, and a redeploy reads them back — the record, not the config, is
-  what runs. Both commands are argv arrays, never shell strings.
+  what runs. Both commands are argv arrays, never shell strings. The release is
+  the kept checkout; there is no separate artifact path.
 - `ephemeral` is whether the node is registered as ephemeral (control reaps it
   when it goes offline). It defaults to true and is a node property only.
 - `state` is `building`, `starting`, `live`, `failed`, or `stopped`.
@@ -90,8 +89,8 @@ POST /api/deployments
   a clean DNS label, and `ui` is reserved for the daemon's own node.
 - `ephemeral` defaults to `true`.
 - `build` and `run` override the repo's configured fallback; an omitted field
-  falls back. `run.command` must be derivable (a `process` deployment) — the
-  only kind the reconciler supports today — or the request is a `422`.
+  falls back. The effective `run.command` must be non-empty — a deployment is a
+  process on a local port — or the request is a `422`.
 
 Responds `201` with the deployment in state `building`, **before the build
 starts.** A build takes minutes and this is triggered by a button; blocking on
@@ -186,7 +185,7 @@ record nothing when it is off.
 | 400 | `bad_request` | Malformed JSON, missing required field (`repo`) |
 | 404 | `not_found` | Unknown deployment or repo |
 | 409 | `conflict` | Name already in use, or already in the requested state |
-| 422 | `invalid` | Well-formed but not deployable — unknown branch, no kind derivable, unsupported kind, bad name |
+| 422 | `invalid` | Well-formed but not deployable — unknown branch, empty `run.command`, bad name |
 | 503 | `no_ports` | No contiguous block available |
 | 500 | `internal` | Everything else; the message must not leak paths or keys |
 

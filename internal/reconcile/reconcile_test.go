@@ -288,7 +288,7 @@ func TestUpConcurrentDownIsNotReversed(t *testing.T) {
 
 	// A live deployment, as a redeploy would find.
 	live := store.Deployment{
-		Name: "app-main", Repo: "app", Ref: "main", Kind: "process",
+		Name: "app-main", Repo: "app", Ref: "main",
 		State: store.StateLive, URL: "https://app-main.example.ts.net",
 		Ports: []int{32100}, CreatedAt: time.Now(), UpdatedAt: time.Now(),
 	}
@@ -348,7 +348,7 @@ func TestUpConcurrentDownNotRevivedWhenForceRetry(t *testing.T) {
 	// A terminal failed record — what a redeploy/retry starts from, and why
 	// reconcile carries force=true into the step-7 write.
 	failed := store.Deployment{
-		Name: "app-main", Repo: "app", Ref: "main", Kind: "process",
+		Name: "app-main", Repo: "app", Ref: "main",
 		State: store.StateFailed, Error: "previous failure",
 		URL: "https://app-main.example.ts.net", Ports: []int{32100},
 		CreatedAt: time.Now(), UpdatedAt: time.Now(),
@@ -408,7 +408,7 @@ func TestUpDoesNotResurrectAfterDelete(t *testing.T) {
 
 	// The API writes building before dispatch, so up sees an existing record.
 	seed := store.Deployment{
-		Name: "app-main", Repo: "app", Ref: "main", Kind: "process",
+		Name: "app-main", Repo: "app", Ref: "main",
 		State: store.StateBuilding, URL: "https://app-main.example.ts.net",
 		Ports: []int{32100}, CreatedAt: time.Now(), UpdatedAt: time.Now(),
 	}
@@ -748,7 +748,6 @@ func TestUpUsesRecordBuildAndRun(t *testing.T) {
 		Name:      "app-main",
 		Repo:      "app",
 		Ref:       "main",
-		Kind:      "process",
 		State:     store.StateBuilding,
 		Build:     spec.Build{Command: []string{"echo", "record-build"}},
 		Run:       spec.Run{Command: []string{"echo", "record-run"}, Ports: 1},
@@ -843,42 +842,6 @@ func TestReviveAfterDownReusesPortBlockAndNodeState(t *testing.T) {
 	}
 	if n.specsSeen[0].Name != n.specsSeen[1].Name || n.specsSeen[0].StateDir != n.specsSeen[1].StateDir {
 		t.Errorf("revival used a different node identity: %+v vs %+v", n.specsSeen[0], n.specsSeen[1])
-	}
-}
-
-func TestUpNonProcessReturnsErrorWithoutTouchingAnything(t *testing.T) {
-	gitAvailable(t)
-	ctx := context.Background()
-
-	stateDir := t.TempDir()
-	repoURL := newSourceRepo(t, t.TempDir())
-	static := config.Repo{
-		Name:  "site",
-		URL:   repoURL,
-		Build: config.Build{Output: "dist"}, // static, not process
-	}
-	cfg := &config.Config{StateDir: stateDir, Repos: []config.Repo{static}}
-	u := newFakeUnits()
-	defer u.closeAll()
-	n := &fakeNodes{}
-	o, st, pa := newTestOrchestrator(t, cfg, u, n)
-
-	_, err := o.Up(ctx, "site", "main", "")
-	if !errors.Is(err, ErrNotImplemented) {
-		t.Fatalf("Up err = %v, want ErrNotImplemented", err)
-	}
-
-	if _, err := st.Get("site-main"); !errors.Is(err, store.ErrNotFound) {
-		t.Errorf("Get = %v, want ErrNotFound (no record may be written)", err)
-	}
-	if _, ok := pa.Assigned("site-main"); ok {
-		t.Error("port block allocated for a static repo; must not touch the allocator")
-	}
-	if _, err := os.Stat(filepath.Join(stateDir, "mirrors")); !os.IsNotExist(err) {
-		t.Errorf("mirrors dir exists (err=%v); EnsureMirror must not be called", err)
-	}
-	if len(u.runAppCalls) != 0 || u.runNodeCalled || n.upCalls != 0 {
-		t.Error("started a unit for a static repo; must not touch units or nodes")
 	}
 }
 
@@ -1062,15 +1025,6 @@ func TestRestart(t *testing.T) {
 			name: "stopped is not live",
 			prepare: func(t *testing.T, st *store.Store) {
 				if _, err := st.Update("app-main", true, func(d *store.Deployment) error { d.State = store.StateStopped; return nil }); err != nil {
-					t.Fatal(err)
-				}
-			},
-			wantErr: true,
-		},
-		{
-			name: "non-process kind",
-			prepare: func(t *testing.T, st *store.Store) {
-				if _, err := st.Update("app-main", true, func(d *store.Deployment) error { d.Kind = "static"; return nil }); err != nil {
 					t.Fatal(err)
 				}
 			},
@@ -1287,15 +1241,6 @@ func TestRedeployRejectsConflictingStates(t *testing.T) {
 					t.Fatal(err)
 				}
 				return store.StateStopped
-			},
-		},
-		{
-			name: "non-process kind",
-			prepare: func(t *testing.T, st *store.Store) store.State {
-				if _, err := st.Update("app-main", true, func(d *store.Deployment) error { d.Kind = "static"; return nil }); err != nil {
-					t.Fatal(err)
-				}
-				return store.StateLive
 			},
 		},
 	}

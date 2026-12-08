@@ -11,7 +11,7 @@
 // here with the build in front, so a failed build never leaves a half-started
 // deployment:
 //
-//	resolve repo + kind → derive name → reuse existing URL if the node is
+//	resolve repo → derive name → reuse existing URL if the node is
 //	active → ensure mirror → resolve commit → build if absent → allocate the
 //	port block → start the node and read its URL → write starting → start the
 //	app → probe readiness → write live.
@@ -37,10 +37,6 @@ import (
 	"github.com/drewlyton/taildeploy/internal/store"
 	"github.com/drewlyton/taildeploy/internal/units"
 )
-
-// ErrNotImplemented reports that a deployment kind exists in the config type
-// system but has no reconcile path yet. Phase 1 supports only KindProcess.
-var ErrNotImplemented = errors.New("reconcile: deployment kind not implemented in phase 1")
 
 // errConcurrentStop reports that a down landed while an up was in flight and
 // won: the record became stopped (terminal) while this up was building it, and
@@ -109,7 +105,7 @@ func New(o Options) *Orchestrator {
 // Up resolves repoName and ref, builds the commit if it is not already built,
 // and brings up the application behind a tssp node, returning the live
 // deployment record. name may be empty, in which case naming.NodeName derives
-// it. Only KindProcess is supported in Phase 1.
+// it.
 func (o *Orchestrator) Up(ctx context.Context, repoName, ref, name string) (store.Deployment, error) {
 	repo, ok := o.cfg.Repo(repoName)
 	if !ok {
@@ -171,14 +167,6 @@ func (o *Orchestrator) up(ctx context.Context, repo config.Repo, ref, name strin
 
 	effBuild, effRun, ephemeral := effective(repo, existing)
 
-	kind, err := config.DeriveKind(effBuild, effRun, 0, fmt.Sprintf("deployment %q", name))
-	if err != nil {
-		return store.Deployment{}, fmt.Errorf("reconcile: %w", err)
-	}
-	if kind != config.KindProcess {
-		return store.Deployment{}, fmt.Errorf("%w: deployment %q is %q (phase 1 supports only %q)", ErrNotImplemented, name, kind, config.KindProcess)
-	}
-
 	// Step 3: ensure the mirror and resolve the ref to a commit.
 	o.logf("reconcile: %s: ensure mirror for %s", name, repo.URL)
 	mirror, err := git.EnsureMirror(ctx, o.cfg.StateDir, repo.Name, repo.URL)
@@ -216,7 +204,7 @@ func (o *Orchestrator) up(ctx context.Context, repo config.Repo, ref, name strin
 			return o.buildRelease(ctx, mirror, repo.Name, ref, commit, srcDir, effBuild, marker, forceBuild)
 		}()
 		if buildErr != nil {
-			return store.Deployment{}, o.markFailed(ctx, name, repo, ref, commit, kind, nil, existing != nil, buildErr)
+			return store.Deployment{}, o.markFailed(ctx, name, repo, ref, commit, nil, existing != nil, buildErr)
 		}
 		builtNow = true
 	}
@@ -249,14 +237,14 @@ func (o *Orchestrator) up(ctx context.Context, repo config.Repo, ref, name strin
 		nodeStarted = true
 		ready, err := o.nodes.Up(ctx, spec)
 		if err != nil {
-			return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, kind, block, existing != nil, err)
+			return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, block, existing != nil, err)
 		}
 		if err := nodes.CheckTag(o.cfg.Tag, ready.Tags); err != nil {
-			return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, kind, block, existing != nil, err)
+			return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, block, existing != nil, err)
 		}
 		if ready.URL == "" {
 			err := fmt.Errorf("reconcile: node %q reported an empty URL", name)
-			return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, kind, block, existing != nil, err)
+			return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, block, existing != nil, err)
 		}
 		url = ready.URL
 	}
@@ -281,7 +269,6 @@ func (o *Orchestrator) up(ctx context.Context, repo config.Repo, ref, name strin
 		cur.Repo = repo.Name
 		cur.Ref = ref
 		cur.Commit = commit
-		cur.Kind = string(kind)
 		cur.State = store.StateStarting
 		cur.Build = effBuild
 		cur.Run = effRun
@@ -318,7 +305,7 @@ func (o *Orchestrator) up(ctx context.Context, repo config.Repo, ref, name strin
 				}
 				return store.Deployment{}, fmt.Errorf("deployment %q: %w", name, errConcurrentStop)
 			}
-			return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, kind, block, existing != nil, fmt.Errorf("write %q starting: %w", name, err))
+			return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, block, existing != nil, fmt.Errorf("write %q starting: %w", name, err))
 		}
 		o.emit(starting)
 	}
@@ -326,13 +313,13 @@ func (o *Orchestrator) up(ctx context.Context, repo config.Repo, ref, name strin
 	// Step 8: start the application on the same ports, with the node's URL in
 	// its environment.
 	if err := o.runApp(ctx, repo, effRun, name, commit, block, url); err != nil {
-		return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, kind, block, existing != nil, err)
+		return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, block, existing != nil, err)
 	}
 
 	// Step 9: probe readiness. Any failure from here tears the deployment down
 	// again and marks it failed.
 	if err := units.Probe(ctx, block[0], effRun.Health, 30*time.Second); err != nil {
-		return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, kind, block, existing != nil, err)
+		return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, block, existing != nil, err)
 	}
 
 	// Step 10: live.
@@ -347,7 +334,7 @@ func (o *Orchestrator) up(ctx context.Context, repo config.Repo, ref, name strin
 		return nil
 	})
 	if err != nil {
-		return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, kind, block, existing != nil, err)
+		return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, block, existing != nil, err)
 	}
 	o.emit(live)
 	o.logf("reconcile: %s: live at %s", name, live.URL)
@@ -404,9 +391,6 @@ func (o *Orchestrator) Restart(ctx context.Context, name string) (store.Deployme
 	if err != nil {
 		return store.Deployment{}, fmt.Errorf("reconcile: restart %q: %w", name, err)
 	}
-	if rec.Kind != string(config.KindProcess) {
-		return store.Deployment{}, fmt.Errorf("reconcile: restart %q: kind %q is not %q", name, rec.Kind, config.KindProcess)
-	}
 	if rec.State != store.StateLive {
 		return store.Deployment{}, fmt.Errorf("reconcile: restart %q: state %q is not %q", name, rec.State, store.StateLive)
 	}
@@ -427,9 +411,6 @@ func (o *Orchestrator) Redeploy(ctx context.Context, name string) (store.Deploym
 	rec, err := o.store.Get(name)
 	if err != nil {
 		return store.Deployment{}, fmt.Errorf("reconcile: redeploy %q: %w", name, err)
-	}
-	if rec.Kind != string(config.KindProcess) {
-		return store.Deployment{}, fmt.Errorf("reconcile: redeploy %q: kind %q is not %q", name, rec.Kind, config.KindProcess)
 	}
 	if rec.State == store.StateStopped {
 		return store.Deployment{}, fmt.Errorf("reconcile: redeploy %q: state %q is not redeployable", name, rec.State)
@@ -511,7 +492,7 @@ func effective(repo config.Repo, rec *store.Deployment) (spec.Build, spec.Run, b
 // hasBuildRun reports whether a record carries its own build or run settings.
 // A record written by the API or CLI create path always does.
 func hasBuildRun(d store.Deployment) bool {
-	return len(d.Run.Command) > 0 || len(d.Build.Command) > 0 || d.Build.Output != ""
+	return len(d.Run.Command) > 0 || len(d.Build.Command) > 0
 }
 
 // nodeSpec assembles the node description from config, the allocated port, and
@@ -581,14 +562,14 @@ func (o *Orchestrator) stopApp(ctx context.Context, name string) {
 // the application is best-effort and idempotent; the node is torn down only
 // when this call started it, so a node that was already serving a release is
 // left alone. It returns the wrapped cause for the caller to surface.
-func (o *Orchestrator) fail(ctx context.Context, name string, nodeSpec nodes.Spec, nodeStarted bool, repo config.Repo, ref, commit string, kind config.Kind, block []int, hadRecord bool, cause error) error {
+func (o *Orchestrator) fail(ctx context.Context, name string, nodeSpec nodes.Spec, nodeStarted bool, repo config.Repo, ref, commit string, block []int, hadRecord bool, cause error) error {
 	o.stopApp(ctx, name)
 	if nodeStarted {
 		if err := o.nodes.Down(ctx, nodeSpec); err != nil {
 			o.logf("reconcile: %s: stopping node after failure: %v", name, err)
 		}
 	}
-	return o.markFailed(ctx, name, repo, ref, commit, kind, block, hadRecord, cause)
+	return o.markFailed(ctx, name, repo, ref, commit, block, hadRecord, cause)
 }
 
 // buildRelease discards any partial tree (when there is no .built marker) and
@@ -628,7 +609,6 @@ func (o *Orchestrator) buildRelease(ctx context.Context, mirror git.Mirror, repo
 		Ref:     ref,
 		Before:  effBuild.Before,
 		Command: effBuild.Command,
-		Output:  effBuild.Output,
 		Log:     logFile,
 	}
 	_, runErr := build.Run(ctx, o.buildsDir, repoName, commit, bspec, forceBuild)
@@ -649,7 +629,7 @@ func (o *Orchestrator) buildRelease(ctx context.Context, mirror git.Mirror, repo
 // re-drive), so the next poll or the next start re-drives it. Without this, a
 // SIGTERM mid-build wrote failed at the new commit and the poll's commit check
 // then never retried it.
-func (o *Orchestrator) markFailed(ctx context.Context, name string, repo config.Repo, ref, commit string, kind config.Kind, block []int, hadRecord bool, cause error) error {
+func (o *Orchestrator) markFailed(ctx context.Context, name string, repo config.Repo, ref, commit string, block []int, hadRecord bool, cause error) error {
 	if ctx.Err() != nil {
 		return fmt.Errorf("deployment %q aborted during shutdown: %w", name, cause)
 	}
@@ -669,7 +649,6 @@ func (o *Orchestrator) markFailed(ctx context.Context, name string, repo config.
 		cur.Repo = repo.Name
 		cur.Ref = ref
 		cur.Commit = commit
-		cur.Kind = string(kind)
 		cur.State = store.StateFailed
 		cur.Error = cause.Error()
 		cur.Tag = o.cfg.Tag

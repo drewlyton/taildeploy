@@ -4,8 +4,8 @@
 // both assemble a Request and hand it here. Create resolves the branch (the
 // repo's default branch when none is given), derives or validates the
 // deployment name, merges the requested build/run over the repo's configured
-// fallback, derives the kind, resolves the commit, allocates the stable port
-// block, and writes a `building` record.
+// fallback, resolves the commit, allocates the stable port block, and writes a
+// `building` record.
 //
 // The record — not the config — is what the reconciler reads afterwards, so a
 // deployment carries its own build and run. Persisting the request's scripts
@@ -55,8 +55,7 @@ var (
 	ErrUnknownRepo  = errors.New("unknown repo")
 	ErrInvalidName  = errors.New("invalid deployment name")
 	ErrNameInUse    = errors.New("name is already in use")
-	ErrNoKind       = errors.New("cannot derive a deployment kind")
-	ErrNotProcess   = errors.New("only process deployments are supported")
+	ErrNoCommand    = errors.New("run.command is required")
 )
 
 // Service creates deployments. The zero value is not usable; obtain one with
@@ -76,8 +75,8 @@ func New(cfg *config.Config, st *store.Store, pa *ports.Allocator, now func() ti
 	return &Service{cfg: cfg, store: st, ports: pa, now: now}
 }
 
-// Create validates a request, resolves its branch, name, commit, kind, and
-// port block, and persists a `building` record. It does not build anything: the
+// Create validates a request, resolves its branch, name, commit, and port
+// block, and persists a `building` record. It does not build anything: the
 // caller dispatches the build and the response does not wait for it.
 func (s *Service) Create(ctx context.Context, req Request) (store.Deployment, error) {
 	if req.Repo == "" {
@@ -96,12 +95,10 @@ func (s *Service) Create(ctx context.Context, req Request) (store.Deployment, er
 		run.Ports = 1
 	}
 
-	kind, err := config.DeriveKind(build, run, 0, fmt.Sprintf("repo %q", repo.Name))
-	if err != nil {
-		return store.Deployment{}, fmt.Errorf("%w: %v", ErrNoKind, err)
-	}
-	if kind != config.KindProcess {
-		return store.Deployment{}, fmt.Errorf("%w: repo %q derives %q", ErrNotProcess, repo.Name, kind)
+	// A deployment is a process behind a node: without a run command there is
+	// nothing to start.
+	if len(run.Command) == 0 {
+		return store.Deployment{}, fmt.Errorf("%w: repo %q is not deployable without one", ErrNoCommand, repo.Name)
 	}
 
 	// Resolve the branch before the name: on the default branch the name is the
@@ -158,7 +155,6 @@ func (s *Service) Create(ctx context.Context, req Request) (store.Deployment, er
 		Repo:      repo.Name,
 		Ref:       branch,
 		Commit:    commit,
-		Kind:      string(kind),
 		State:     store.StateBuilding,
 		Build:     build,
 		Run:       run,
@@ -206,17 +202,13 @@ func trimRef(ref string) string {
 }
 
 // mergeBuild layers a requested build onto the repo's fallback. An omitted
-// field (nil slice, empty string) falls back; an explicitly empty array
-// cancels.
+// field (nil slice) falls back; an explicitly empty array cancels.
 func mergeBuild(base, over spec.Build) spec.Build {
 	if over.Command != nil {
 		base.Command = over.Command
 	}
 	if over.Before != nil {
 		base.Before = over.Before
-	}
-	if over.Output != "" {
-		base.Output = over.Output
 	}
 	return base
 }

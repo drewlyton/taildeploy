@@ -38,11 +38,6 @@ func helperMain() {
 				_ = f.Close()
 			}
 		}
-		// Produce the artifact if asked, relative to the working dir Run set.
-		if out := os.Getenv("OUTPUT"); out != "" {
-			_ = os.MkdirAll(out, 0o755)
-			_ = os.WriteFile(filepath.Join(out, "artifact.txt"), []byte("artifact\n"), 0o644)
-		}
 		// Record a named step in the MARK directory.
 		if step != "" && os.Getenv("MARK") != "" {
 			_ = os.WriteFile(filepath.Join(os.Getenv("MARK"), step+".txt"), []byte("ran\n"), 0o644)
@@ -108,31 +103,6 @@ func TestRunWritesMarkerAndMeta(t *testing.T) {
 	}
 	if res.Dir != dir {
 		t.Errorf("Result.Dir = %q, want %q", res.Dir, dir)
-	}
-	if res.OutputDir != "" {
-		t.Errorf("Result.OutputDir = %q, want empty (no Output)", res.OutputDir)
-	}
-}
-
-func TestRunOutputPath(t *testing.T) {
-	setHelper(t, "ok")
-	t.Setenv("OUTPUT", "dist")
-
-	ctx := context.Background()
-	buildsDir, root, dir := newRoot(t, "app", "abc123")
-
-	res, err := Run(ctx, buildsDir, "app", "abc123", Spec{
-		Root: root, Dir: dir, Ref: "main", Output: "dist", Command: []string{os.Args[0]},
-	}, false)
-	if err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-	want := filepath.Join(dir, "dist")
-	if res.OutputDir != want {
-		t.Errorf("OutputDir = %q, want %q", res.OutputDir, want)
-	}
-	if got, err := os.ReadFile(filepath.Join(want, "artifact.txt")); err != nil || string(got) != "artifact\n" {
-		t.Errorf("artifact.txt = %q, %v; want %q", got, err, "artifact\n")
 	}
 }
 

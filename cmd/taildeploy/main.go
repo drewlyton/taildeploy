@@ -130,18 +130,13 @@ func runBuild(cmd *command, stdout, stderr io.Writer) error {
 		Ref:     cmd.ref,
 		Before:  repo.Build.Before,
 		Command: repo.Build.Command,
-		Output:  repo.Build.Output,
 		Log:     stderr,
 	}, false)
 	if err != nil {
 		return err
 	}
 
-	out := res.OutputDir
-	if out == "" {
-		out = res.Dir
-	}
-	fmt.Fprintln(stdout, out)
+	fmt.Fprintln(stdout, res.Dir)
 	return nil
 }
 

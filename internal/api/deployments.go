@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/drewlyton/taildeploy/internal/config"
 	"github.com/drewlyton/taildeploy/internal/deploy"
 	"github.com/drewlyton/taildeploy/internal/spec"
 	"github.com/drewlyton/taildeploy/internal/store"
@@ -109,8 +108,7 @@ func mapCreateError(err error) error {
 	case errors.Is(err, deploy.ErrNameInUse):
 		return errConflictf("%v", err)
 	case errors.Is(err, deploy.ErrInvalidName),
-		errors.Is(err, deploy.ErrNoKind),
-		errors.Is(err, deploy.ErrNotProcess):
+		errors.Is(err, deploy.ErrNoCommand):
 		return errInvalidf("%v", err)
 	default:
 		return err
@@ -124,17 +122,12 @@ func mapCreateError(err error) error {
 func (a *API) handleRedeploy(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 
-	rec, err := a.store.Get(name)
-	if err != nil {
+	if _, err := a.store.Get(name); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			a.serveError(w, errNotFoundf("no deployment named %q", name))
 			return
 		}
 		a.serveError(w, err)
-		return
-	}
-	if rec.Kind != string(config.KindProcess) {
-		a.serveError(w, errInvalidf("deployment %q is %q, only %q deployments can be redeployed", name, rec.Kind, config.KindProcess))
 		return
 	}
 
@@ -224,10 +217,6 @@ func (a *API) handleRestart(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		a.serveError(w, err)
-		return
-	}
-	if rec.Kind != string(config.KindProcess) {
-		a.serveError(w, errInvalidf("deployment %q is %q, only %q deployments can be restarted", name, rec.Kind, config.KindProcess))
 		return
 	}
 	if rec.State != store.StateLive {

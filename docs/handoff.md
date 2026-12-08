@@ -25,8 +25,8 @@ The job is a build, a process, and a node.
 Everything that can be published on a tailnet — a preview, an internal service,
 a database, something already running — reduces to *something listening on a
 stable loopback port, fronted by a `tssp` node*. Everything below the port may
-differ; nothing above it does. If you find yourself special-casing a deployment
-kind anywhere above the port, the abstractions are wrong.
+differ; nothing above it does. If you find yourself special-casing how a
+deployment is served anywhere above the port, the abstractions are wrong.
 
 ## Environment
 
@@ -56,19 +56,13 @@ One binary, three surfaces:
    the build/start commands and ephemeral flag, click Deploy, watch it reach
    live, click the URL.
 
-## Three kinds, derived not declared
+## One kind: a process on an allocated port
 
-| Kind | Build | Run | The node fronts |
-|---|---|---|---|
-| `process` | optional | a command on an allocated port block | port 0 of that block |
-| `static` | optional | nothing — the daemon serves the release directory | the deployment's port |
-| `external` | none | nothing — adopt a port something else owns | that port |
-
-Derivation, first match wins: `run.command` set → `process`; else `build.output`
-set → `static`; else `port` set → `external`; else the request is rejected. Kind
-is never declared. A create request carries its own build/run, falling back to
-the repo's configured defaults; the effective values are persisted in the record
-and a redeploy reads them back.
+A deployment is an optional build, a run command on an allocated port block,
+and a node fronting port 0 of that block. A create request carries its own
+build/run, falling back to the repo's configured defaults; the effective values
+are persisted in the record and a redeploy reads them back. The request must
+resolve to a non-empty `run.command` or it is rejected. There is no `kind` field: `static` and `external` are out of v1.
 
 ## The rules that must not be broken
 
@@ -139,7 +133,7 @@ text in [07-reconciler.md](07-reconciler.md).
 
 ```
 cmd/taildeploy/       CLI and daemon entry point
-internal/config/      TOML, defaults, per-repo fallbacks, kind derivation
+internal/config/      TOML, defaults, per-repo fallbacks
 internal/spec/        shared Build/Run value types
 internal/naming/      repo + branch -> node name
 internal/git/         bare mirror, ref resolution, default-branch read, checkout at commit
@@ -147,7 +141,6 @@ internal/build/       build command -> release, atomic marker
 internal/ports/       a stable contiguous block per deployment
 internal/units/       systemd unit generation and control; injectable
 internal/nodes/       node lifecycle and journal reading
-internal/static/      per-deployment file server and symlink activation
 internal/store/       deployment records (build/run/ephemeral included)
 internal/deploy/      the one creation receiver (request -> building record)
 internal/reconcile/   desired commit vs live, on a poll
@@ -216,8 +209,8 @@ A database. Multi-host.
 
 - `go build ./...`, `go test ./...`, and `go vet ./...` pass, with no Node
   installed.
-- A `process` deployment, a `static` deployment, and an `external` port each
-  come up and serve over the tailnet at a stable `https://` URL.
+- A `process` deployment comes up and serves over the tailnet at a stable
+  `https://` URL.
 - Pushing a new commit to a tracked ref rebuilds the deployment and **the URL
   does not change.**
 - A failed build leaves the previous release running and marks the deployment
@@ -234,9 +227,9 @@ A database. Multi-host.
 `internal/config`, `internal/naming`, `internal/git`, `internal/build`,
 `internal/ports`, `internal/store` first — all testable with nothing installed.
 Then `internal/units` and `internal/nodes`, to get one `process` deployment up
-from a CLI command. Then the API, then the reconciler, then the UI, then the
-`static` and `external` kinds.
+from a CLI command. Then the API, then the reconciler, then the UI. There is no
+second kind to build; `static` and `external` are out of v1.
 
 With no tailnet to test against, fake `internal/nodes` and drive a real
-deployment against `python3 -m http.server` as an `external` kind. That
-exercises everything except `tssp` itself.
+deployment against `python3 -m http.server` as the application. That exercises
+everything except `tssp` itself.

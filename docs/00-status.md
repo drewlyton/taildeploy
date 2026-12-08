@@ -44,10 +44,10 @@ and application logs. The stack decision is recorded in
 | Specification and work plan | `docs/01`–`docs/12`. Settled (Phase 2 contract in [12-phase2-design.md](12-phase2-design.md)). |
 | Architecture validated end to end | `hack/spike/`, numbers in [10-spikes.md](10-spikes.md). |
 | `internal/naming` | Written and tested. 4893 real branch names, zero collisions. |
-| `internal/config` | TOML, defaults, per-repo fallbacks, kind derivation, validation. |
+| `internal/config` | TOML, defaults, per-repo fallbacks, validation. |
 | `internal/spec` | The shared `Build`/`Run` value types (leaf). |
 | `internal/store` | Deployment records (including build/run/ephemeral), atomic writes, terminal-state authority. |
-| `internal/deploy` | The one creation receiver: request → resolved branch/name/kind/ports → `building` record. |
+| `internal/deploy` | The one creation receiver: request → resolved branch/name/ports → `building` record. |
 | `internal/ports` | A stable contiguous block per deployment, persisted. |
 | `internal/git` | Bare mirror, exact ref resolution, default-branch read, checkout without `.git`. |
 | `internal/build` | Build to a release, atomic `.built` marker. |
@@ -66,21 +66,21 @@ and application logs. The stack decision is recorded in
 
 ## Not started
 
-In dependency order:
+- secrets, persistent services, TTL, tag drift, honest deletion (Phase 6)
 
-- `internal/static` — serving a release directory, and the `static` kind
-- the `external` kind — adopting a port something else owns
-- secrets, persistent services, TTL, tag drift, honest deletion
+A second deployment kind is not planned. v1 has exactly one: a process on an
+allocated local port. See Phase 5 in [01-plan.md](01-plan.md).
 
 ## Next three things
 
 1. **The first real tailnet run.** `hack/e2e/run-api.sh` with a real auth key,
    opened from a second device (the one hop a single host cannot check), now
    including the rebuilt UI.
-2. **`static` and `external`.** The other two kinds, which share every node
-   mechanic with `process` (Phase 5).
-3. **Hardening.** Secrets, persistent services, a TTL, tag drift, and honest
+2. **Hardening.** Secrets, persistent services, a TTL, tag drift, and honest
    deletion (Phase 6).
+3. **A recorded decision before any second kind.** If `static` or `external` is
+   ever wanted, it starts as an entry in [09-decisions.md](09-decisions.md) and a
+   real requirement, never a stub. Until then, v1 keeps one kind.
 
 ## Open questions
 

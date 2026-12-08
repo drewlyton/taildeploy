@@ -167,6 +167,9 @@ The absence of a container runtime and of any static file server is why the
 design has neither a container tier nor a dependency on an external web server —
 the daemon serves static releases itself.
 
+> Superseded in part by [09-decisions.md](09-decisions.md), "v1 has one
+deployment kind": v1 serves no static releases and has one deployment kind.
+
 ## 10. Access model
 
 **Result.** The deployment tag on the reference tailnet is granted to a staff

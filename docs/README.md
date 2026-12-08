@@ -7,7 +7,7 @@ anyone — human or agent — working on this repository.
 |---|---|
 | [00-status.md](00-status.md) | **Start here.** Where the work is. Update it every session. |
 | [01-plan.md](01-plan.md) | Phases, tasks, and exit criteria |
-| [02-architecture.md](02-architecture.md) | The shape: one rule, three kinds, components, data model |
+| [02-architecture.md](02-architecture.md) | The shape: one rule, one kind, components, data model |
 | [03-runtime.md](03-runtime.md) | systemd units, node lifecycle, startup order |
 | [04-config.md](04-config.md) | The `taildeploy.toml` reference |
 | [05-api.md](05-api.md) | The HTTP API contract |

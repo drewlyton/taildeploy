@@ -173,6 +173,9 @@ is true, do not depend on an event arriving.
 
 ## Three kinds, derived from the effective build/run
 
+**Superseded by "v1 has one deployment kind" below; kept as the record of the
+earlier decision.**
+
 **Decision.** `process`, `static`, and `external`, derived from which keys are
 set rather than declared. The effective build/run is the create request's,
 falling back to the repo's configured defaults; the port case is a create
@@ -182,6 +185,35 @@ below.
 **Why.** The rule underneath is that a deployment is just a local port. Three
 derived kinds express every case with no mode field to keep consistent, and an
 ambiguous input is an error rather than a guess.
+
+---
+
+## v1 has one deployment kind
+
+**Decision.** There is no `kind` field. A deployment is a process on an
+allocated local port: a create request must resolve to a non-empty
+`run.command`, and nothing else is accepted. `static` and `external`, and the
+`build.output`/`port` derivation that distinguished them, are removed from the
+config, the record, the wire type, and the code.
+
+**Why.** A deployment's only job is to be a local port, and every deployment
+above the port is identical. The three-kind layer was speculative surface: no
+`static` or `external` deployment ever existed, the derivation rules made a
+human reason about "is this `static` or `external`?", and the field was carried
+through the store, the API, and the UI for no behaviour it bought. The simplest
+thing that works is one kind, named by the one thing it must have — a command
+to start.
+
+**Cost.** A repository that wants the daemon to serve a directory, or that
+already runs its own listener to be adopted, is not deployable. That is the
+correct v1 boundary; if either becomes a real need it starts here, as a new
+decision and a real requirement, not as a kept stub.
+
+**Removed.** `config.Kind`, `DeriveKind`, and `Repo.Kind`; `units.Kind*`;
+`store.Deployment.Kind` and the `kind` JSON field; the UI badge;
+`deploy.ErrNoKind`/`ErrNotProcess` (a request with no `run.command` is still a
+`422`, now `ErrNoCommand`); `reconcile.ErrNotImplemented` and its kind guards;
+and `spec.Build.Output` with `build.Result.OutputDir`.
 
 ---
 
@@ -295,8 +327,7 @@ fakes for systemd and the tailnet.
 ## A `process` release is the kept checkout
 
 **Decision.** The build runs in `<state_dir>/builds/<repo>/<commit>/src` and that
-directory is the release; `WorkingDirectory=` points at it. A `static`
-deployment's artifact is `build.output` inside it.
+directory is the release; `WorkingDirectory=` points at it.
 
 **Why.** The example config builds a binary to a relative path and runs it by a
 relative path. Keeping the checkout makes that work with no copy step, and the
@@ -423,7 +454,7 @@ from config. The config's `[[service]]` layer — parse-validated and never
 materialized — is deleted; `[[repo]]` becomes an allowlist whose build/run are
 fallbacks.
 
-**Why.** Three things were tangled: kind/name derivation lived in the API
+**Why.** Three things were tangled: name derivation lived in the API
 handler, the CLI orchestrated separately, and the scripts that actually ran came
 from config by repo name, so a request could not override them and a redeploy
 faithfully reproduced the repo's config rather than the deployment that was
@@ -452,9 +483,9 @@ units remain the Phase 6 task.
 **Decision.** A record's `tracked` flag means "the poll loop watches this
 deployment's `ref` and rebuilds when it moves". Creation sets it true, because
 a create request always resolves to a branch (the default branch when none is
-given). The loop reads it first and ignores an untracked record entirely. The
-Phase 5 `external` kind will set it false: it adopts a port something else owns,
-has no build, and has no ref to follow.
+given). The loop reads it first and ignores an untracked record entirely.
+Nothing sets it false in v1, where every deployment is a process tracking its
+branch.
 
 **Why.** `ref` stopped being a useful signal for "should this be watched" once a
 branch became mandatory — every created deployment has one. `tracked` states

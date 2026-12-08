@@ -112,9 +112,6 @@ func TestCreateDerivesNameOnDefaultBranch(t *testing.T) {
 	if rec.Repo != "app" || rec.Ref != "main" {
 		t.Errorf("repo/ref = %q/%q, want app/main", rec.Repo, rec.Ref)
 	}
-	if rec.Kind != string(config.KindProcess) {
-		t.Errorf("Kind = %q, want process", rec.Kind)
-	}
 	if rec.State != store.StateBuilding {
 		t.Errorf("State = %q, want building", rec.State)
 	}
@@ -187,7 +184,7 @@ func TestCreateRequestOverridesFallback(t *testing.T) {
 
 	rec, err := tc.svc.Create(ctx, Request{
 		Repo:  "app",
-		Build: spec.Build{Command: []string{"req-build"}, Output: ""},
+		Build: spec.Build{Command: []string{"req-build"}},
 		Run:   spec.Run{Command: []string{"req-run"}, Ports: 2, Health: "/ready"},
 	})
 	if err != nil {
@@ -276,7 +273,6 @@ func TestCreateErrors(t *testing.T) {
 
 	repoURL := newSourceRepo(t)
 	process := processRepo(repoURL)
-	static := config.Repo{Name: "site", URL: repoURL, Build: config.Build{Output: "dist"}}
 	blank := config.Repo{Name: "blank", URL: repoURL}
 
 	tests := []struct {
@@ -289,8 +285,7 @@ func TestCreateErrors(t *testing.T) {
 		{"missing repo", []config.Repo{process}, "", Request{}, ErrRepoRequired},
 		{"unknown repo", []config.Repo{process}, "", Request{Repo: "nope"}, ErrUnknownRepo},
 		{"name in use", []config.Repo{process}, "app", Request{Repo: "app"}, ErrNameInUse},
-		{"no kind", []config.Repo{blank}, "", Request{Repo: "blank"}, ErrNoKind},
-		{"not process", []config.Repo{static}, "", Request{Repo: "site"}, ErrNotProcess},
+		{"no run command", []config.Repo{blank}, "", Request{Repo: "blank"}, ErrNoCommand},
 		{"reserved name", []config.Repo{process}, "", Request{Repo: "app", Name: "ui"}, ErrInvalidName},
 		{"unclean name", []config.Repo{process}, "", Request{Repo: "app", Name: "Bad Name"}, ErrInvalidName},
 		{"unknown branch", []config.Repo{process}, "", Request{Repo: "app", Branch: "does-not-exist"}, git.ErrNoRef},

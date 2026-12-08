@@ -61,7 +61,7 @@ Rules that matter:
 
 ## The application unit
 
-One per `process` deployment. Omitted entirely for `static` and `external`.
+One per deployment.
 
 ```
 [Unit]

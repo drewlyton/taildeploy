@@ -54,7 +54,6 @@ func trackedRecord(name, commit string, state store.State) store.Deployment {
 		Repo:    "app",
 		Ref:     "main",
 		Commit:  commit,
-		Kind:    string(config.KindProcess),
 		State:   state,
 		Tracked: true,
 		Build:   spec.Build{},

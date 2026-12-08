@@ -313,7 +313,6 @@ func liveProcessRecord(name string) store.Deployment {
 		Repo:      "app",
 		Ref:       "main",
 		Commit:    "0123456789abcdef0123456789abcdef01234567",
-		Kind:      "process",
 		State:     store.StateLive,
 		URL:       "https://" + name + ".example.ts.net",
 		Ports:     []int{32100},

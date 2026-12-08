@@ -14,9 +14,10 @@ binary and a config file.
 
 ## Status
 
-**Alpha. Phase 2.** The daemon serves the JSON and SSE API on its own tailnet
-node, and the whole system is drivable with `curl`. The reconciler poll loop,
-the `static` and `external` kinds, and the finished UI are ahead. See
+**Alpha. Phases 0–4 done.** A `process` deployment comes up on a real tailnet
+node, the daemon serves the JSON and SSE API on its own node, the reconciler
+keeps tracked branches rebuilt, and the rebuilt UI drives it from a browser.
+The first real tailnet run and Phase 6 hardening are ahead. See
 [docs/00-status.md](docs/00-status.md) for exactly where things are.
 
 ## Documentation
@@ -85,7 +86,7 @@ ephemeral flag — see [docs/05-api.md](docs/05-api.md).
 
 ```
 cmd/taildeploy/       CLI and daemon
-internal/config/      TOML, defaults, per-repo fallbacks, kind derivation
+internal/config/      TOML, defaults, per-repo fallbacks
 internal/spec/        the shared Build/Run value types
 internal/naming/      repo + branch -> node name
 internal/git/         mirrors, ref resolution, default-branch read
@@ -93,7 +94,6 @@ internal/build/       build command -> release
 internal/ports/       a stable port block per deployment
 internal/units/       systemd unit generation and control
 internal/nodes/       node lifecycle and journal reading
-internal/static/      static release serving
 internal/store/       deployment records (build/run/ephemeral included)
 internal/deploy/      the one creation receiver (request -> record)
 internal/reconcile/   the keep-up-to-date loop

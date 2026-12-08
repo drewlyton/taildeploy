@@ -252,9 +252,6 @@ function MetaGrid({ deployment }: { deployment: Deployment }) {
           {shortCommit(d.commit)}
         </span>
       </MetaRow>
-      <MetaRow label="Kind">
-        <Badge variant="secondary">{d.kind}</Badge>
-      </MetaRow>
       <MetaRow label="Ports">
         {d.ports.length > 0 ? (
           <span className="font-mono tabular">{d.ports.join(', ')}</span>

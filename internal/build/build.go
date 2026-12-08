@@ -35,7 +35,6 @@ type Spec struct {
 	Ref     string    // the ref being built, recorded in Meta
 	Before  []string  // argv, optional, run before Command
 	Command []string  // argv, optional, the build itself
-	Output  string    // subdir of Dir that is the artifact, optional
 	Log     io.Writer // build output; nil discards
 }
 
@@ -50,9 +49,8 @@ type Meta struct {
 
 // Result is the outcome of a build, whether freshly run or reused.
 type Result struct {
-	Dir       string // the checkout directory the build ran in
-	OutputDir string // filepath.Join(Dir, Output) when Output != "", else ""
-	Meta      Meta
+	Dir  string // the checkout directory the build ran in
+	Meta Meta
 }
 
 // Run builds repo at commit if it has not already been built, and returns the
@@ -71,10 +69,6 @@ func Run(ctx context.Context, buildsDir, repo, commit string, spec Spec, force b
 	if root == "" {
 		root = filepath.Join(buildsDir, repo, commit)
 	}
-	outputDir := ""
-	if spec.Output != "" {
-		outputDir = filepath.Join(spec.Dir, spec.Output)
-	}
 
 	marker := filepath.Join(root, markerName)
 	if !force {
@@ -85,7 +79,7 @@ func Run(ctx context.Context, buildsDir, repo, commit string, spec Spec, force b
 				// rebuild the identity we are sure of and keep the result.
 				meta = Meta{Repo: repo, Ref: spec.Ref, Commit: commit}
 			}
-			return Result{Dir: spec.Dir, OutputDir: outputDir, Meta: meta}, nil
+			return Result{Dir: spec.Dir, Meta: meta}, nil
 		}
 	}
 
@@ -132,7 +126,7 @@ func Run(ctx context.Context, buildsDir, repo, commit string, spec Spec, force b
 		return Result{}, fmt.Errorf("build: write marker: %w", err)
 	}
 
-	return Result{Dir: spec.Dir, OutputDir: outputDir, Meta: meta}, nil
+	return Result{Dir: spec.Dir, Meta: meta}, nil
 }
 
 // Exists reports whether <buildsDir>/<repo>/<commit>/.built exists.

@@ -62,7 +62,6 @@ type Deployment struct {
 	Repo   string `json:"repo"`
 	Ref    string `json:"ref"`
 	Commit string `json:"commit"`
-	Kind   string `json:"kind"`
 
 	State State `json:"state"`
 

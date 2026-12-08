@@ -16,7 +16,6 @@ type deploymentJSON struct {
 	Repo      string     `json:"repo"`
 	Ref       string     `json:"ref"`
 	Commit    string     `json:"commit"`
-	Kind      string     `json:"kind"`
 	Build     spec.Build `json:"build"`
 	Run       spec.Run   `json:"run"`
 	Ephemeral bool       `json:"ephemeral"`
@@ -44,7 +43,6 @@ func present(d store.Deployment) deploymentJSON {
 		Repo:      d.Repo,
 		Ref:       d.Ref,
 		Commit:    d.Commit,
-		Kind:      d.Kind,
 		Build:     d.Build,
 		Run:       d.Run,
 		Ephemeral: d.Ephemeral,

@@ -88,8 +88,8 @@ func TestCreateDeploymentSyncSteps(t *testing.T) {
 	if got.Name != "app" {
 		t.Errorf("name = %q, want derived app (repo alone on the default branch)", got.Name)
 	}
-	if got.Repo != "app" || got.Ref != "main" || got.Kind != "process" || got.State != "building" {
-		t.Errorf("record = %+v, want repo app ref main kind process state building", got)
+	if got.Repo != "app" || got.Ref != "main" || got.State != "building" {
+		t.Errorf("record = %+v, want repo app ref main state building", got)
 	}
 	if got.Commit == "" {
 		t.Error("commit empty; the ref must be resolved synchronously")
@@ -191,8 +191,7 @@ func TestCreateDeploymentValidationAndErrors(t *testing.T) {
 	}
 
 	repoURL := newSourceRepo(t, t.TempDir())
-	staticRepo := config.Repo{Name: "site", URL: repoURL, Build: config.Build{Output: "dist"}}
-	derivableErrRepo := config.Repo{Name: "blank", URL: repoURL}
+	noCommandRepo := config.Repo{Name: "blank", URL: repoURL}
 	process := processRepo(repoURL)
 
 	tests := []struct {
@@ -206,8 +205,7 @@ func TestCreateDeploymentValidationAndErrors(t *testing.T) {
 		{"missing repo", []config.Repo{process}, `{"branch":"main"}`, http.StatusBadRequest, "bad_request"},
 		{"unknown repo", []config.Repo{process}, `{"repo":"nope","branch":"main"}`, http.StatusNotFound, "not_found"},
 		{"unknown branch", []config.Repo{process}, `{"repo":"app","branch":"does-not-exist"}`, http.StatusUnprocessableEntity, "invalid"},
-		{"static repo", []config.Repo{staticRepo}, `{"repo":"site","branch":"main"}`, http.StatusUnprocessableEntity, "invalid"},
-		{"underivable repo", []config.Repo{derivableErrRepo}, `{"repo":"blank","branch":"main"}`, http.StatusUnprocessableEntity, "invalid"},
+		{"repo with no run command", []config.Repo{noCommandRepo}, `{"repo":"blank","branch":"main"}`, http.StatusUnprocessableEntity, "invalid"},
 		{"reserved name", []config.Repo{process}, `{"repo":"app","branch":"main","name":"ui"}`, http.StatusUnprocessableEntity, "invalid"},
 		{"unclean name", []config.Repo{process}, `{"repo":"app","branch":"main","name":"Bad Name"}`, http.StatusUnprocessableEntity, "invalid"},
 	}
@@ -338,19 +336,7 @@ func TestRedeployRejectsConflictingStates(t *testing.T) {
 	}
 }
 
-func TestRedeployNonProcessAndMissing(t *testing.T) {
-	t.Run("non-process", func(t *testing.T) {
-		at := newTestAPI(t, nil)
-		rec := liveProcessRecord("app-main")
-		rec.Kind = "static"
-		seedRecord(t, at.st, rec)
-		rr := doRequest(t, at.a.Handler(), "POST", "/deployments/app-main/redeploy", "", nil)
-		if rr.Code != http.StatusUnprocessableEntity {
-			t.Fatalf("status = %d, want 422", rr.Code)
-		}
-		assertErrorCode(t, rr, "invalid")
-	})
-
+func TestRedeployMissing(t *testing.T) {
 	t.Run("missing", func(t *testing.T) {
 		at := newTestAPI(t, nil)
 		rr := doRequest(t, at.a.Handler(), "POST", "/deployments/nope/redeploy", "", nil)
@@ -463,18 +449,6 @@ func TestRestart(t *testing.T) {
 		if got := at.units.restartedUnits(); len(got) != 0 {
 			t.Fatalf("restart called on a stopped record: %v", got)
 		}
-	})
-
-	t.Run("non-process is invalid", func(t *testing.T) {
-		at := newTestAPI(t, nil)
-		rec := liveProcessRecord("app-main")
-		rec.Kind = "static"
-		seedRecord(t, at.st, rec)
-		rr := doRequest(t, at.a.Handler(), "POST", "/deployments/app-main/restart", "", nil)
-		if rr.Code != http.StatusUnprocessableEntity {
-			t.Fatalf("status = %d, want 422", rr.Code)
-		}
-		assertErrorCode(t, rr, "invalid")
 	})
 
 	t.Run("missing is not found", func(t *testing.T) {

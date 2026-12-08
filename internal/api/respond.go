@@ -8,7 +8,6 @@ import (
 
 	"github.com/drewlyton/taildeploy/internal/git"
 	"github.com/drewlyton/taildeploy/internal/ports"
-	"github.com/drewlyton/taildeploy/internal/reconcile"
 	"github.com/drewlyton/taildeploy/internal/store"
 )
 
@@ -96,8 +95,6 @@ func classify(err error) (int, string) {
 	case errors.Is(err, ports.ErrNoPorts):
 		return http.StatusServiceUnavailable, "no_ports"
 	case errors.Is(err, git.ErrNoRef):
-		return http.StatusUnprocessableEntity, "invalid"
-	case errors.Is(err, reconcile.ErrNotImplemented):
 		return http.StatusUnprocessableEntity, "invalid"
 	default:
 		return http.StatusInternalServerError, "internal"

@@ -12,16 +12,6 @@ import (
 	"errors"
 )
 
-// Kind tags a deployment by how it is served. Phase 1 builds only
-// KindProcess; the other kinds share the type so templates render uniformly.
-type Kind string
-
-const (
-	KindProcess  Kind = "process"
-	KindStatic   Kind = "static"
-	KindExternal Kind = "external"
-)
-
 // NodeSpec is everything needed to start the tssp node unit for one
 // deployment. It is deliberately plain: nothing here imports internal/config.
 type NodeSpec struct {

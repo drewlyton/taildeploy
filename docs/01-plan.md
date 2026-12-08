@@ -1,7 +1,8 @@
 # Plan
 
-Seven phases. Each has an exit criterion that can be demonstrated, not
-asserted. Do not start a phase before the one it depends on is demonstrable.
+Seven phases. Each phase that is in scope has an exit criterion that can be
+demonstrated, not asserted. Do not start a phase before the one it depends on is
+demonstrable. Phase 5 is out of scope in v1 (see below).
 
 ---
 
@@ -13,7 +14,7 @@ unit-testable on any machine.
 | Task | Package | Notes |
 |---|---|---|
 | Node naming | `internal/naming` | **Done.** Validated against 4893 real branch names. |
-| Config parsing and validation | `internal/config` | TOML; defaults plus per-repo overrides; derive `kind`. |
+| Config parsing and validation | `internal/config` | TOML; defaults plus per-repo overrides. |
 | Port allocation | `internal/ports` | A contiguous block per deployment, stable across releases, persisted to `<state>/ports.json`. |
 | Deployment store | `internal/store` | One JSON record per deployment. Atomic writes. Terminal states authoritative. |
 | Git | `internal/git` | Bare mirror per repo, `ls-remote` ref resolution, checkout at a commit into a kept working tree. |
@@ -87,15 +88,13 @@ running application. No CLI involved.
 
 ---
 
-## Phase 5 — The other two kinds
+## Phase 5 — out of scope in v1
 
-| Task | Notes |
-|---|---|
-| `static` | The daemon serves the release directory on the deployment's port. Activation is a symlink flip, never a copy into a live directory. Optional SPA fallback. |
-| `external` | Adopt a port something else owns. No build, no process, no supervision. |
-
-**Exit:** a static site and an adopted port both come up and serve, with the
-same node mechanics as `process`.
+v1 has exactly one deployment kind: a process listening on an allocated local
+port. `static` (serving a release directory for the daemon) and `external`
+(adopting a port something else owns) are not planned, not stubbed, and not
+derived. They return only if a real need appears, with an entry in
+[09-decisions.md](09-decisions.md).
 
 ---
 

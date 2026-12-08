@@ -5,6 +5,9 @@ The working contract for [Phase 2](01-plan.md): `internal/api` and
 implementation. A deviation from a signature below is a design change and
 belongs here, not in a review comment.
 
+> Superseded in part by [09-decisions.md](09-decisions.md), "v1 has one
+deployment kind": kind derivation is gone. Kept as the Phase 2 record.
+
 Phase 1's contract ([11-phase1-design.md](11-phase1-design.md)) remains in
 force. This document extends it; where the two say different things, this one
 wins for Phase 2 work only.

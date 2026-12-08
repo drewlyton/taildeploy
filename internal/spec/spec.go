@@ -19,13 +19,9 @@ type Build struct {
 	Command []string `json:"command,omitempty"`
 	// Before runs before Command in the same checkout, argv, optional.
 	Before []string `json:"before,omitempty"`
-	// Output is the subdirectory of the checkout that is the artifact. A
-	// non-empty Output makes a deployment `static` by default.
-	Output string `json:"output,omitempty"`
 }
 
-// Run describes how a release runs. A non-empty Command makes a deployment
-// `process`.
+// Run describes how a release runs. Command is the process, argv, optional.
 type Run struct {
 	// Command is the process, argv, optional.
 	Command []string `json:"command,omitempty"`

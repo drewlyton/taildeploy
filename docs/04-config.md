@@ -28,13 +28,12 @@ Applied to every repo unless overridden.
 ```toml
 [defaults.build]
 command = ["npm", "ci"]
-before  = ["npm", "ci"]      # optional; runs before command in the same checkout
-output  = "dist"             # presence of this makes a deployment `static` by default
+before  = ["npm", "ci"]  # optional; runs before command in the same checkout
 
 [defaults.run]
-command = []                 # argv. Presence of this makes a deployment `process`.
-ports   = 1                  # how many consecutive ports to allocate
-health  = ""                 # optional HTTP path used for readiness
+command = []             # argv, the process. A create must end up with one.
+ports   = 1              # how many consecutive ports to allocate
+health  = ""             # optional HTTP path used for readiness
 ```
 
 `command` is always an **argv array**, never a shell string. If a repo genuinely
@@ -52,21 +51,13 @@ The allowlist the UI offers, and where per-repo build/run fallbacks live.
 | `build`, `run` | Optional override tables, same keys as `[defaults.*]`. These are the fallback a create request overrides. |
 | `env_file` | Optional path to a `0600` file of `KEY=value` lines. Defaults to `<state_dir>/deployments/<name>/env`. |
 
-## Kind derivation
+## The run command
 
-A deployment's kind is derived at create time from the effective `build`, `run`,
-and `port` — the request's values over the repo's fallback. In order, first
-match wins:
-
-1. `run.command` is non-empty → **`process`**
-2. `build.output` is non-empty → **`static`**
-3. `port` is set → **`external`**
-4. otherwise → **invalid**, and the create request is rejected with a `422`
-
-Kind is never declared. If a deployment is ambiguous, the request (or the
-fallback it lands on) is wrong, not the derivation. The reconciler supports
-`process` today; a request that derives `static` or `external` is rejected until
-Phase 5.
+A deployment is a process on an allocated local port, so it must have a
+`run.command`. There is no kind to derive and no `build.output`: the release is
+the kept checkout, and `WorkingDirectory=` points at it. A create request whose
+effective `run.command` — its own, or the repo's fallback — is empty is rejected
+with a `422`.
 
 Once created, the effective `build`, `run`, and `ephemeral` are written into
 the deployment record, and a redeploy reads them back — not the config. The
@@ -117,7 +108,6 @@ poll_interval = "30s"
 
 [defaults.build]
 command = ["npm", "ci"]
-output  = "dist"
 
 [defaults.run]
 ports = 1
@@ -132,7 +122,6 @@ url  = "git@github.com:example/kv-service.git"
 
   [repo.build]
   command = ["go", "build", "-o", "../kv", "./cmd/kv"]
-  output  = ""
 
   [repo.run]
   ports   = 3
@@ -157,8 +146,8 @@ Startup must fail, with a message naming the offending key, when:
 
 The `Linger=yes` requirement is checked at startup by `cmd/taildeploy`'s
 preflight, not by config parsing (see [03-runtime.md](03-runtime.md)). A repo
-whose fallback cannot derive a kind is not a startup error: a create request can
-supply its own `run.command`.
+whose fallback has no `run.command` is not a startup error: a create request can
+supply one.
 
 Validation errors are fatal and are printed on stderr with a non-zero exit. The
 daemon does not half-start.

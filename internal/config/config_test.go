@@ -56,7 +56,6 @@ auth_key_file = %q
 
 [defaults.build]
 command = ["npm", "ci"]
-output  = "dist"
 
 [defaults.run]
 ports = 1
@@ -71,7 +70,6 @@ url  = "git@github.com:example/kv-service.git"
 
   [repo.build]
   command = ["go", "build", "-o", "../kv", "./cmd/kv"]
-  output  = ""
 
   [repo.run]
   ports   = 3
@@ -102,9 +100,6 @@ url  = "git@github.com:example/kv-service.git"
 	if got := c.Defaults.Build.Command; !equalStrings(got, []string{"npm", "ci"}) {
 		t.Errorf("defaults build command = %v", got)
 	}
-	if c.Defaults.Build.Output != "dist" {
-		t.Errorf("defaults build output = %q", c.Defaults.Build.Output)
-	}
 	if c.Defaults.Run.Ports != 1 {
 		t.Errorf("defaults run ports = %d", c.Defaults.Run.Ports)
 	}
@@ -117,7 +112,7 @@ url  = "git@github.com:example/kv-service.git"
 	if dash.Name != "dashboard" {
 		t.Errorf("repo[0].Name = %q", dash.Name)
 	}
-	if !equalStrings(dash.Build.Command, []string{"npm", "ci"}) || dash.Build.Output != "dist" {
+	if !equalStrings(dash.Build.Command, []string{"npm", "ci"}) {
 		t.Errorf("dashboard build = %+v", dash.Build)
 	}
 	if dash.Run.Ports != 1 {
@@ -130,9 +125,6 @@ url  = "git@github.com:example/kv-service.git"
 	}
 	if !equalStrings(kv.Build.Command, []string{"go", "build", "-o", "../kv", "./cmd/kv"}) {
 		t.Errorf("kv build command = %v", kv.Build.Command)
-	}
-	if kv.Build.Output != "" {
-		t.Errorf("kv build output = %q, want explicitly cleared", kv.Build.Output)
 	}
 	if kv.Run.Ports != 3 {
 		t.Errorf("kv run ports = %d, want 3", kv.Run.Ports)
@@ -268,76 +260,6 @@ poll_interval = "soon"
 `, stateDir, key)
 	if _, err := loadDoc(t, bad); err == nil || !strings.Contains(err.Error(), "poll_interval") {
 		t.Errorf("invalid poll_interval error = %v, want naming poll_interval", err)
-	}
-}
-
-func TestDeriveKind(t *testing.T) {
-	tests := []struct {
-		name    string
-		b       Build
-		r       Run
-		port    int
-		want    Kind
-		wantErr string
-	}{
-		{"process from command", Build{}, Run{Command: []string{"./a"}}, 0, KindProcess, ""},
-		{"static from output", Build{Output: "dist"}, Run{}, 0, KindStatic, ""},
-		{"external from port", Build{}, Run{}, 8080, KindExternal, ""},
-		{"command wins over output", Build{Output: "dist"}, Run{Command: []string{"./f"}}, 0, KindProcess, ""},
-		{"output wins over port", Build{Output: "dist"}, Run{}, 8080, KindStatic, ""},
-		{"invalid", Build{}, Run{}, 0, "", "cannot derive kind"},
-		{"invalid names the subject", Build{}, Run{}, 0, "", `repo "bad"`},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			got, err := DeriveKind(tc.b, tc.r, tc.port, fmt.Sprintf("repo %q", "bad"))
-			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("DeriveKind() error = %v, want containing %q", err, tc.wantErr)
-				}
-				if got != "" {
-					t.Fatalf("DeriveKind() = %q alongside error, want empty", got)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("DeriveKind() unexpected error: %v", err)
-			}
-			if got != tc.want {
-				t.Fatalf("DeriveKind() = %q, want %q", got, tc.want)
-			}
-		})
-	}
-}
-
-func TestRepoKind(t *testing.T) {
-	tests := []struct {
-		name    string
-		repo    Repo
-		want    Kind
-		wantErr string
-	}{
-		{"process", Repo{Name: "p", Run: Run{Command: []string{"./p"}}}, KindProcess, ""},
-		{"static", Repo{Name: "s", Build: Build{Output: "dist"}}, KindStatic, ""},
-		{"invalid names the repo", Repo{Name: "nope"}, "", `repo "nope"`},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			got, err := tc.repo.Kind()
-			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("Kind() error = %v, want containing %q", err, tc.wantErr)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("Kind() unexpected error: %v", err)
-			}
-			if got != tc.want {
-				t.Fatalf("Kind() = %q, want %q", got, tc.want)
-			}
-		})
 	}
 }
 
