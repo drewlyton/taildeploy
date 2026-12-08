@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/drewlyton/taildeploy/internal/config"
+	"github.com/drewlyton/taildeploy/internal/deploy"
 	"github.com/drewlyton/taildeploy/internal/events"
 	"github.com/drewlyton/taildeploy/internal/jobs"
 	"github.com/drewlyton/taildeploy/internal/ports"
@@ -49,6 +50,7 @@ type API struct {
 	units     units.Manager
 	hub       *events.Hub
 	jobs      *jobs.Runner
+	deployer  *deploy.Service
 	buildsDir string
 	logf      func(format string, a ...any)
 	now       func() time.Time
@@ -101,6 +103,7 @@ func New(o Options) (*API, error) {
 		units:     o.Units,
 		hub:       o.Hub,
 		jobs:      o.Jobs,
+		deployer:  deploy.New(o.Config, o.Store, o.Ports, now),
 		buildsDir: buildsDir,
 		logf:      logf,
 		now:       now,

@@ -3,6 +3,7 @@ package api
 import (
 	"time"
 
+	"github.com/drewlyton/taildeploy/internal/spec"
 	"github.com/drewlyton/taildeploy/internal/store"
 )
 
@@ -11,20 +12,23 @@ import (
 // serialize as "" (never "0001-01-01T00:00:00Z"), and Ports is forced to an
 // empty array when nil so a list is never null.
 type deploymentJSON struct {
-	Name      string `json:"name"`
-	Repo      string `json:"repo"`
-	Ref       string `json:"ref"`
-	Commit    string `json:"commit"`
-	Kind      string `json:"kind"`
-	State     string `json:"state"`
-	URL       string `json:"url"`
-	Ports     []int  `json:"ports"`
-	Tag       string `json:"tag"`
-	Tracked   bool   `json:"tracked"`
-	Error     string `json:"error"`
-	CreatedAt string `json:"created_at"`
-	UpdatedAt string `json:"updated_at"`
-	BuiltAt   string `json:"built_at"`
+	Name      string     `json:"name"`
+	Repo      string     `json:"repo"`
+	Ref       string     `json:"ref"`
+	Commit    string     `json:"commit"`
+	Kind      string     `json:"kind"`
+	Build     spec.Build `json:"build"`
+	Run       spec.Run   `json:"run"`
+	Ephemeral bool       `json:"ephemeral"`
+	State     string     `json:"state"`
+	URL       string     `json:"url"`
+	Ports     []int      `json:"ports"`
+	Tag       string     `json:"tag"`
+	Tracked   bool       `json:"tracked"`
+	Error     string     `json:"error"`
+	CreatedAt string     `json:"created_at"`
+	UpdatedAt string     `json:"updated_at"`
+	BuiltAt   string     `json:"built_at"`
 }
 
 // present maps a stored record to its wire form. It echoes record.URL
@@ -41,6 +45,9 @@ func present(d store.Deployment) deploymentJSON {
 		Ref:       d.Ref,
 		Commit:    d.Commit,
 		Kind:      d.Kind,
+		Build:     d.Build,
+		Run:       d.Run,
+		Ephemeral: d.Ephemeral,
 		State:     string(d.State),
 		URL:       d.URL,
 		Ports:     ports,

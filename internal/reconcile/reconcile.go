@@ -32,6 +32,7 @@ import (
 	"github.com/drewlyton/taildeploy/internal/naming"
 	"github.com/drewlyton/taildeploy/internal/nodes"
 	"github.com/drewlyton/taildeploy/internal/ports"
+	"github.com/drewlyton/taildeploy/internal/spec"
 	"github.com/drewlyton/taildeploy/internal/store"
 	"github.com/drewlyton/taildeploy/internal/units"
 )
@@ -117,23 +118,17 @@ func (o *Orchestrator) Up(ctx context.Context, repoName, ref, name string) (stor
 // Up is the public entry point (forceBuild=false) and Redeploy calls it with
 // forceBuild=true to rebuild the current commit.
 func (o *Orchestrator) up(ctx context.Context, repo config.Repo, ref, name string, forceBuild bool) (store.Deployment, error) {
-	kind, err := repo.Kind()
-	if err != nil {
-		return store.Deployment{}, fmt.Errorf("reconcile: repo %q: %w", repo.Name, err)
-	}
-	if kind != config.KindProcess {
-		return store.Deployment{}, fmt.Errorf("%w: repo %q is %q (phase 1 supports only %q)", ErrNotImplemented, repo.Name, kind, config.KindProcess)
-	}
-
-	name, err = o.resolveName(repo, ref, name)
+	name, err := o.resolveName(repo, ref, name)
 	if err != nil {
 		return store.Deployment{}, err
 	}
 
-	// Step 2: if a record exists, its port block and node state dir are reused
-	// on principle (both are derived from name), and its stored URL is reused
-	// when the node is still active. The URL is only ever read, never
-	// recomputed.
+	// Step 2: if a record exists, its build and run — captured from the create
+	// request — are authoritative, and the repo's configured values are only a
+	// fallback for a record that predates them. Its port block and node state
+	// dir are reused on principle (both are derived from name), and its stored
+	// URL is reused when the node is still active. The URL is only ever read,
+	// never recomputed.
 	prev, prevErr := o.store.Get(name)
 	var existing *store.Deployment
 	switch {
@@ -143,6 +138,16 @@ func (o *Orchestrator) up(ctx context.Context, repo config.Repo, ref, name strin
 		existing = nil
 	default:
 		return store.Deployment{}, fmt.Errorf("reconcile: read deployment %q: %w", name, prevErr)
+	}
+
+	effBuild, effRun, ephemeral := effective(repo, existing)
+
+	kind, err := config.DeriveKind(effBuild, effRun, 0, fmt.Sprintf("deployment %q", name))
+	if err != nil {
+		return store.Deployment{}, fmt.Errorf("reconcile: %w", err)
+	}
+	if kind != config.KindProcess {
+		return store.Deployment{}, fmt.Errorf("%w: deployment %q is %q (phase 1 supports only %q)", ErrNotImplemented, name, kind, config.KindProcess)
 	}
 
 	// Step 3: ensure the mirror and resolve the ref to a commit.
@@ -186,9 +191,9 @@ func (o *Orchestrator) up(ctx context.Context, repo config.Repo, ref, name strin
 			Root:    filepath.Join(o.buildsDir, repo.Name, commit),
 			Dir:     srcDir,
 			Ref:     ref,
-			Before:  repo.Build.Before,
-			Command: repo.Build.Command,
-			Output:  repo.Build.Output,
+			Before:  effBuild.Before,
+			Command: effBuild.Command,
+			Output:  effBuild.Output,
 			Log:     logFile,
 		}
 		_, runErr := build.Run(ctx, o.buildsDir, repo.Name, commit, spec, forceBuild)
@@ -202,7 +207,7 @@ func (o *Orchestrator) up(ctx context.Context, repo config.Repo, ref, name strin
 	}
 
 	// Step 5: allocate or reuse the stable port block.
-	block, err := o.ports.Block(name, repo.Run.Ports)
+	block, err := o.ports.Block(name, effRun.Ports)
 	if err != nil {
 		return store.Deployment{}, err
 	}
@@ -216,7 +221,7 @@ func (o *Orchestrator) up(ctx context.Context, repo config.Repo, ref, name strin
 	// nodeStarted marks that this call put a node unit in motion, so a later
 	// failure tears it down again. A node that was already serving a release is
 	// left alone.
-	spec := o.nodeSpec(name, block[0])
+	spec := o.nodeSpec(name, block[0], ephemeral)
 	url := ""
 	nodeStarted := false
 	if existing != nil && existing.URL != "" {
@@ -261,6 +266,9 @@ func (o *Orchestrator) up(ctx context.Context, repo config.Repo, ref, name strin
 		cur.Commit = commit
 		cur.Kind = string(kind)
 		cur.State = store.StateStarting
+		cur.Build = effBuild
+		cur.Run = effRun
+		cur.Ephemeral = ephemeral
 		cur.URL = url
 		cur.Ports = block
 		cur.Tag = o.cfg.Tag
@@ -300,13 +308,13 @@ func (o *Orchestrator) up(ctx context.Context, repo config.Repo, ref, name strin
 
 	// Step 8: start the application on the same ports, with the node's URL in
 	// its environment.
-	if err := o.runApp(ctx, repo, name, commit, block, url); err != nil {
+	if err := o.runApp(ctx, repo, effRun, name, commit, block, url); err != nil {
 		return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, kind, block, existing != nil, err)
 	}
 
 	// Step 9: probe readiness. Any failure from here tears the deployment down
 	// again and marks it failed.
-	if err := units.Probe(ctx, block[0], repo.Run.Health, 30*time.Second); err != nil {
+	if err := units.Probe(ctx, block[0], effRun.Health, 30*time.Second); err != nil {
 		return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, kind, block, existing != nil, err)
 	}
 
@@ -448,8 +456,6 @@ func (o *Orchestrator) emit(d store.Deployment) {
 	}
 }
 
-// resolveName derives a deployment name from repo and ref when none is given,
-// and refuses a name that would not survive as a DNS label.
 func (o *Orchestrator) resolveName(repo config.Repo, ref, name string) (string, error) {
 	if name == "" {
 		name = naming.NodeName(repo.Name, ref)
@@ -469,10 +475,32 @@ func (o *Orchestrator) resolveName(repo config.Repo, ref, name string) (string, 
 	return name, nil
 }
 
-// nodeSpec assembles the node description from config and the allocated port.
-// The node state directory is derived from name and therefore stable across
-// releases, which is what keeps the URL stable.
-func (o *Orchestrator) nodeSpec(name string, port int) nodes.Spec {
+// effective picks the build/run a deployment will actually use: the record's
+// when it carries them (the create request wrote them), else the repo's
+// configured fallback. A record's ephemeral flag is used as stored; a
+// brand-new deployment defaults to ephemeral.
+func effective(repo config.Repo, rec *store.Deployment) (spec.Build, spec.Run, bool) {
+	if rec != nil && hasBuildRun(*rec) {
+		return rec.Build, rec.Run, rec.Ephemeral
+	}
+
+	ephemeral := true
+	if rec != nil {
+		ephemeral = rec.Ephemeral
+	}
+	return repo.Build, repo.Run, ephemeral
+}
+
+// hasBuildRun reports whether a record carries its own build or run settings.
+// A record written by the API or CLI create path always does.
+func hasBuildRun(d store.Deployment) bool {
+	return len(d.Run.Command) > 0 || len(d.Build.Command) > 0 || d.Build.Output != ""
+}
+
+// nodeSpec assembles the node description from config, the allocated port, and
+// the deployment's ephemerality. The node state directory is derived from name
+// and therefore stable across releases, which is what keeps the URL stable.
+func (o *Orchestrator) nodeSpec(name string, port int, ephemeral bool) nodes.Spec {
 	return nodes.Spec{
 		Deployment:  name,
 		Name:        name,
@@ -481,16 +509,13 @@ func (o *Orchestrator) nodeSpec(name string, port int) nodes.Spec {
 		AuthKeyFile: o.cfg.AuthKeyFile,
 		Tag:         o.cfg.Tag,
 		Identity:    o.cfg.Identity,
-		// A preview is ephemeral: when it goes offline control reaps it, which
-		// is what turns cleanup into a property of the system. Persistent
-		// services are a later phase and will pass false here.
-		Ephemeral: true,
+		Ephemeral:   ephemeral,
 	}
 }
 
 // runApp prepares the data directory and environment map, expands run.command
 // to a literal argv (no shell), and starts the application unit.
-func (o *Orchestrator) runApp(ctx context.Context, repo config.Repo, name, commit string, block []int, url string) error {
+func (o *Orchestrator) runApp(ctx context.Context, repo config.Repo, run spec.Run, name, commit string, block []int, url string) error {
 	dataDir := filepath.Join(o.cfg.StateDir, "deployments", name, "data")
 	if err := os.MkdirAll(dataDir, 0o755); err != nil {
 		return fmt.Errorf("reconcile: create data dir: %w", err)
@@ -521,7 +546,7 @@ func (o *Orchestrator) runApp(ctx context.Context, repo config.Repo, name, commi
 	return o.units.RunApp(ctx, units.AppSpec{
 		Deployment: name,
 		WorkingDir: filepath.Join(o.buildsDir, repo.Name, commit, "src"),
-		Args:       units.ExpandArgs(repo.Run.Command, env),
+		Args:       units.ExpandArgs(run.Command, env),
 		Env:        env,
 		EnvFile:    envFile,
 		MemoryMax:  o.cfg.MemoryMax,
@@ -575,6 +600,13 @@ func (o *Orchestrator) markFailed(name string, repo config.Repo, ref, commit str
 		cur.Error = cause.Error()
 		cur.Tag = o.cfg.Tag
 		cur.UpdatedAt = now
+		if !hasBuildRun(*cur) {
+			// A fresh record (or one from before build/run were stored): fill in
+			// the repo's configured fallback. An existing record keeps the build
+			// and run the create request wrote.
+			cur.Build = repo.Build
+			cur.Run = repo.Run
+		}
 		if len(cur.Ports) == 0 && len(block) > 0 {
 			cur.Ports = block
 		}

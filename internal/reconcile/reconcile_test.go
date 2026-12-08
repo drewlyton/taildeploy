@@ -16,6 +16,7 @@ import (
 	"github.com/drewlyton/taildeploy/internal/config"
 	"github.com/drewlyton/taildeploy/internal/nodes"
 	"github.com/drewlyton/taildeploy/internal/ports"
+	"github.com/drewlyton/taildeploy/internal/spec"
 	"github.com/drewlyton/taildeploy/internal/store"
 	"github.com/drewlyton/taildeploy/internal/units"
 )
@@ -537,6 +538,61 @@ func TestUpReusesPersistedURL(t *testing.T) {
 	}
 	if rec, err := st.Get("app-main"); err != nil || rec.State != store.StateLive {
 		t.Errorf("record = %+v, err = %v, want live", rec, err)
+	}
+}
+
+// TestUpUsesRecordBuildAndRun pins the unification: once a record carries build
+// and run (written by deploy.Create), the reconciler uses them, not the repo's
+// configured fallback. Removing the record-wins branch in effective() makes the
+// app run the config's command and fails this test.
+func TestUpUsesRecordBuildAndRun(t *testing.T) {
+	gitAvailable(t)
+	ctx := context.Background()
+
+	stateDir := t.TempDir()
+	repoURL := newSourceRepo(t, t.TempDir())
+	cfg := &config.Config{StateDir: stateDir, Repos: []config.Repo{processRepo(repoURL)}}
+	u := newFakeUnits()
+	defer u.closeAll()
+	n := &fakeNodes{urls: []string{"https://app-main.tail1234.ts.net"}}
+	o, st, _ := newTestOrchestrator(t, cfg, u, n)
+
+	// A building record as deploy.Create would write it: build/run from the
+	// request, not the config.
+	seed := store.Deployment{
+		Name:      "app-main",
+		Repo:      "app",
+		Ref:       "main",
+		Kind:      "process",
+		State:     store.StateBuilding,
+		Build:     spec.Build{Command: []string{"echo", "record-build"}},
+		Run:       spec.Run{Command: []string{"echo", "record-run"}, Ports: 1},
+		Ephemeral: true,
+		CreatedAt: time.Now(),
+		UpdatedAt: time.Now(),
+	}
+	if err := st.Put(seed); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := o.Up(ctx, "app", "main", "app-main"); err != nil {
+		t.Fatalf("Up: %v", err)
+	}
+
+	if len(u.runAppCalls) != 1 {
+		t.Fatalf("RunApp calls = %d, want 1", len(u.runAppCalls))
+	}
+	got := u.runAppCalls[0].Args
+	if !reflect.DeepEqual(got, []string{"echo", "record-run"}) {
+		t.Errorf("app args = %v, want the record's [echo record-run] (config's command must be ignored)", got)
+	}
+
+	rec, err := st.Get("app-main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !rec.Ephemeral {
+		t.Error("Ephemeral = false after Up, want the record's true")
 	}
 }
 

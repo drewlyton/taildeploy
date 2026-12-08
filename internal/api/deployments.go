@@ -7,15 +7,18 @@ import (
 	"net/http"
 
 	"github.com/drewlyton/taildeploy/internal/config"
-	"github.com/drewlyton/taildeploy/internal/git"
-	"github.com/drewlyton/taildeploy/internal/naming"
+	"github.com/drewlyton/taildeploy/internal/deploy"
+	"github.com/drewlyton/taildeploy/internal/spec"
 	"github.com/drewlyton/taildeploy/internal/store"
 )
 
 type createRequest struct {
-	Repo string `json:"repo"`
-	Ref  string `json:"ref"`
-	Name string `json:"name"`
+	Repo      string     `json:"repo"`
+	Branch    string     `json:"branch"`
+	Name      string     `json:"name"`
+	Ephemeral *bool      `json:"ephemeral"`
+	Build     spec.Build `json:"build"`
+	Run       spec.Run   `json:"run"`
 }
 
 // handleListDeployments answers GET /deployments with every record, presented
@@ -49,9 +52,11 @@ func (a *API) handleGetDeployment(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleCreateDeployment answers POST /deployments. Every step before the 201
-// is synchronous and none of it is a build: validate, derive kind and name,
-// resolve the ref (one ls-remote), allocate the stable port block, and write a
-// building record. The build itself is dispatched afterwards and the response
+// is synchronous and none of it is a build: it delegates to the one creation
+// receiver (deploy.Create), which resolves the branch (default when omitted),
+// derives the name, merges the requested build/run over the repo's fallback,
+// resolves the ref (one ls-remote), allocates the stable port block, and writes
+// a building record. The build itself is dispatched afterwards and the response
 // does not wait for it.
 func (a *API) handleCreateDeployment(w http.ResponseWriter, r *http.Request) {
 	var req createRequest
@@ -59,125 +64,57 @@ func (a *API) handleCreateDeployment(w http.ResponseWriter, r *http.Request) {
 		a.serveError(w, errBadRequestf("malformed JSON body"))
 		return
 	}
-	repo, ref := req.Repo, req.Ref
-	if repo == "" {
-		a.serveError(w, errBadRequestf("repo is required"))
-		return
-	}
-	if ref == "" {
-		a.serveError(w, errBadRequestf("ref is required"))
-		return
-	}
 
-	crepo, ok := a.cfg.Repo(repo)
-	if !ok {
-		a.serveError(w, errNotFoundf("no repo named %q", repo))
-		return
-	}
-
-	kind, err := crepo.Kind()
+	rec, err := a.deployer.Create(r.Context(), deploy.Request{
+		Repo:      req.Repo,
+		Branch:    req.Branch,
+		Name:      req.Name,
+		Ephemeral: req.Ephemeral,
+		Build:     req.Build,
+		Run:       req.Run,
+	})
 	if err != nil {
-		a.serveError(w, errInvalidf("repo %q: %v", repo, err))
-		return
-	}
-	if kind != config.KindProcess {
-		a.serveError(w, errInvalidf("repo %q is %q, only %q deployments are supported", repo, kind, config.KindProcess))
-		return
-	}
-
-	name := req.Name
-	if name == "" {
-		name = naming.NodeName(repo, ref)
-	}
-	if name == "" {
-		a.serveError(w, errInvalidf("could not derive a deployment name for repo %q ref %q", repo, ref))
-		return
-	}
-	if naming.Slug(name) != name {
-		a.serveError(w, errInvalidf("deployment name %q is not a clean label (use %q)", name, naming.Slug(name)))
-		return
-	}
-	if name == "ui" {
-		a.serveError(w, errInvalidf("deployment name %q is reserved", name))
-		return
-	}
-
-	if _, err := a.store.Get(name); err == nil {
-		a.serveError(w, errConflictf("name %q is already in use", name))
-		return
-	} else if !errors.Is(err, store.ErrNotFound) {
-		a.serveError(w, err)
-		return
-	}
-
-	mirror, err := git.EnsureMirror(r.Context(), a.cfg.StateDir, repo, crepo.URL)
-	if err != nil {
-		a.serveError(w, err)
-		return
-	}
-	commit, err := mirror.Resolve(r.Context(), ref)
-	if err != nil {
-		if errors.Is(err, git.ErrNoRef) {
-			a.serveError(w, errInvalidf("ref %q not found in repo %q", ref, repo))
-			return
-		}
-		a.serveError(w, err)
-		return
-	}
-
-	block, err := a.ports.Block(name, crepo.Run.Ports)
-	if err != nil {
-		a.serveError(w, err)
-		return
-	}
-
-	now := a.now()
-	rec := store.Deployment{
-		Name:      name,
-		Repo:      repo,
-		Ref:       ref,
-		Commit:    commit,
-		Kind:      string(config.KindProcess),
-		State:     store.StateBuilding,
-		Ports:     block,
-		Tag:       a.cfg.Tag,
-		Tracked:   ref != "",
-		CreatedAt: now,
-		UpdatedAt: now,
-	}
-	if err := a.store.Put(rec); err != nil {
-		if errors.Is(err, store.ErrTerminal) {
-			a.serveError(w, errConflictf("name %q is already in use", name))
-			return
-		}
-		// The record was not written, so the block just allocated is orphaned —
-		// but only release it when no other record owns the name. The ErrTerminal
-		// case above deliberately keeps it: a concurrent create won the name and
-		// its record references the same block.
-		if _, gerr := a.store.Get(name); errors.Is(gerr, store.ErrNotFound) {
-			_ = a.ports.Release(name)
-		}
-		a.serveError(w, err)
+		a.serveError(w, mapCreateError(err))
 		return
 	}
 
 	// Publish the building event before answering: the 201 is the API's
 	// own state write, exactly as reconcile emits its own transitions.
-	a.hub.Transition(name, string(store.StateBuilding), "", commit, now)
+	a.hub.Transition(rec.Name, string(store.StateBuilding), "", rec.Commit, rec.UpdatedAt)
 
 	writeJSON(w, http.StatusCreated, present(rec))
 
-	a.logCaller(r, "create", name)
+	a.logCaller(r, "create", rec.Name)
 
 	// The build outlives the request, so it gets its own context and rides the
 	// per-name job slot rather than the request's lifecycle.
 	ctx := context.Background()
 	go func() {
-		_ = a.jobs.Run(name, func() error {
-			_, err := a.upFn(ctx, repo, ref, name)
+		_ = a.jobs.Run(rec.Name, func() error {
+			_, err := a.upFn(ctx, rec.Repo, rec.Ref, rec.Name)
 			return err
 		})
 	}()
+}
+
+// mapCreateError turns the deploy package's sentinels into the API's typed
+// errors, with a message a human can act on. Anything unrecognized is left for
+// classify (a 500, logged not shipped).
+func mapCreateError(err error) error {
+	switch {
+	case errors.Is(err, deploy.ErrRepoRequired):
+		return errBadRequestf("repo is required")
+	case errors.Is(err, deploy.ErrUnknownRepo):
+		return errNotFoundf("%v", err)
+	case errors.Is(err, deploy.ErrNameInUse):
+		return errConflictf("%v", err)
+	case errors.Is(err, deploy.ErrInvalidName),
+		errors.Is(err, deploy.ErrNoKind),
+		errors.Is(err, deploy.ErrNotProcess):
+		return errInvalidf("%v", err)
+	default:
+		return err
+	}
 }
 
 // handleRedeploy answers POST /deployments/{name}/redeploy. It atomically

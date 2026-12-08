@@ -35,7 +35,7 @@ func TestCreateDeploymentIsAsync(t *testing.T) {
 		return store.Deployment{Name: name, State: store.StateLive}, nil
 	}
 
-	req := httptest.NewRequest("POST", "/deployments", strings.NewReader(`{"repo":"app","ref":"main"}`))
+	req := httptest.NewRequest("POST", "/deployments", strings.NewReader(`{"repo":"app","branch":"main"}`))
 	rr, ok := serveWithTimeout(t, at.a.Handler(), req, 2*time.Second)
 	if !ok {
 		t.Fatal("POST /deployments blocked on the build; create is not async")
@@ -78,15 +78,15 @@ func TestCreateDeploymentSyncSteps(t *testing.T) {
 		return store.Deployment{Name: name, State: store.StateLive}, nil
 	}
 
-	rr := doRequest(t, at.a.Handler(), "POST", "/deployments", `{"repo":"app","ref":"main"}`, nil)
+	rr := doRequest(t, at.a.Handler(), "POST", "/deployments", `{"repo":"app","branch":"main"}`, nil)
 	if rr.Code != http.StatusCreated {
 		t.Fatalf("status = %d, want 201; body %s", rr.Code, rr.Body.String())
 	}
 
 	var got deploymentJSON
 	decodeJSON(t, rr, &got)
-	if got.Name != "app-main" {
-		t.Errorf("name = %q, want derived app-main", got.Name)
+	if got.Name != "app" {
+		t.Errorf("name = %q, want derived app (repo alone on the default branch)", got.Name)
 	}
 	if got.Repo != "app" || got.Ref != "main" || got.Kind != "process" || got.State != "building" {
 		t.Errorf("record = %+v, want repo app ref main kind process state building", got)
@@ -111,7 +111,7 @@ func TestCreateDeploymentSyncSteps(t *testing.T) {
 	}
 
 	// The building record is persisted.
-	rec, err := at.st.Get("app-main")
+	rec, err := at.st.Get("app")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func TestCreateDeploymentNameOverride(t *testing.T) {
 		return store.Deployment{Name: name}, nil
 	}
 
-	rr := doRequest(t, at.a.Handler(), "POST", "/deployments", `{"repo":"app","ref":"main","name":"custom"}`, nil)
+	rr := doRequest(t, at.a.Handler(), "POST", "/deployments", `{"repo":"app","branch":"main","name":"custom"}`, nil)
 	if rr.Code != http.StatusCreated {
 		t.Fatalf("status = %d, want 201; body %s", rr.Code, rr.Body.String())
 	}
@@ -136,6 +136,43 @@ func TestCreateDeploymentNameOverride(t *testing.T) {
 	decodeJSON(t, rr, &got)
 	if got.Name != "custom" {
 		t.Fatalf("name = %q, want custom", got.Name)
+	}
+}
+
+func TestCreateCarriesRequestScriptsAndEphemeral(t *testing.T) {
+	gitAvailable(t)
+	at := newTestAPI(t, nil)
+	at.cfg.Repos = []config.Repo{processRepo(newSourceRepo(t, t.TempDir()))}
+	at.a.upFn = func(ctx context.Context, repo, ref, name string) (store.Deployment, error) {
+		return store.Deployment{Name: name}, nil
+	}
+
+	body := `{"repo":"app","branch":"main","ephemeral":false,` +
+		`"build":{"command":["npm","ci"],"output":""},` +
+		`"run":{"command":["node","server.mjs"],"ports":1,"health":"/"}}`
+	rr := doRequest(t, at.a.Handler(), "POST", "/deployments", body, nil)
+	if rr.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201; body %s", rr.Code, rr.Body.String())
+	}
+
+	var got deploymentJSON
+	decodeJSON(t, rr, &got)
+	if got.Ephemeral {
+		t.Error("ephemeral = true, want the requested false")
+	}
+	if !equalStrings(got.Run.Command, []string{"node", "server.mjs"}) || got.Run.Health != "/" {
+		t.Errorf("run = %+v, want the request's command and health", got.Run)
+	}
+	if !equalStrings(got.Build.Command, []string{"npm", "ci"}) {
+		t.Errorf("build = %+v, want the request's command", got.Build)
+	}
+
+	rec, err := at.st.Get("app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Ephemeral || !equalStrings(rec.Run.Command, []string{"node", "server.mjs"}) {
+		t.Errorf("persisted record = %+v, want the request's scripts and ephemeral", rec)
 	}
 }
 
@@ -166,14 +203,13 @@ func TestCreateDeploymentValidationAndErrors(t *testing.T) {
 		wantCode   string
 	}{
 		{"malformed JSON", []config.Repo{process}, `{"repo":`, http.StatusBadRequest, "bad_request"},
-		{"missing repo", []config.Repo{process}, `{"ref":"main"}`, http.StatusBadRequest, "bad_request"},
-		{"missing ref", []config.Repo{process}, `{"repo":"app"}`, http.StatusBadRequest, "bad_request"},
-		{"unknown repo", []config.Repo{process}, `{"repo":"nope","ref":"main"}`, http.StatusNotFound, "not_found"},
-		{"unknown ref", []config.Repo{process}, `{"repo":"app","ref":"does-not-exist"}`, http.StatusUnprocessableEntity, "invalid"},
-		{"static repo", []config.Repo{staticRepo}, `{"repo":"site","ref":"main"}`, http.StatusUnprocessableEntity, "invalid"},
-		{"underivable repo", []config.Repo{derivableErrRepo}, `{"repo":"blank","ref":"main"}`, http.StatusUnprocessableEntity, "invalid"},
-		{"reserved name", []config.Repo{process}, `{"repo":"app","ref":"main","name":"ui"}`, http.StatusUnprocessableEntity, "invalid"},
-		{"unclean name", []config.Repo{process}, `{"repo":"app","ref":"main","name":"Bad Name"}`, http.StatusUnprocessableEntity, "invalid"},
+		{"missing repo", []config.Repo{process}, `{"branch":"main"}`, http.StatusBadRequest, "bad_request"},
+		{"unknown repo", []config.Repo{process}, `{"repo":"nope","branch":"main"}`, http.StatusNotFound, "not_found"},
+		{"unknown branch", []config.Repo{process}, `{"repo":"app","branch":"does-not-exist"}`, http.StatusUnprocessableEntity, "invalid"},
+		{"static repo", []config.Repo{staticRepo}, `{"repo":"site","branch":"main"}`, http.StatusUnprocessableEntity, "invalid"},
+		{"underivable repo", []config.Repo{derivableErrRepo}, `{"repo":"blank","branch":"main"}`, http.StatusUnprocessableEntity, "invalid"},
+		{"reserved name", []config.Repo{process}, `{"repo":"app","branch":"main","name":"ui"}`, http.StatusUnprocessableEntity, "invalid"},
+		{"unclean name", []config.Repo{process}, `{"repo":"app","branch":"main","name":"Bad Name"}`, http.StatusUnprocessableEntity, "invalid"},
 	}
 
 	for _, tc := range tests {
@@ -189,8 +225,8 @@ func TestCreateDeploymentValidationAndErrors(t *testing.T) {
 
 	t.Run("name in use", func(t *testing.T) {
 		at := newAPI(t, []config.Repo{process})
-		seedRecord(t, at.st, liveProcessRecord("app-main"))
-		rr := doRequest(t, at.a.Handler(), "POST", "/deployments", `{"repo":"app","ref":"main"}`, nil)
+		seedRecord(t, at.st, liveProcessRecord("app"))
+		rr := doRequest(t, at.a.Handler(), "POST", "/deployments", `{"repo":"app"}`, nil)
 		if rr.Code != http.StatusConflict {
 			t.Fatalf("status = %d, want 409", rr.Code)
 		}
@@ -220,7 +256,7 @@ func TestCreateDeploymentNoPorts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rr := doRequest(t, at.a.Handler(), "POST", "/deployments", `{"repo":"app","ref":"main"}`, nil)
+	rr := doRequest(t, at.a.Handler(), "POST", "/deployments", `{"repo":"app","branch":"main"}`, nil)
 	if rr.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d, want 503; body %s", rr.Code, rr.Body.String())
 	}

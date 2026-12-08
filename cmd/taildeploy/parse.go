@@ -82,10 +82,13 @@ func parseArgs(args []string, getenv func(string) string) (*command, error) {
 				pos = append(pos, a)
 			}
 		}
-		if len(pos) != 2 {
-			return nil, errors.New("up: want <repo> <ref> [--name N]")
+		if len(pos) < 1 || len(pos) > 2 {
+			return nil, errors.New("up: want <repo> [branch] [--name N]")
 		}
-		cmd.repo, cmd.ref = pos[0], pos[1]
+		cmd.repo = pos[0]
+		if len(pos) == 2 {
+			cmd.ref = pos[1]
+		}
 
 	case "down", "open":
 		if len(rest) != 1 {

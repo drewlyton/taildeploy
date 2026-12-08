@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/drewlyton/taildeploy/internal/spec"
 )
 
 func openStore(t *testing.T) *Store {
@@ -36,6 +38,9 @@ func TestPutGetRoundTrip(t *testing.T) {
 			Commit:    "deadbeefcafef00d",
 			Kind:      "process",
 			State:     StateLive,
+			Build:     spec.Build{Command: []string{"npm", "ci"}, Before: []string{"echo", "hi"}, Output: "dist"},
+			Run:       spec.Run{Command: []string{"node", "server.mjs"}, Ports: 2, Health: "/healthz"},
+			Ephemeral: false,
 			URL:       "https://web.example.ts.net",
 			Ports:     []int{20000, 20001},
 			Tag:       "tag:preview",

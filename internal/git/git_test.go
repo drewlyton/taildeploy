@@ -210,6 +210,54 @@ func TestRemoteHeads(t *testing.T) {
 	}
 }
 
+func TestDefaultBranch(t *testing.T) {
+	gitPath(t)
+	ctx := context.Background()
+
+	stateDir := t.TempDir()
+	repo := newSourceRepo(t, t.TempDir())
+	runGitIn(t, repo, "branch", "feature/x")
+
+	m, err := EnsureMirror(ctx, stateDir, "app", repo)
+	if err != nil {
+		t.Fatalf("EnsureMirror: %v", err)
+	}
+
+	got, err := m.DefaultBranch(ctx)
+	if err != nil {
+		t.Fatalf("DefaultBranch: %v", err)
+	}
+	// The source repo's own HEAD names the branch; a bare mirror does not set
+	// refs/remotes/origin/HEAD, so ls-remote --symref is the only source.
+	want := runGitIn(t, repo, "symbolic-ref", "--short", "HEAD")
+	if got != want {
+		t.Fatalf("DefaultBranch() = %q, want %q", got, want)
+	}
+	if strings.HasPrefix(got, "refs/") {
+		t.Fatalf("DefaultBranch() = %q, want the name without a refs/ prefix", got)
+	}
+	if got == "feature/x" {
+		t.Fatalf("DefaultBranch() = %q, want HEAD's target, not another branch", got)
+	}
+}
+
+func TestDefaultBranchWithoutHEAD(t *testing.T) {
+	gitPath(t)
+	ctx := context.Background()
+
+	stateDir := t.TempDir()
+	bare := filepath.Join(t.TempDir(), "bare.git")
+	runGitIn(t, "", "init", "--bare", "-q", bare)
+
+	m, err := EnsureMirror(ctx, stateDir, "app", bare)
+	if err != nil {
+		t.Fatalf("EnsureMirror: %v", err)
+	}
+	if _, err := m.DefaultBranch(ctx); !errors.Is(err, ErrNoRef) {
+		t.Fatalf("DefaultBranch on a remote with no HEAD branch = %v, want ErrNoRef", err)
+	}
+}
+
 func TestCheckout(t *testing.T) {
 	gitPath(t)
 	ctx := context.Background()

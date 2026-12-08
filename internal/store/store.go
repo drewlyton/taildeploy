@@ -35,6 +35,7 @@ import (
 	"time"
 
 	"github.com/drewlyton/taildeploy/internal/lockfile"
+	"github.com/drewlyton/taildeploy/internal/spec"
 )
 
 // State is the single mutable fact a reconciler keeps about a deployment.
@@ -64,6 +65,17 @@ type Deployment struct {
 	Kind   string `json:"kind"`
 
 	State State `json:"state"`
+
+	// Build and Run are the effective build and run for this deployment,
+	// captured from the create request (falling back to the repo's configured
+	// defaults). The record — not the config — is what a redeploy and the
+	// reconciler read, so a deployment carries its own scripts.
+	Build spec.Build `json:"build"`
+	Run   spec.Run   `json:"run"`
+
+	// Ephemeral is whether the node is registered as ephemeral (control reaps
+	// it when it goes offline). Defaults to true at creation.
+	Ephemeral bool `json:"ephemeral"`
 
 	URL   string `json:"url"`
 	Ports []int  `json:"ports"`

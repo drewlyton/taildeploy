@@ -46,6 +46,12 @@ func TestParseArgsConfigPathAndCommands(t *testing.T) {
 			want: &command{verb: "build", repo: "repo", ref: "main", dir: "/out", configPath: "./taildeploy.toml"},
 		},
 		{
+			name: "up omits branch",
+			args: []string{"up", "repo"},
+			env:  nil,
+			want: &command{verb: "up", repo: "repo", configPath: "./taildeploy.toml"},
+		},
+		{
 			name: "up default name",
 			args: []string{"up", "repo", "feature/x"},
 			env:  nil,
@@ -109,7 +115,7 @@ func TestParseArgsConfigPathAndCommands(t *testing.T) {
 		},
 		{
 			name:    "up wrong arity",
-			args:    []string{"up", "repo"},
+			args:    []string{"up", "repo", "main", "extra"},
 			wantErr: true,
 		},
 		{

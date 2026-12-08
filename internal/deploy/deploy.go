@@ -1,0 +1,236 @@
+// Package deploy is the single receiver of deployment creation requests.
+//
+// Every creation path goes through Service.Create: the HTTP API and the CLI
+// both assemble a Request and hand it here. Create resolves the branch (the
+// repo's default branch when none is given), derives or validates the
+// deployment name, merges the requested build/run over the repo's configured
+// fallback, derives the kind, resolves the commit, allocates the stable port
+// block, and writes a `building` record.
+//
+// The record — not the config — is what the reconciler reads afterwards, so a
+// deployment carries its own build and run. Persisting the request's scripts
+// in the record is what makes a redeploy reproduce the deployment that was
+// actually asked for.
+package deploy
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/drewlyton/taildeploy/internal/config"
+	"github.com/drewlyton/taildeploy/internal/git"
+	"github.com/drewlyton/taildeploy/internal/naming"
+	"github.com/drewlyton/taildeploy/internal/ports"
+	"github.com/drewlyton/taildeploy/internal/spec"
+	"github.com/drewlyton/taildeploy/internal/store"
+)
+
+// Request is one deployment creation request. Repo is the only required field:
+// the build and start scripts may come from the repo's configured fallback, and
+// everything else has a default.
+type Request struct {
+	// Repo is the configured repo name.
+	Repo string
+	// Branch is a branch or tag. Empty means the repo's default branch.
+	Branch string
+	// Name overrides the derived deployment name. Empty means derive it from
+	// the repo (and branch): the repo name alone on the default branch,
+	// "<repo>-<branch>" otherwise.
+	Name string
+	// Ephemeral is whether the node is registered as ephemeral. nil means true.
+	Ephemeral *bool
+	// Build and Run override the repo's configured fallback. An omitted
+	// (nil/zero) field falls back to the repo.
+	Build spec.Build
+	Run   spec.Run
+}
+
+// Sentinel errors, wrapped with detail by Create. The API maps them to status
+// codes; the CLI prints them.
+var (
+	ErrRepoRequired = errors.New("repo is required")
+	ErrUnknownRepo  = errors.New("unknown repo")
+	ErrInvalidName  = errors.New("invalid deployment name")
+	ErrNameInUse    = errors.New("name is already in use")
+	ErrNoKind       = errors.New("cannot derive a deployment kind")
+	ErrNotProcess   = errors.New("only process deployments are supported")
+)
+
+// Service creates deployments. The zero value is not usable; obtain one with
+// New.
+type Service struct {
+	cfg   *config.Config
+	store *store.Store
+	ports *ports.Allocator
+	now   func() time.Time
+}
+
+// New returns a creation service. now defaults to time.Now.
+func New(cfg *config.Config, st *store.Store, pa *ports.Allocator, now func() time.Time) *Service {
+	if now == nil {
+		now = time.Now
+	}
+	return &Service{cfg: cfg, store: st, ports: pa, now: now}
+}
+
+// Create validates a request, resolves its branch, name, commit, kind, and
+// port block, and persists a `building` record. It does not build anything: the
+// caller dispatches the build and the response does not wait for it.
+func (s *Service) Create(ctx context.Context, req Request) (store.Deployment, error) {
+	if req.Repo == "" {
+		return store.Deployment{}, ErrRepoRequired
+	}
+	repo, ok := s.cfg.Repo(req.Repo)
+	if !ok {
+		return store.Deployment{}, fmt.Errorf("%w: %q", ErrUnknownRepo, req.Repo)
+	}
+
+	// Merge the request's scripts over the repo's configured fallback. A
+	// non-empty (or non-nil) requested field wins.
+	build := mergeBuild(repo.Build, req.Build)
+	run := mergeRun(repo.Run, req.Run)
+	if run.Ports == 0 {
+		run.Ports = 1
+	}
+
+	kind, err := config.DeriveKind(build, run, 0, fmt.Sprintf("repo %q", repo.Name))
+	if err != nil {
+		return store.Deployment{}, fmt.Errorf("%w: %v", ErrNoKind, err)
+	}
+	if kind != config.KindProcess {
+		return store.Deployment{}, fmt.Errorf("%w: repo %q derives %q", ErrNotProcess, repo.Name, kind)
+	}
+
+	// Resolve the branch before the name: on the default branch the name is the
+	// repo alone, so we must know whether the requested branch is the default.
+	mirror, err := git.EnsureMirror(ctx, s.cfg.StateDir, repo.Name, repo.URL)
+	if err != nil {
+		return store.Deployment{}, err
+	}
+	defaultBranch, err := mirror.DefaultBranch(ctx)
+	if err != nil {
+		return store.Deployment{}, err
+	}
+	branch := req.Branch
+	if branch == "" {
+		branch = defaultBranch
+	}
+	isDefault := trimRef(branch) == defaultBranch
+
+	name := req.Name
+	if name == "" {
+		if isDefault {
+			name = naming.NodeName(repo.Name, "")
+		} else {
+			name = naming.NodeName(repo.Name, branch)
+		}
+	}
+	if err := validateName(name); err != nil {
+		return store.Deployment{}, err
+	}
+	if _, err := s.store.Get(name); err == nil {
+		return store.Deployment{}, fmt.Errorf("%w: %q", ErrNameInUse, name)
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return store.Deployment{}, err
+	}
+
+	commit, err := mirror.Resolve(ctx, branch)
+	if err != nil {
+		return store.Deployment{}, err
+	}
+
+	block, err := s.ports.Block(name, run.Ports)
+	if err != nil {
+		return store.Deployment{}, err
+	}
+
+	ephemeral := true
+	if req.Ephemeral != nil {
+		ephemeral = *req.Ephemeral
+	}
+
+	now := s.now()
+	rec := store.Deployment{
+		Name:      name,
+		Repo:      repo.Name,
+		Ref:       branch,
+		Commit:    commit,
+		Kind:      string(kind),
+		State:     store.StateBuilding,
+		Build:     build,
+		Run:       run,
+		Ephemeral: ephemeral,
+		Ports:     block,
+		Tag:       s.cfg.Tag,
+		Tracked:   true,
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+	if err := s.store.Put(rec); err != nil {
+		if errors.Is(err, store.ErrTerminal) {
+			return store.Deployment{}, fmt.Errorf("%w: %q", ErrNameInUse, name)
+		}
+		// The record was not written, so the block just allocated is orphaned —
+		// but release it only when no other record owns the name. A concurrent
+		// create that won the name references the same block, so keep it then.
+		if _, gerr := s.store.Get(name); errors.Is(gerr, store.ErrNotFound) {
+			_ = s.ports.Release(name)
+		}
+		return store.Deployment{}, err
+	}
+	return rec, nil
+}
+
+// validateName refuses a name that would not be a clean DNS label, and the
+// reserved name "ui" (the daemon's own node unit).
+func validateName(name string) error {
+	if name == "" {
+		return fmt.Errorf("%w: empty", ErrInvalidName)
+	}
+	if name == "ui" {
+		return fmt.Errorf("%w: %q is reserved for the daemon's own node", ErrInvalidName, name)
+	}
+	if naming.Slug(name) != name {
+		return fmt.Errorf("%w: %q is not a clean label (use %q)", ErrInvalidName, name, naming.Slug(name))
+	}
+	return nil
+}
+
+// trimRef strips a fully qualified refs/heads/ prefix so a branch named either
+// way compares equal to the default branch.
+func trimRef(ref string) string {
+	return strings.TrimPrefix(strings.TrimSpace(ref), "refs/heads/")
+}
+
+// mergeBuild layers a requested build onto the repo's fallback. An omitted
+// field (nil slice, empty string) falls back; an explicitly empty array
+// cancels.
+func mergeBuild(base, over spec.Build) spec.Build {
+	if over.Command != nil {
+		base.Command = over.Command
+	}
+	if over.Before != nil {
+		base.Before = over.Before
+	}
+	if over.Output != "" {
+		base.Output = over.Output
+	}
+	return base
+}
+
+// mergeRun layers a requested run onto the repo's fallback, as mergeBuild does.
+func mergeRun(base, over spec.Run) spec.Run {
+	if over.Command != nil {
+		base.Command = over.Command
+	}
+	if over.Ports != 0 {
+		base.Ports = over.Ports
+	}
+	if over.Health != "" {
+		base.Health = over.Health
+	}
+	return base
+}

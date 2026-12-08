@@ -77,20 +77,6 @@ url  = "git@github.com:example/kv-service.git"
   ports   = 3
   command = ["../kv", "--data=${DATA}"]
   health  = "/healthz"
-
-[[service]]
-name = "docs-preview"
-repo = "dashboard"
-ref  = "main"
-
-[[service]]
-name = "kv-staging"
-repo = "kv-service"
-ref  = "main"
-
-[[service]]
-name = "metrics"
-port = 9090
 `, stateDir, key)
 
 	c := mustLoad(t, doc)
@@ -156,37 +142,6 @@ port = 9090
 	}
 	if kv.Run.Health != "/healthz" {
 		t.Errorf("kv run health = %q", kv.Run.Health)
-	}
-
-	// Services inherit the merged repo settings and derive their kinds.
-	if len(c.Services) != 3 {
-		t.Fatalf("services = %d, want 3", len(c.Services))
-	}
-	docs := c.Services[0]
-	if k, err := docs.Kind(c); err != nil || k != KindStatic {
-		t.Errorf("docs-preview kind = %q, %v; want static", k, err)
-	}
-	if docs.Build.Output != "dist" {
-		t.Errorf("docs-preview output = %q", docs.Build.Output)
-	}
-
-	kvStaging := c.Services[1]
-	if k, err := kvStaging.Kind(c); err != nil || k != KindProcess {
-		t.Errorf("kv-staging kind = %q, %v; want process", k, err)
-	}
-	if kvStaging.Run.Ports != 3 || !equalStrings(kvStaging.Run.Command, []string{"../kv", "--data=${DATA}"}) {
-		t.Errorf("kv-staging run = %+v", kvStaging.Run)
-	}
-	if kvStaging.Build.Output != "" {
-		t.Errorf("kv-staging output = %q, want empty inherited", kvStaging.Build.Output)
-	}
-
-	metrics := c.Services[2]
-	if k, err := metrics.Kind(c); err != nil || k != KindExternal {
-		t.Errorf("metrics kind = %q, %v; want external", k, err)
-	}
-	if metrics.Port != 9090 {
-		t.Errorf("metrics port = %d", metrics.Port)
 	}
 
 	// Repo lookup.
@@ -316,52 +271,41 @@ poll_interval = "soon"
 	}
 }
 
-func TestKindDerivation(t *testing.T) {
-	base := &Config{
-		Defaults: struct {
-			Build Build
-			Run   Run
-		}{},
-		Repos: []Repo{
-			{Name: "proc", Run: Run{Command: []string{"./app"}}},
-			{Name: "site", Build: Build{Output: "dist"}},
-		},
-	}
-
+func TestDeriveKind(t *testing.T) {
 	tests := []struct {
 		name    string
-		svc     Service
+		b       Build
+		r       Run
+		port    int
 		want    Kind
 		wantErr string
 	}{
-		{"process from own command", Service{Name: "a", Run: Run{Command: []string{"./a"}}}, KindProcess, ""},
-		{"static from own output", Service{Name: "b", Build: Build{Output: "dist"}}, KindStatic, ""},
-		{"external from own port", Service{Name: "c", Port: 8080}, KindExternal, ""},
-		{"process resolved from repo", Service{Name: "d", Repo: "proc"}, KindProcess, ""},
-		{"static resolved from repo", Service{Name: "e", Repo: "site"}, KindStatic, ""},
-		{"command wins over output", Service{Name: "f", Build: Build{Output: "dist"}, Run: Run{Command: []string{"./f"}}}, KindProcess, ""},
-		{"output wins over port", Service{Name: "g", Build: Build{Output: "dist"}, Port: 8080}, KindStatic, ""},
-		{"invalid", Service{Name: "h"}, "", "cannot derive kind"},
-		{"invalid names the service", Service{Name: "bad-name"}, "", `service "bad-name"`},
+		{"process from command", Build{}, Run{Command: []string{"./a"}}, 0, KindProcess, ""},
+		{"static from output", Build{Output: "dist"}, Run{}, 0, KindStatic, ""},
+		{"external from port", Build{}, Run{}, 8080, KindExternal, ""},
+		{"command wins over output", Build{Output: "dist"}, Run{Command: []string{"./f"}}, 0, KindProcess, ""},
+		{"output wins over port", Build{Output: "dist"}, Run{}, 8080, KindStatic, ""},
+		{"invalid", Build{}, Run{}, 0, "", "cannot derive kind"},
+		{"invalid names the subject", Build{}, Run{}, 0, "", `repo "bad"`},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := tc.svc.Kind(base)
+			got, err := DeriveKind(tc.b, tc.r, tc.port, fmt.Sprintf("repo %q", "bad"))
 			if tc.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("Kind() error = %v, want containing %q", err, tc.wantErr)
+					t.Fatalf("DeriveKind() error = %v, want containing %q", err, tc.wantErr)
 				}
 				if got != "" {
-					t.Fatalf("Kind() = %q alongside error, want empty", got)
+					t.Fatalf("DeriveKind() = %q alongside error, want empty", got)
 				}
 				return
 			}
 			if err != nil {
-				t.Fatalf("Kind() unexpected error: %v", err)
+				t.Fatalf("DeriveKind() unexpected error: %v", err)
 			}
 			if got != tc.want {
-				t.Fatalf("Kind() = %q, want %q", got, tc.want)
+				t.Fatalf("DeriveKind() = %q, want %q", got, tc.want)
 			}
 		})
 	}
@@ -409,7 +353,6 @@ func TestValidateErrors(t *testing.T) {
 				Build Build
 				Run   Run
 			}{},
-			Services: []Service{{Name: "metrics", Port: 9090}},
 		}
 	}
 
@@ -438,38 +381,6 @@ func TestValidateErrors(t *testing.T) {
 			func(t *testing.T, c *Config) { c.AuthKeyFile = keyFile(t, 0o644) },
 			"0600",
 		},
-		{
-			"empty service name",
-			func(_ *testing.T, c *Config) { c.Services = []Service{{Name: ""}} },
-			"service.name",
-		},
-		{
-			"duplicate service name",
-			func(_ *testing.T, c *Config) {
-				c.Services = []Service{{Name: "dup", Port: 1}, {Name: "dup", Port: 2}}
-			},
-			"duplicated",
-		},
-		{
-			"name does not survive sanitisation",
-			func(_ *testing.T, c *Config) { c.Services = []Service{{Name: "///", Port: 1}} },
-			"service.name",
-		},
-		{
-			"reserved service name ui",
-			func(_ *testing.T, c *Config) { c.Services = []Service{{Name: "ui", Port: 9090}} },
-			`"ui" is reserved`,
-		},
-		{
-			"undefined repo",
-			func(_ *testing.T, c *Config) { c.Services = []Service{{Name: "x", Repo: "ghost"}} },
-			"undefined repo \"ghost\"",
-		},
-		{
-			"cannot derive kind",
-			func(_ *testing.T, c *Config) { c.Services = []Service{{Name: "x"}} },
-			"cannot derive kind",
-		},
 	}
 
 	for _, tc := range tests {
@@ -484,108 +395,6 @@ func TestValidateErrors(t *testing.T) {
 				t.Fatalf("Validate() error = %q, want containing %q", err, tc.want)
 			}
 		})
-	}
-}
-
-func TestServiceKindHonoursCancellation(t *testing.T) {
-	key := keyFile(t, 0o600)
-
-	// A service that cancels its repo's run.command leaves the service with
-	// nothing to run. Derivation must fail rather than resurrect the repo's
-	// command by re-merging a value the config deliberately cancelled.
-	cancelRun := fmt.Sprintf(`
-state_dir     = %q
-auth_key_file = %q
-
-[[repo]]
-name = "svc"
-url  = "file:///tmp/svc.git"
-
-  [repo.run]
-  command = ["./srv"]
-
-[[service]]
-name = "cancelled"
-repo = "svc"
-
-  [service.run]
-  command = []
-`, t.TempDir(), key)
-
-	if _, err := loadDoc(t, cancelRun); err == nil || !strings.Contains(err.Error(), "cannot derive kind") {
-		t.Fatalf("Load() error = %v, want cannot derive kind", err)
-	}
-
-	// A service that cancels its repo's build.output and adopts a port is
-	// external, not the static its repo would have made it.
-	cancelOutput := fmt.Sprintf(`
-state_dir     = %q
-auth_key_file = %q
-
-[[repo]]
-name = "site"
-url  = "file:///tmp/site.git"
-
-  [repo.build]
-  output = "dist"
-
-[[service]]
-name = "adopted"
-repo = "site"
-port = 9090
-
-  [service.build]
-  output = ""
-`, t.TempDir(), key)
-
-	c, err := loadDoc(t, cancelOutput)
-	if err != nil {
-		t.Fatalf("Load() error = %v", err)
-	}
-	if len(c.Services) != 1 {
-		t.Fatalf("services = %d, want 1", len(c.Services))
-	}
-	kind, err := c.Services[0].Kind(c)
-	if err != nil {
-		t.Fatalf("Kind() = %v", err)
-	}
-	if kind != KindExternal {
-		t.Fatalf("Kind() = %q, want %q: the repo's static output was cancelled and a port adopted", kind, KindExternal)
-	}
-}
-
-func TestServiceInheritsRepoEnvFile(t *testing.T) {
-	doc := fmt.Sprintf(`
-state_dir     = %q
-auth_key_file = %q
-
-[[repo]]
-name    = "svc"
-url     = "file:///tmp/svc.git"
-env_file = "/etc/taildeploy/svc.env"
-
-  [repo.run]
-  command = ["./srv"]
-
-[[service]]
-name = "inherits"
-repo = "svc"
-
-[[service]]
-name    = "overrides"
-repo    = "svc"
-env_file = "/etc/taildeploy/override.env"
-`, t.TempDir(), keyFile(t, 0o600))
-
-	c, err := loadDoc(t, doc)
-	if err != nil {
-		t.Fatalf("Load() error = %v", err)
-	}
-	if got := c.Services[0].EnvFile; got != "/etc/taildeploy/svc.env" {
-		t.Errorf("service without env_file = %q, want the repo's", got)
-	}
-	if got := c.Services[1].EnvFile; got != "/etc/taildeploy/override.env" {
-		t.Errorf("service with env_file = %q, want its own override", got)
 	}
 }
 

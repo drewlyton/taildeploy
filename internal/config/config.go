@@ -2,9 +2,9 @@
 //
 // The config file is the one place operator intent is written down, so this
 // package does two things that look small but are load-bearing: it resolves
-// the three-layer override structure (top-level defaults, per-repo, then
-// per-service) into the effective settings the reconciler consumes, and it
-// refuses to hand back a config that would half-start.
+// the two-layer override structure (top-level defaults, then per-repo) into
+// the effective settings a create request falls back to, and it refuses to
+// hand back a config that would half-start.
 //
 // Kind is never declared in the file. It is derived from what a deployment
 // actually does — a run command, a build artifact, or an adopted port — so a
@@ -22,7 +22,7 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
-	"github.com/drewlyton/taildeploy/internal/naming"
+	"github.com/drewlyton/taildeploy/internal/spec"
 )
 
 // Kind is the derived class of a deployment. It is one of three values and is
@@ -35,53 +35,30 @@ const (
 	KindExternal Kind = "external"
 )
 
-// Build describes how a repository becomes a release. Command and Before are
-// argv arrays, never shell strings, so a genuine shell must be named
-// explicitly. Output, when non-empty, marks the subdirectory of the checkout
-// that is served and makes a deployment `static` by default.
-type Build struct {
-	Command []string
-	Before  []string
-	Output  string
-}
+// Build describes how a repository becomes a release. It is an alias for
+// spec.Build so the config, the deployment record, and the reconciler all speak
+// the same shape. Command and Before are argv arrays, never shell strings, so a
+// genuine shell must be named explicitly. Output, when non-empty, marks the
+// subdirectory of the checkout that is served and makes a deployment `static`
+// by default.
+type Build = spec.Build
 
-// Run describes how a release runs. Command is an argv array, never a shell
-// string. Ports is how many consecutive ports to allocate; the first is PORT0
-// and the node fronts it. Health is an optional readiness path.
-type Run struct {
-	Command []string
-	Ports   int
-	Health  string
-}
+// Run describes how a release runs. It is an alias for spec.Run. Command is an
+// argv array, never a shell string. Ports is how many consecutive ports to
+// allocate; the first is PORT0 and the node fronts it. Health is an optional
+// readiness path.
+type Run = spec.Run
 
 // Repo is one allowlisted repository with its effective build/run after the
 // top-level defaults have been applied and any per-repo overrides merged in.
+// Its build and run are fallbacks a create request may override; they are not
+// the source of truth for a deployment that already exists.
 type Repo struct {
 	Name    string
 	URL     string
 	Build   Build
 	Run     Run
 	EnvFile string
-}
-
-// Service is one declared deployment. Its Build and Run are the effective
-// settings after defaults, its repository's overrides, and its own overrides
-// have been merged in the fixed order.
-type Service struct {
-	Name    string
-	Repo    string
-	Ref     string
-	Port    int
-	Build   Build
-	Run     Run
-	EnvFile string
-
-	// resolved records that Load has already merged the repo's overrides and
-	// the service's own overrides into Build and Run. It is what lets Kind tell
-	// a value the config deliberately cancelled (run.command = [],
-	// build.output = "") apart from one that was never set, without
-	// re-resolving the repo and resurrecting the cancelled value.
-	resolved bool
 }
 
 // Config is a fully parsed and validated configuration.
@@ -106,8 +83,7 @@ type Config struct {
 		Run   Run
 	}
 
-	Repos    []Repo
-	Services []Service
+	Repos []Repo
 }
 
 // fileConfig mirrors the TOML shape. Override layers use pointer fields so an
@@ -115,20 +91,19 @@ type Config struct {
 // distinguishable from a key that was not written at all. That distinction is
 // the whole point of the override mechanism.
 type fileConfig struct {
-	StateDir     string        `toml:"state_dir"`
-	Listen       string        `toml:"listen"`
-	HTTPPort     int           `toml:"http_port"`
-	UIName       string        `toml:"ui_name"`
-	AuthKeyFile  string        `toml:"auth_key_file"`
-	Tag          string        `toml:"tag"`
-	Identity     bool          `toml:"identity"`
-	PollInterval string        `toml:"poll_interval"`
-	MemoryMax    string        `toml:"memory_max"`
-	CPUQuota     string        `toml:"cpu_quota"`
-	TasksMax     int           `toml:"tasks_max"`
-	Defaults     defaultsFile  `toml:"defaults"`
-	Repo         []repoFile    `toml:"repo"`
-	Service      []serviceFile `toml:"service"`
+	StateDir     string       `toml:"state_dir"`
+	Listen       string       `toml:"listen"`
+	HTTPPort     int          `toml:"http_port"`
+	UIName       string       `toml:"ui_name"`
+	AuthKeyFile  string       `toml:"auth_key_file"`
+	Tag          string       `toml:"tag"`
+	Identity     bool         `toml:"identity"`
+	PollInterval string       `toml:"poll_interval"`
+	MemoryMax    string       `toml:"memory_max"`
+	CPUQuota     string       `toml:"cpu_quota"`
+	TasksMax     int          `toml:"tasks_max"`
+	Defaults     defaultsFile `toml:"defaults"`
+	Repo         []repoFile   `toml:"repo"`
 }
 
 type defaultsFile struct {
@@ -151,16 +126,6 @@ type runFile struct {
 type repoFile struct {
 	Name    string    `toml:"name"`
 	URL     string    `toml:"url"`
-	EnvFile string    `toml:"env_file"`
-	Build   buildFile `toml:"build"`
-	Run     runFile   `toml:"run"`
-}
-
-type serviceFile struct {
-	Name    string    `toml:"name"`
-	Repo    string    `toml:"repo"`
-	Ref     string    `toml:"ref"`
-	Port    int       `toml:"port"`
 	EnvFile string    `toml:"env_file"`
 	Build   buildFile `toml:"build"`
 	Run     runFile   `toml:"run"`
@@ -237,7 +202,9 @@ func Load(path string) (*Config, error) {
 		c.Defaults.Run.Ports = 1
 	}
 
-	byName := make(map[string]Repo, len(raw.Repo))
+	// Each repo resolves its own overrides over the defaults. These are the
+	// fallbacks a create request overrides; a deployment persists its own
+	// effective build/run once created.
 	for _, r := range raw.Repo {
 		repo := Repo{
 			Name:    r.Name,
@@ -247,32 +214,6 @@ func Load(path string) (*Config, error) {
 			Run:     mergeRunFile(c.Defaults.Run, r.Run),
 		}
 		c.Repos = append(c.Repos, repo)
-		byName[r.Name] = repo
-	}
-
-	// Each service resolves its repo (which already has defaults merged in),
-	// then its own overrides. Defaults reach a service only through its repo:
-	// an adopted-port service has no repo and therefore no build or run at all.
-	for _, s := range raw.Service {
-		svc := Service{
-			Name:    s.Name,
-			Repo:    s.Repo,
-			Ref:     s.Ref,
-			Port:    s.Port,
-			EnvFile: s.EnvFile,
-		}
-		if s.Repo != "" {
-			if repo, ok := byName[s.Repo]; ok {
-				svc.Build, svc.Run = repo.Build, repo.Run
-				if svc.EnvFile == "" {
-					svc.EnvFile = repo.EnvFile
-				}
-			}
-		}
-		svc.Build = mergeBuildFile(svc.Build, s.Build)
-		svc.Run = mergeRunFile(svc.Run, s.Run)
-		svc.resolved = true
-		c.Services = append(c.Services, svc)
 	}
 
 	if err := c.Validate(); err != nil {
@@ -293,36 +234,18 @@ func (c *Config) Repo(name string) (Repo, bool) {
 
 // Kind derives the kind of a repo from its already overridden build/run. A
 // repo has no port, so a repo that sets neither run.command nor build.output is
-// invalid.
+// invalid as a fallback: a create request that supplies no run.command and
+// falls back to such a repo is rejected there.
 func (r Repo) Kind() (Kind, error) {
 	return deriveKind(r.Build, r.Run, 0, fmt.Sprintf("repo %q", r.Name))
 }
 
-// Kind derives the kind of a service. A service returned by Load is already
-// resolved — its Build and Run hold the default, repo, and service overrides
-// merged in the fixed order — so this reads those fields as they are. A
-// service that did not come from Load (a preview assembled from an API request)
-// carries only its own overrides, so its repo is resolved here first.
-//
-// Deriving from the resolved fields is what makes cancellation meaningful: a
-// re-merge would resurrect run.command = [] or build.output = "", because the
-// public Build and Run structs can represent a set field but not a cancelled
-// one.
-func (s Service) Kind(c *Config) (Kind, error) {
-	if s.resolved {
-		return deriveKind(s.Build, s.Run, s.Port, fmt.Sprintf("service %q", s.Name))
-	}
-
-	var b Build
-	var run Run
-	if s.Repo != "" {
-		if repo, ok := c.Repo(s.Repo); ok {
-			b, run = repo.Build, repo.Run
-		}
-	}
-	b = mergeBuild(b, s.Build)
-	run = mergeRun(run, s.Run)
-	return deriveKind(b, run, s.Port, fmt.Sprintf("service %q", s.Name))
+// DeriveKind applies the kind derivation rules to a build and run: run.command
+// set is process, else build.output set is static, else port set is external,
+// else it is an error naming subject. It is exported because the reconciler
+// derives the kind from a record's stored build/run, not from config.
+func DeriveKind(b Build, r Run, port int, subject string) (Kind, error) {
+	return deriveKind(b, r, port, subject)
 }
 
 // Validate checks every pure rule in the config reference. It returns the first
@@ -346,30 +269,6 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("auth_key_file: %s: mode %o, want 0600", c.AuthKeyFile, info.Mode().Perm())
 	}
 
-	seen := make(map[string]bool, len(c.Services))
-	for _, s := range c.Services {
-		if s.Name == "" {
-			return errors.New("service.name: is required")
-		}
-		if s.Name == "ui" {
-			return errors.New(`service.name: "ui" is reserved for the daemon's own node`)
-		}
-		if seen[s.Name] {
-			return fmt.Errorf("service.name: %q is duplicated", s.Name)
-		}
-		seen[s.Name] = true
-		if naming.Slug(s.Name) != s.Name {
-			return fmt.Errorf("service.name: %q is not a clean label (it must equal its sanitised form %q), because the node name and systemd unit name are derived from it verbatim", s.Name, naming.Slug(s.Name))
-		}
-		if s.Repo != "" {
-			if _, ok := c.Repo(s.Repo); !ok {
-				return fmt.Errorf("service.repo: service %q references undefined repo %q", s.Name, s.Repo)
-			}
-		}
-		if _, err := s.Kind(c); err != nil {
-			return err
-		}
-	}
 	return nil
 }
 
@@ -411,37 +310,6 @@ func mergeRunFile(base Run, over runFile) Run {
 	}
 	if over.Health != nil {
 		base.Health = *over.Health
-	}
-	return base
-}
-
-// mergeBuild and mergeRun layer an override onto a base for the already-typed
-// public structs, where an unset field is the zero value. They are used only by
-// Service.Kind on a service that did not come from Load — a raw service has no
-// presence information, so an empty field can only mean "not set". A resolved
-// service is never re-merged, precisely because that distinction would be lost.
-func mergeBuild(base, over Build) Build {
-	if len(over.Command) > 0 {
-		base.Command = over.Command
-	}
-	if len(over.Before) > 0 {
-		base.Before = over.Before
-	}
-	if over.Output != "" {
-		base.Output = over.Output
-	}
-	return base
-}
-
-func mergeRun(base, over Run) Run {
-	if len(over.Command) > 0 {
-		base.Command = over.Command
-	}
-	if over.Ports != 0 {
-		base.Ports = over.Ports
-	}
-	if over.Health != "" {
-		base.Health = over.Health
 	}
 	return base
 }

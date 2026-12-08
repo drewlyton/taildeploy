@@ -139,6 +139,45 @@ func (m Mirror) RemoteHeads(ctx context.Context) ([]string, error) {
 	return heads, nil
 }
 
+// DefaultBranch returns the remote's default branch name, without the
+// refs/heads/ prefix. It asks the remote with `ls-remote --symref <url> HEAD`,
+// which is the only way to learn HEAD's target without a full clone; a bare
+// mirror made by EnsureMirror does not set refs/remotes/origin/HEAD.
+//
+// It returns ErrNoRef for a remote with no HEAD (for example an empty
+// repository), because such a remote has no branch a deployment could track.
+func (m Mirror) DefaultBranch(ctx context.Context) (string, error) {
+	var buf bytes.Buffer
+	if err := runGit(ctx, "", &buf, "ls-remote", "--symref", m.URL, "HEAD"); err != nil {
+		return "", fmt.Errorf("git: ls-remote --symref %s HEAD: %w", m.URL, err)
+	}
+
+	sc := bufio.NewScanner(&buf)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		rest, ok := strings.CutPrefix(line, "ref: ")
+		if !ok {
+			continue
+		}
+		// "ref: refs/heads/main\tHEAD"
+		fields := strings.Fields(rest)
+		if len(fields) == 0 {
+			continue
+		}
+		branch := strings.TrimPrefix(fields[0], "refs/heads/")
+		if branch == "" || branch == fields[0] {
+			// A symref that is not a branch (for example refs/tags/...): no
+			// deployable default branch.
+			continue
+		}
+		return branch, nil
+	}
+	if err := sc.Err(); err != nil {
+		return "", fmt.Errorf("git: read ls-remote --symref output: %w", err)
+	}
+	return "", fmt.Errorf("git: remote %s has no HEAD branch: %w", m.URL, ErrNoRef)
+}
+
 // Checkout exports the commit at sha into dest, without a .git directory.
 //
 // dest must be absent or empty; anything else is refused so that a checkout

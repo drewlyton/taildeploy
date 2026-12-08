@@ -16,6 +16,7 @@ import (
 
 	"github.com/drewlyton/taildeploy/internal/build"
 	"github.com/drewlyton/taildeploy/internal/config"
+	"github.com/drewlyton/taildeploy/internal/deploy"
 	"github.com/drewlyton/taildeploy/internal/git"
 	"github.com/drewlyton/taildeploy/internal/nodes"
 	"github.com/drewlyton/taildeploy/internal/ports"
@@ -28,7 +29,7 @@ const usageText = `usage: taildeploy [-config path] <command> [args]
 
 commands:
   build <repo> <ref> <dir>    fetch and build a release at <dir>; print its path
-  up <repo> <ref> [--name N]  build and deploy; print the public URL
+  up <repo> [branch] [--name N]  build and deploy; print the public URL
   down <name>                 stop a deployment; its node name is kept
   ls                          list deployments (NAME STATE URL)
   open <name>                 print a deployment's stored URL
@@ -144,7 +145,9 @@ func runBuild(cmd *command, stdout, stderr io.Writer) error {
 	return nil
 }
 
-// runUp deploys and prints the public URL on stdout.
+// runUp deploys and prints the public URL on stdout. It goes through the one
+// creation receiver (deploy.Create) as the API does, so the record carries the
+// request's build/run and the reconciler reads it back rather than the config.
 func runUp(cmd *command, stdout io.Writer) error {
 	ctx := context.Background()
 	cfg, err := loadConfig(cmd.configPath)
@@ -159,7 +162,15 @@ func runUp(cmd *command, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	d, err := newOrchestrator(cfg, st, pa).Up(ctx, cmd.repo, cmd.ref, cmd.name)
+	rec, err := deploy.New(cfg, st, pa, time.Now).Create(ctx, deploy.Request{
+		Repo:   cmd.repo,
+		Branch: cmd.ref,
+		Name:   cmd.name,
+	})
+	if err != nil {
+		return err
+	}
+	d, err := newOrchestrator(cfg, st, pa).Up(ctx, rec.Repo, rec.Ref, rec.Name)
 	if err != nil {
 		return err
 	}

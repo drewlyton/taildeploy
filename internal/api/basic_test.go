@@ -45,7 +45,7 @@ func TestPresentWireShape(t *testing.T) {
 	if err := json.Unmarshal(data, &m); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"name", "repo", "ref", "commit", "kind", "state", "url", "ports", "tag", "tracked", "error", "created_at", "updated_at", "built_at"}
+	want := []string{"name", "repo", "ref", "commit", "kind", "build", "run", "ephemeral", "state", "url", "ports", "tag", "tracked", "error", "created_at", "updated_at", "built_at"}
 	if len(m) != len(want) {
 		t.Fatalf("field count = %d, want %d; fields = %v", len(m), len(want), reflect.ValueOf(m).MapKeys())
 	}
