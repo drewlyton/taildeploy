@@ -64,8 +64,10 @@ One binary, three surfaces:
 | `external` | none | nothing — adopt a port something else owns | that port |
 
 Derivation, first match wins: `run.command` set → `process`; else `build.output`
-set → `static`; else `port` set → `external`; else the config is invalid and
-startup must fail naming the offending service. Kind is never declared.
+set → `static`; else `port` set → `external`; else the request is rejected. Kind
+is never declared. A create request carries its own build/run, falling back to
+the repo's configured defaults; the effective values are persisted in the record
+and a redeploy reads them back.
 
 ## The rules that must not be broken
 
@@ -161,11 +163,17 @@ The name is the URL, so it must be deterministic and label-safe.
 slug(s):            lowercase; keep [a-z0-9]; every run of anything else becomes one "-";
                     trim leading and trailing "-"; return "" if nothing survives
 normalize_ref(r):   strip a leading refs/heads/, refs/tags/, or refs/remotes/
-name(repo, ref):    slug(repo) + "-" + slug(normalize_ref(ref))
+default_branch():   git ls-remote --symref <url> HEAD (a bare mirror does not set origin/HEAD)
+name(repo, branch): if branch is the default branch -> slug(repo)
+                    else -> slug(repo) + "-" + slug(normalize_ref(branch))
                     if empty -> "taildeploy"
                     if over 63 chars -> trim to 55, trim trailing "-",
-                                        append "-" + first 7 hex chars of sha256(repo + "\0" + normalize_ref(ref))
+                                        append "-" + first 7 hex chars of sha256(repo + "\0" + normalize_ref(branch))
 ```
+
+On the default branch the name is the repo alone, so the common case gets the
+short URL; a custom branch gets `<repo>-<branch>`. Two repos whose slugs collide
+on their default branch are refused by the store's name check.
 
 Validated against 4893 real branch names: zero collisions, longest result
 exactly 63 characters. Write table tests covering truncation and two long refs

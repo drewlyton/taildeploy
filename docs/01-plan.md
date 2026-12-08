@@ -77,7 +77,7 @@ without the URL changing. Kill the daemon mid-build and nothing is corrupted.
 | Vite + React + TypeScript scaffold | See [06-ui.md](06-ui.md). |
 | Embedding and the dev proxy | `internal/web` with `//go:build !dev` and `//go:build dev`. |
 | Deployments list | Live, via SSE. |
-| Create deployment | Repo and ref pickers. Must handle thousands of refs. |
+| Create deployment | Repo and branch pickers, build/start commands, ephemeral toggle. Must handle thousands of branches. |
 | Deployment detail | URL, commit, state, actions, build and app logs. |
 | Build plumbing | `make web`, `make build`, `make dev`. `go build ./...` must work with no Node present. |
 

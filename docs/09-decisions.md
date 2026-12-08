@@ -365,3 +365,40 @@ by commit/repo).
 name is a fresh deployment with a fresh URL — locally honest deletion. What it
 cannot do is force Tailscale to release the node name immediately; that reaping
 (roughly an hour) remains the Phase 6 "honest deletion" task.
+
+---
+
+## One creation request; the record carries build and run
+
+**Decision.** Deployment creation has exactly one receiver,
+`deploy.Service.Create`, used by both the HTTP API and the CLI. A request is
+`{repo, branch?, name?, ephemeral?, build?, run?}`: `repo` is required, the
+build and start commands are argv arrays that override the repo's configured
+fallback, `branch` defaults to the remote's default branch, and `ephemeral`
+defaults to true. The effective build, run, and ephemeral are persisted **in the
+deployment record**, and the reconciler reads them from the record rather than
+from config. The config's `[[service]]` layer — parse-validated and never
+materialized — is deleted; `[[repo]]` becomes an allowlist whose build/run are
+fallbacks.
+
+**Why.** Three things were tangled: kind/name derivation lived in the API
+handler, the CLI orchestrated separately, and the scripts that actually ran came
+from config by repo name, so a request could not override them and a redeploy
+faithfully reproduced the repo's config rather than the deployment that was
+asked for. Making the record the source of truth for the scripts removes the
+drift: create, redeploy, and (later) crash recovery all read the same record.
+The `[[service]]` layer was dead code — `cfg.Services` was read by nothing
+outside `internal/config` — so deleting it removes a second, unused notion of a
+declared deployment.
+
+**Defaults and naming.** `branch` omitted means the remote's default branch,
+resolved with `git ls-remote --symref <url> HEAD` (a bare mirror does not set
+`refs/remotes/origin/HEAD`). The derived name is the repo slug alone on the
+default branch and `<repo>-<branch>` otherwise, so the common case has the
+short URL. Two repos whose slugs collide on their default branch refuse the
+second with a `409`, which is honest.
+
+**Not changed.** `run.command` is still argv; the request's scripts are arrays,
+never a shell string. The node is still created once and never touched by a
+rebuild. `ephemeral` is a node property only for now; persistent application
+units remain the Phase 6 task.

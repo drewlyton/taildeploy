@@ -46,7 +46,9 @@ internal/ports/       a stable contiguous block per deployment
 internal/units/       systemd unit generation and control; injectable
 internal/nodes/       node lifecycle and journal reading
 internal/static/      per-deployment file server and symlink activation
+internal/spec/        the shared Build/Run value types (leaf, no deps)
 internal/store/       deployment records
+internal/deploy/      the one creation receiver: request -> building record
 internal/reconcile/   desired commit vs live, on a poll
 internal/api/         HTTP JSON + SSE
 internal/web/         embedded SPA, plus the dev proxy
@@ -94,10 +96,12 @@ and leaves the working one alone.
 
 | Field | Meaning |
 |---|---|
-| `name` | The URL label. Unique. Explicit for services, derived for previews. |
-| `repo`, `ref` | Source. `ref` empty means pinned — deploy on demand only. |
+| `name` | The URL label. Unique. Derived from the repo and branch, or given. |
+| `repo`, `ref` | Source. `ref` is the resolved branch; a created deployment always tracks one. |
 | `commit` | The commit currently built or building. |
-| `kind` | Derived. |
+| `kind` | Derived from the effective build/run at creation. |
+| `build`, `run` | The effective scripts, from the create request or the repo's fallback. The record, not the config, is what a redeploy runs. |
+| `ephemeral` | Whether the node is registered as ephemeral. True by default. |
 | `ports` | The allocated block, persisted. |
 | `url` | Learned once from the node, then never recomputed. |
 | `state` | See below. |

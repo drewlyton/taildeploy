@@ -38,10 +38,9 @@ and tested in parallel, and it is why the types below are plain.
 type Kind string
 const (KindProcess Kind = "process"; KindStatic Kind = "static"; KindExternal Kind = "external")
 
-type Build struct { Command, Before []string; Output string }
-type Run   struct { Command []string; Ports int; Health string }
+type Build = spec.Build // {Command, Before []string; Output string}
+type Run   = spec.Run   // {Command []string; Ports int; Health string}
 type Repo  struct { Name, URL string; Build Build; Run Run; EnvFile string }
-type Service struct { Name, Repo, Ref string; Port int; Build Build; Run Run; EnvFile string }
 
 type Config struct {
     StateDir string; Listen, UIName, AuthKeyFile, Tag string
@@ -49,32 +48,30 @@ type Config struct {
     MemoryMax, CPUQuota string; TasksMax int
     Defaults struct{ Build Build; Run Run }
     Repos    []Repo
-    Services []Service
 }
 
 func Load(path string) (*Config, error)          // parse + apply defaults + Validate
 func (c *Config) Repo(name string) (Repo, bool)
 func (c *Config) Validate() error                // every rule in docs/04-config.md that is pure
-func (r Repo) Kind() (Kind, error)               // derivation, first match wins
-func (s Service) Kind(c *Config) (Kind, error)   // resolved with defaults + repo overrides
+func (r Repo) Kind() (Kind, error)               // fallback derivation, first match wins
+func DeriveKind(b Build, r Run, port int, subject string) (Kind, error)
 ```
 
 - Defaults: `listen=127.0.0.1:8080`, `ui_name=taildeploy`, `poll_interval=30s`,
   `memory_max=2G`, `cpu_quota=100%`, `tasks_max=256`, `run.ports=1`.
 - Derivation: `run.command` non-empty → process; else `build.output` non-empty →
-  static; else `port` set → external; else error naming the service.
+  static; else `port` set → external; else error naming the subject. `DeriveKind`
+  is exported because the reconciler derives the kind from a record, not config.
 - Validation: missing/unwritable `state_dir`; missing `auth_key_file` or mode not
-  `0600`; a service with no name, a duplicate name, or a name that is not already
-  a clean label (`naming.Slug(name) == name`, because the node name and the unit
-  name are derived from it verbatim); invalid kind; repo referenced but
-  undefined. Each error names the offending key. `Linger` is **not** config's
-  job — it is an environment check in `cmd`.
-- `Service.Kind` on a service returned by `Load` derives from the already-merged
-  fields, so a deliberately cancelled override (`run.command = []`,
-  `build.output = ""`) stays cancelled. A service not from `Load` (a preview
-  assembled from an API request) has only its own fields, so it resolves its repo
-  first.
+  `0600`; `listen` not `host:port`. `Linger` is **not** config's job — it is an
+  environment check in `cmd`.
 - `state_dir` writable check: create it if missing, then verify by writing a file.
+
+> **Post-Phase-2 change.** `Build` and `Run` are now aliases of `internal/spec`,
+> so the config and the deployment record share one shape. The `Service` type and
+> `[[service]]` table were removed: they were parse-validated and read by nothing
+> outside this package. Deployment creation lives in `internal/deploy`
+> ([09-decisions.md](09-decisions.md)).
 
 ### internal/store
 
@@ -86,12 +83,15 @@ func (s State) Terminal() bool
 
 type Deployment struct {
     Name, Repo, Ref, Commit, Kind string
-    State   State
-    URL     string
-    Ports   []int
-    Tag     string
-    Tracked bool
-    Error   string
+    State     State
+    Build     spec.Build
+    Run       spec.Run
+    Ephemeral bool
+    URL       string
+    Ports     []int
+    Tag       string
+    Tracked   bool
+    Error     string
     CreatedAt, UpdatedAt, BuiltAt time.Time
 }
 

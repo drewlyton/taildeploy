@@ -54,6 +54,16 @@ Layering is unchanged: below `internal/reconcile`, nothing imports
 the build starts. `reconcile.Up` stays synchronous; the API runs it in a
 goroutine through `internal/jobs`.
 
+> **Post-Phase-2 update.** The creation steps below were unified into one
+> receiver, `internal/deploy`. The handler and the CLI both call
+> `deploy.Service.Create`, which resolves the branch (default when omitted),
+> derives the name, merges the requested `build`/`run` over the repo fallback,
+> derives the kind, resolves the commit, allocates the block, and writes the
+> record with the effective build/run/ephemeral. `reconcile.Up` then reads those
+> from the record. See [09-decisions.md](09-decisions.md) ("One creation
+> request; the record carries build and run"). The list below is kept as the
+> Phase 2 statement of the synchronous steps.
+
 The create handler does, synchronously (none of it is a build):
 
 1. Validate the body and the repo, derive the kind, refuse non-`process`.
@@ -363,15 +373,16 @@ each line as `data: <line>\n\n`.
 
 | Condition | Status | Code |
 |---|---|---|
-| Malformed JSON, missing `repo`/`ref` | 400 | `bad_request` |
+| Malformed JSON, missing `repo` | 400 | `bad_request` |
 | Unknown repo, unknown deployment, unknown ref for `repos/{r}/refs` | 404 | `not_found` |
 | Name in use; mutating a deployment in a conflicting state (`building`, `stopped` for restart/redeploy) | 409 | `conflict` |
-| Unknown ref on create, un-derivable / unsupported kind | 422 | `invalid` |
+| Unknown branch on create, un-derivable / unsupported kind, bad name | 422 | `invalid` |
 | No contiguous port block on create | 503 | `no_ports` |
 | Everything else | 500 | `internal` (message must not leak paths or keys) |
 
 Idempotence: `stop` on a stopped deployment is `200`. `restart`/`redeploy` on a
-stopped one is `409`. Create requires a non-empty `ref`. No endpoint blocks on
+stopped one is `409`. Create requires a non-empty `repo` only; the branch is
+optional and defaults to the remote's default branch. No endpoint blocks on
 a build.
 
 ## Invariants that get a test each

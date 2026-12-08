@@ -23,7 +23,8 @@ output = "dist"
 ports = 1
 
 # ---------------------------------------------------------------------------
-# The allowlist the UI offers, and where per-repo build configuration lives.
+# The allowlist the UI offers, and where per-repo build/run fallbacks live.
+# A create request may override them with its own build/run.
 
 [[repo]]
 name = "dashboard"
@@ -52,22 +53,10 @@ url  = "git@github.com:example/kv-service.git"
   health = "/healthz"
 
 # ---------------------------------------------------------------------------
-# Declared deployments, created at startup and kept running.
-# Previews are the same record, created through the UI or the API instead.
+# There are no declared deployments. Every deployment is created on demand, by
+# the UI or the API, and the record keeps its own build/run/ephemeral:
+#
+#   POST /api/deployments {"repo":"dashboard"}                       # default branch -> "dashboard"
+#   POST /api/deployments {"repo":"dashboard","branch":"feature/x"}  # -> "dashboard-feature-x"
+#   POST /api/deployments {"repo":"dashboard","run":{"command":["npm","start"]}}
 
-# Inherits the defaults, so this is `static` because build.output is set.
-[[service]]
-name = "docs-preview"
-repo = "dashboard"
-ref  = "main"
-
-[[service]]
-name = "kv-staging"
-repo = "kv-service"
-ref  = "main"
-
-# Adopt a port something else already runs on this box. No build, no process,
-# no supervision — just a node in front of it.
-[[service]]
-name = "metrics"
-port = 9090

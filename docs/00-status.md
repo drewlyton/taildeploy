@@ -13,6 +13,14 @@ daemon while its deployments keep running. [`hack/e2e/run-api.sh`](../hack/e2e/r
 is the harness; `TAILDEPLOY_E2E_STUB=1` proves the whole path against real
 systemd with only `tssp` stubbed.
 
+Creation was then unified: one receiver (`internal/deploy`) serves both the API
+and the CLI; a request carries the build/start scripts, an optional branch
+(default branch), an optional name, and ephemerality, and the effective scripts
+are persisted in the record so a redeploy reproduces what was asked for. The
+unused `[[service]]` config layer was deleted. See
+[09-decisions.md](09-decisions.md) ("One creation request; the record carries
+build and run").
+
 ## Done
 
 | Thing | State |
@@ -20,10 +28,12 @@ systemd with only `tssp` stubbed.
 | Specification and work plan | `docs/01`–`docs/12`. Settled (Phase 2 contract in [12-phase2-design.md](12-phase2-design.md)). |
 | Architecture validated end to end | `hack/spike/`, numbers in [10-spikes.md](10-spikes.md). |
 | `internal/naming` | Written and tested. 4893 real branch names, zero collisions. |
-| `internal/config` | TOML, defaults, per-repo overrides, kind derivation, validation. |
-| `internal/store` | Deployment records, atomic writes, terminal-state authority. |
+| `internal/config` | TOML, defaults, per-repo fallbacks, kind derivation, validation. |
+| `internal/spec` | The shared `Build`/`Run` value types (leaf). |
+| `internal/store` | Deployment records (including build/run/ephemeral), atomic writes, terminal-state authority. |
+| `internal/deploy` | The one creation receiver: request → resolved branch/name/kind/ports → `building` record. |
 | `internal/ports` | A stable contiguous block per deployment, persisted. |
-| `internal/git` | Bare mirror, exact ref resolution, checkout without `.git`. |
+| `internal/git` | Bare mirror, exact ref resolution, default-branch read, checkout without `.git`. |
 | `internal/build` | Build to a release, atomic `.built` marker. |
 | `internal/units` | Unit templates, transient systemd control, readiness probe. |
 | `internal/nodes` | Node lifecycle; reads the URL and the applied tags from the journal. |
