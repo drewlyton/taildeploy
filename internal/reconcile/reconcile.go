@@ -109,15 +109,19 @@ func (o *Orchestrator) Up(ctx context.Context, repoName, ref, name string) (stor
 	if !ok {
 		return store.Deployment{}, fmt.Errorf("reconcile: unknown repo %q", repoName)
 	}
-	return o.up(ctx, repo, ref, name, false)
+	return o.up(ctx, repo, ref, name, false, true)
 }
 
 // up is the one code path that makes a deployment live: it resolves the name,
 // builds the commit (freshly, or in place over an existing .built marker when
 // forceBuild is set), starts the node, and brings the application up behind it.
-// Up is the public entry point (forceBuild=false) and Redeploy calls it with
-// forceBuild=true to rebuild the current commit.
-func (o *Orchestrator) up(ctx context.Context, repo config.Repo, ref, name string, forceBuild bool) (store.Deployment, error) {
+//
+// reviveStopped says whether a record found already stopped may be brought back
+// up. An explicit Up/Redeploy (a user's down-then-up, or a retry button) sets it
+// true. The poll and recovery set it false: a deliberate stop must win even if
+// it lands in the window between their decision and this call, so they never
+// treat a stop as an invitation to redeploy.
+func (o *Orchestrator) up(ctx context.Context, repo config.Repo, ref, name string, forceBuild, reviveStopped bool) (store.Deployment, error) {
 	name, err := o.resolveName(repo, ref, name)
 	if err != nil {
 		return store.Deployment{}, err
@@ -252,11 +256,13 @@ func (o *Orchestrator) up(ctx context.Context, repo config.Repo, ref, name strin
 	// down-then-up reuse work).
 	now := time.Now()
 	// resumingStopped is the down-then-up revival: the record was ALREADY stopped
-	// when this Up started, which is explicitly permitted (docs/09 keeps the
-	// record so a later up reuses it). It is the only stopped record an up may
-	// leave stopped from; a record that became stopped mid-build is a concurrent
-	// down and is authoritative (docs/07 invariant 2).
-	resumingStopped := existing != nil && existing.State == store.StateStopped
+	// when this Up started, which is explicitly permitted only for an explicit
+	// Up/Redeploy (docs/09 keeps the record so a later up reuses it). It is the
+	// only stopped record an up may leave stopped from; a record that became
+	// stopped mid-build is a concurrent down and is authoritative (docs/07
+	// invariant 2). The poll and recovery pass reviveStopped=false so a stop that
+	// lands before they converge is never mistaken for a down-then-up.
+	resumingStopped := reviveStopped && existing != nil && existing.State == store.StateStopped
 	setStarting := func(cur *store.Deployment) error {
 		if cur.State == store.StateStopped && !resumingStopped {
 			return errConcurrentStop
@@ -421,7 +427,7 @@ func (o *Orchestrator) Redeploy(ctx context.Context, name string) (store.Deploym
 	if !ok {
 		return store.Deployment{}, fmt.Errorf("reconcile: redeploy %q: unknown repo %q", name, rec.Repo)
 	}
-	return o.up(ctx, repo, rec.Ref, name, true)
+	return o.up(ctx, repo, rec.Ref, name, true, true)
 }
 
 // Delete tears a deployment down for good: it stops the application and node

@@ -93,12 +93,21 @@ type fakeUnits struct {
 	restarted     []string
 	restartErr    error
 	listeners     map[string]net.Listener
+
+	// activeUnits are the units Active reports as active. RunApp and Stop
+	// maintain the application unit's entry so recovery sees what systemd
+	// would; a test can seed entries directly to model a unit that survived a
+	// daemon restart.
+	activeUnits map[string]bool
 }
 
 var _ units.Manager = (*fakeUnits)(nil)
 
 func newFakeUnits() *fakeUnits {
-	return &fakeUnits{listeners: map[string]net.Listener{}}
+	return &fakeUnits{
+		listeners:   map[string]net.Listener{},
+		activeUnits: map[string]bool{},
+	}
 }
 
 func (f *fakeUnits) RunNode(ctx context.Context, s units.NodeSpec) error {
@@ -112,6 +121,7 @@ func (f *fakeUnits) RunApp(ctx context.Context, s units.AppSpec) error {
 		return f.runAppErr
 	}
 	unit := s.UnitName()
+	f.activeUnits[unit] = true
 	if ln, ok := f.listeners[unit]; ok {
 		_ = ln.Close()
 		delete(f.listeners, unit)
@@ -139,6 +149,7 @@ func (f *fakeUnits) RunApp(ctx context.Context, s units.AppSpec) error {
 
 func (f *fakeUnits) Stop(ctx context.Context, unit string) error {
 	f.stopped = append(f.stopped, unit)
+	delete(f.activeUnits, unit)
 	if ln, ok := f.listeners[unit]; ok {
 		_ = ln.Close()
 		delete(f.listeners, unit)
@@ -155,7 +166,9 @@ func (f *fakeUnits) Follow(ctx context.Context, unit string, tail int, sink func
 	return nil
 }
 
-func (f *fakeUnits) Active(ctx context.Context, unit string) (bool, error) { return false, nil }
+func (f *fakeUnits) Active(ctx context.Context, unit string) (bool, error) {
+	return f.activeUnits[unit], nil
+}
 func (f *fakeUnits) Journal(ctx context.Context, unit string, lines int) ([]string, error) {
 	return nil, nil
 }

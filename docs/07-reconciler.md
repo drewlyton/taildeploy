@@ -11,7 +11,7 @@ survives all of that by construction.
 ## The loop
 
 ```
-every poll_interval, for each tracked deployment:
+every poll_interval, for each tracked, pollable deployment:
     remote = git ls-remote <url> <ref>            # the desired commit
     if remote == deployment.commit: continue      # converged
     release = build(remote)                       # may fail
@@ -23,8 +23,43 @@ every poll_interval, for each tracked deployment:
     else:     mark failed
 ```
 
+Only tracked deployments in a state that means "meant to be running" are
+polled: `live` and `failed`. `stopped` is a deliberate stop and is never
+revived by a poll. `building` and `starting` describe an operation in flight
+that the per-name slot already owns, so the poll never races them.
+
+`tracked` means the reconciler follows this deployment's `ref`. Creation sets
+it true because a create request always resolves to a branch; the Phase 5
+`external` kind will set it false, having no build and no ref to follow.
+
+The build goes through the same "make it live" path creation uses, which
+re-resolves the ref. So the scheduled work is "converge this deployment to
+whatever its ref points at now", not "build this commit" — a newer commit
+supersedes an older queued one even before it runs.
+
 The node is not touched anywhere in this loop. See
 [02-architecture.md](02-architecture.md).
+
+## Recovery
+
+On `serve` start, before the daemon accepts traffic, recovery walks every
+record:
+
+- **`stopped` and `failed` are terminal: never revived.** A deliberate stop, or
+  a failure the operator has seen, is not undone by a restart. A failed
+  deployment's release is left running if it is.
+- **`live`: if the application unit is active, leave it alone; if it is not,
+  start it** from the record (repo and ref from the record, build and run from
+  the record). "Actually active" is a real
+  `systemctl --user is-active` check behind the `internal/units` seam.
+- **`building` and `starting` describe an operation that died with the previous
+  process.** If a release is somehow still active under one (the daemon died
+  mid-swap), converge it to the ref rather than guess which commit is running;
+  otherwise mark it stopped and stop its leftover units.
+
+A record whose repo is no longer in the allowlist cannot be re-driven and is
+recorded stopped. Recovery logs and continues past a single deployment's
+failure; one bad deployment must not stop the daemon.
 
 ## Invariants
 
@@ -56,10 +91,10 @@ Carry them over rather than rediscovering them.
 
 | Trigger | Path |
 |---|---|
-| Poll interval | `git ls-remote` per tracked ref |
+| Poll interval | `git ls-remote` per tracked, pollable ref |
 | `POST /api/deployments` | Create, then build, then start — the same code path |
 | `POST .../redeploy` | Force a rebuild of the current commit |
-| Daemon start | Recover, then a full reconcile |
+| Daemon start | Recover, then a full poll |
 
 There is deliberately no webhook receiver. A tailnet host cannot receive an
 inbound webhook, so polling is the only mechanism that works everywhere, and it

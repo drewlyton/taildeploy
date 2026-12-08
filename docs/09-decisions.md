@@ -389,7 +389,7 @@ handler, the CLI orchestrated separately, and the scripts that actually ran came
 from config by repo name, so a request could not override them and a redeploy
 faithfully reproduced the repo's config rather than the deployment that was
 asked for. Making the record the source of truth for the scripts removes the
-drift: create, redeploy, and (later) crash recovery all read the same record.
+drift: create, redeploy, and crash recovery all read the same record.
 The `[[service]]` layer was dead code — `cfg.Services` was read by nothing
 outside `internal/config` — so deleting it removes a second, unused notion of a
 declared deployment.
@@ -405,3 +405,90 @@ second with a `409`, which is honest.
 never a shell string. The node is still created once and never touched by a
 rebuild. `ephemeral` is a node property only for now; persistent application
 units remain the Phase 6 task.
+
+---
+
+## `tracked` means the reconciler follows the ref
+
+**Decision.** A record's `tracked` flag means "the poll loop watches this
+deployment's `ref` and rebuilds when it moves". Creation sets it true, because
+a create request always resolves to a branch (the default branch when none is
+given). The loop reads it first and ignores an untracked record entirely. The
+Phase 5 `external` kind will set it false: it adopts a port something else owns,
+has no build, and has no ref to follow.
+
+**Why.** `ref` stopped being a useful signal for "should this be watched" once a
+branch became mandatory — every created deployment has one. `tracked` states
+the intent directly. It belongs in the record, not the config, because it is the
+deployment's nature rather than the repo's, and a redeploy or a restart must
+reproduce it.
+
+---
+
+## The poll converges `live` and `failed`; `stopped` and in-flight are left alone
+
+**Decision.** The loop polls a record when it is `tracked` and its state is
+`live` or `failed`. It never polls `stopped` (a deliberate stop must not be
+revived), `building`, or `starting` (an operation is in flight and the per-name
+slot owns it). A poll only converges when `git ls-remote` shows the ref has
+moved from the record's commit.
+
+**Why.** `live` is a release that should be up, so a moved ref must rebuild it.
+`failed` is the same intent after a failed attempt: including it means a fixed
+commit is picked up automatically on the next push, which is the point of
+tracking a branch, while a manual `stop` stays deliberate. Requiring a real
+commit change keeps a permanently-failing build from being retried every
+interval — the retry waits for the next push.
+
+---
+
+## Recovery revives only what is meant to be up
+
+**Decision.** On `serve` start, recovery walks every record before the daemon
+accepts traffic:
+
+- `stopped` / `failed`: untouched. Terminal states are authoritative
+  (docs/07 invariant 2); a restart never revives a deliberate stop or an
+  operator-visible failure.
+- `live`: if the application unit is active (`systemctl --user is-active`), it
+  is left alone; if it is not, it is brought up through the same `up` path,
+  reading repo/ref/build/run from the record.
+- `building` / `starting`: the operation that wrote this state died with the
+  previous process. If a release is still active under it, converge to the ref
+  (do not guess which commit is running); otherwise write `stopped` and stop the
+  leftover units.
+
+A record whose repo is no longer in the allowlist cannot be re-driven and is
+recorded `stopped`. Recovery and the poll converge with the down-then-up
+revival disabled, so a stop that lands in the window between their decision and
+the converge is never mistaken for an explicit down-then-up.
+
+**Why.** This is the reading of docs/07 invariant 7 under which both halves do
+distinct work on disjoint states: "anything not actually active is marked
+stopped" is the in-flight case (a state whose operation is gone), and
+"everything that should be running is started" is the `live` case. Relabelling
+an active in-flight record `live` would attach it to a commit that may not be
+the one running, so it is converged instead of relabelled. Recovery reads the
+record, not the config, for the same reason the rest of the reconciler does —
+a restart must reproduce the deployment that was asked for.
+
+---
+
+## One per-name slot; a queued converge re-resolves the ref
+
+**Decision.** The poll loop and the API share one `internal/jobs.Runner`: every
+create, redeploy, stop, and poll converge for a name goes through the same
+per-name slot, so at most one release operation per deployment runs at a time.
+The loop keeps at most one converge queued or running per name, and that
+converge resolves the ref when it runs, not when it was scheduled. A newer
+commit therefore supersedes a queued older one: the queue holds "converge this
+deployment", not "build this commit", and there is never a queue of more than
+one.
+
+**Why.** docs/07 invariant 3 has two requirements that pull in opposite
+directions — serialize, and never build a stale commit that a newer one has
+replaced. A FIFO of commits would build every commit in turn; a single pending
+commit slot would force the loop to fix the commit at schedule time. Resolving
+the ref at run time gives both: the shared slot serializes across the loop and
+the API, and the work is idempotent convergence to what is true now, which is
+the reconciler's own principle.
