@@ -130,6 +130,7 @@ func TestSystemdNodeArgs(t *testing.T) {
 		"--state-dir", "/s",
 		"--authkey-file", "/k",
 		"--https", "auto",
+		"--ephemeral=false",
 	}
 	if got := systemdNodeArgs(minimal); !reflect.DeepEqual(got, wantMinimal) {
 		t.Errorf("systemdNodeArgs(minimal) =\n%v\nwant\n%v", got, wantMinimal)

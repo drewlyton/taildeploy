@@ -387,11 +387,16 @@ directory would resolve different binaries from its build, or none at all. An
 
 ## Previews are ephemeral nodes
 
-**Decision.** The node unit is started with `--ephemeral`.
+**Decision.** The node unit is always started with an explicit `--ephemeral` or
+`--ephemeral=false`. A preview gets `--ephemeral`; a deployment created with
+`ephemeral` false gets `--ephemeral=false`.
 
 **Why.** A node control reaps when it goes offline is the correct lifetime for a
-preview, and it turns cleanup into a property of the system. Persistent services
-are a later phase and will pass it false.
+preview, and it turns cleanup into a property of the system. It is passed in
+both directions because tssp defaults `--ephemeral` to **true**: omitting the
+flag for a persistent deployment silently made it ephemeral, the opposite of
+what was asked for. Persistent services are a later phase and will pass it
+false.
 
 ---
 

@@ -22,8 +22,8 @@ var argVar = regexp.MustCompile(`\$\{([^}]*)\}`)
 // tests can pin it; the real manager prepends the resolved tssp path.
 //
 // --authkey-file is the only way the key is ever passed: never --authkey.
-// --ephemeral is passed only when requested so the behaviour does not depend
-// on tssp's version-specific default.
+// --ephemeral is passed explicitly in both directions: tssp defaults it to
+// true, so omitting the flag would make a persistent deployment ephemeral.
 func systemdNodeArgs(s NodeSpec) []string {
 	args := []string{
 		"--serve", fmt.Sprintf("127.0.0.1:%d", s.Port),
@@ -40,6 +40,8 @@ func systemdNodeArgs(s NodeSpec) []string {
 	}
 	if s.Ephemeral {
 		args = append(args, "--ephemeral")
+	} else {
+		args = append(args, "--ephemeral=false")
 	}
 	return args
 }

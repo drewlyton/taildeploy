@@ -14,6 +14,7 @@
 #                              (default /tmp/taildeploy-spike/nodes)
 #   TAILDEPLOY_TAG             ACL tag to request, e.g. tag:preview (optional)
 #   TAILDEPLOY_HTTPS           auto|on|off (default auto)
+#   TAILDEPLOY_EPHEMERAL       true|false (default false)
 #
 # Prints the node's ready line and exits 0. Leaves the unit running.
 #
@@ -29,6 +30,9 @@ HOSTNAME="${3:-taildeploy-spike}"
 
 STATE_DIR="${TAILDEPLOY_NODE_STATE_DIR:-/tmp/taildeploy-spike/nodes}"
 HTTPS="${TAILDEPLOY_HTTPS:-auto}"
+# tssp defaults --ephemeral to true, so it is always passed explicitly: an
+# omitted flag would silently make every node ephemeral.
+EPHEMERAL="${TAILDEPLOY_EPHEMERAL:-false}"
 KEY_FILE="${TAILDEPLOY_AUTH_KEY_FILE:-}"
 
 if [[ -z "$KEY_FILE" ]]; then
@@ -63,6 +67,7 @@ ARGS=(
   --state-dir "$STATE_DIR"
   --authkey-file "$KEY_FILE"
   --https "$HTTPS"
+  --ephemeral="$EPHEMERAL"
 )
 if [[ -n "${TAILDEPLOY_TAG:-}" ]]; then
   ARGS+=(--tag "$TAILDEPLOY_TAG")
