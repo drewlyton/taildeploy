@@ -210,8 +210,7 @@ func TestURLIsOnlyEchoed(t *testing.T) {
 	}
 }
 
-func TestReposListAndRefs(t *testing.T) {
-	gitAvailable(t)
+func TestReposList(t *testing.T) {
 	at := newTestAPI(t, nil)
 
 	// No repos configured: an empty array, never null.
@@ -224,13 +223,11 @@ func TestReposListAndRefs(t *testing.T) {
 		t.Fatalf("repos = %#v, want a non-nil empty array", repos.Repos)
 	}
 
-	// Two repos, in config order.
-	repoURL := newSourceRepo(t, t.TempDir())
-	runGit(t, repoURL, "branch", "feature/x")
-	runGit(t, repoURL, "branch", "another")
+	// Two repos, in config order. GET /repos never touches the remote, so the
+	// URLs need not resolve; refs coverage lives in TestRepoRefsDefaultBranch.
 	at.cfg.Repos = []config.Repo{
-		processRepo(repoURL), // "app"
-		{Name: "site", URL: repoURL, Run: config.Run{Command: []string{"true"}, Ports: 1}},
+		processRepo("https://example.invalid/app.git"), // "app"
+		{Name: "site", URL: "https://example.invalid/site.git", Run: config.Run{Command: []string{"true"}, Ports: 1}},
 	}
 
 	rr = doRequest(t, at.a.Handler(), "GET", "/repos", "", nil)
@@ -238,38 +235,6 @@ func TestReposListAndRefs(t *testing.T) {
 	if !reflect.DeepEqual(repos.Repos, []string{"app", "site"}) {
 		t.Fatalf("repos = %v, want [app site]", repos.Repos)
 	}
-
-	// Refs for a known repo, from real git ls-remote.
-	rr = doRequest(t, at.a.Handler(), "GET", "/repos/app/refs", "", nil)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body %s", rr.Code, rr.Body.String())
-	}
-	var refs struct {
-		Refs []string `json:"refs"`
-	}
-	decodeJSON(t, rr, &refs)
-	if refs.Refs == nil {
-		t.Fatal("refs is null; want an array")
-	}
-	for _, want := range []string{"main", "feature/x", "another"} {
-		found := false
-		for _, got := range refs.Refs {
-			if got == want {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Errorf("refs = %v, missing %q", refs.Refs, want)
-		}
-	}
-
-	// Unknown repo is 404 not_found.
-	rr = doRequest(t, at.a.Handler(), "GET", "/repos/nope/refs", "", nil)
-	if rr.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want 404", rr.Code)
-	}
-	assertErrorCode(t, rr, "not_found")
 }
 
 func TestListAndGetDeployments(t *testing.T) {
