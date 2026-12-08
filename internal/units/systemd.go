@@ -161,20 +161,45 @@ func (m *systemdManager) Journal(ctx context.Context, unit string, lines int) ([
 	if id == "" {
 		return nil, nil
 	}
+	return m.readJournal(ctx, unit, lines, id)
+}
 
-	args := []string{"--user", "-u", unit, "-o", "cat", "_SYSTEMD_INVOCATION_ID=" + id}
-	if lines > 0 {
-		args = append(args, "-n", strconv.Itoa(lines))
-	}
-	// journalctl exits non-zero when there are no entries or no journal; that
-	// is "the unit has not logged yet", not an error. Output is authoritative
-	// either way.
-	out, _ := exec.CommandContext(ctx, "journalctl", args...).Output()
+// JournalUnit returns the most recent lines of a unit's journal by unit name,
+// with no invocation filter. Journal history survives a stop, a failure, and
+// even systemd collecting a --collect transient unit, while the unit's
+// InvocationID does not; this is how a stopped deployment's application log is
+// still read. It is NOT the read a node's ready line uses: see Journal.
+func (m *systemdManager) JournalUnit(ctx context.Context, unit string, lines int) ([]string, error) {
+	return m.readJournal(ctx, unit, lines, "")
+}
+
+// readJournal runs journalctl -o cat for one unit, optionally scoped to an
+// invocation id. An empty invocation id means no _SYSTEMD_INVOCATION_ID filter
+// (all invocations). journalctl exits non-zero when there are no entries or no
+// journal; that is "the unit has not logged yet", not an error, so the output
+// is authoritative either way.
+func (m *systemdManager) readJournal(ctx context.Context, unit string, lines int, invocationID string) ([]string, error) {
+	out, _ := exec.CommandContext(ctx, "journalctl", journalArgs(unit, invocationID, lines)...).Output()
 	text := strings.TrimRight(string(out), "\n")
 	if text == "" {
 		return nil, nil
 	}
 	return strings.Split(text, "\n"), nil
+}
+
+// journalArgs returns the journalctl argv for one unit's tail. A non-empty
+// invocation id scopes the read to that invocation; empty reads by unit name
+// across all invocations. -n appears only when a tail was requested. It is pure
+// so tests can pin that Journal always filters and JournalUnit never does.
+func journalArgs(unit, invocationID string, lines int) []string {
+	args := []string{"--user", "-u", unit, "-o", "cat"}
+	if invocationID != "" {
+		args = append(args, "_SYSTEMD_INVOCATION_ID="+invocationID)
+	}
+	if lines > 0 {
+		args = append(args, "-n", strconv.Itoa(lines))
+	}
+	return args
 }
 
 // Follow streams a unit's journal, scoped to its CURRENT invocation, calling

@@ -68,6 +68,9 @@ func (f *fakeUnits) Journal(ctx context.Context, unit string, lines int) ([]stri
 	}
 	return nil, nil
 }
+func (f *fakeUnits) JournalUnit(ctx context.Context, unit string, lines int) ([]string, error) {
+	return nil, nil
+}
 func (f *fakeUnits) Follow(ctx context.Context, unit string, tail int, sink func(string) error) error {
 	if f.followFn != nil {
 		return f.followFn(ctx, unit, tail, sink)

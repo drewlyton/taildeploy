@@ -24,6 +24,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -81,7 +82,25 @@ type Orchestrator struct {
 	// at a time", so a push storm that moves many refs on one poll tick cannot
 	// saturate the box. It covers the build only, not the swap.
 	buildMu sync.Mutex
+
+	// readinessTimeout is how long Up waits for the application to answer on
+	// its port. It is a field so tests can pin the "still running but never
+	// listens" case without waiting the real 30s; production always uses the
+	// default.
+	readinessTimeout time.Duration
 }
+
+// defaultReadinessTimeout is how long Up waits for a freshly started
+// application to answer before recording failure.
+const defaultReadinessTimeout = 30 * time.Second
+
+// startupJournalLines and startupJournalLineMax bound the journal tail carried
+// in a startup-failure message: a handful of lines, each truncated, so a chatty
+// application cannot blow up the record.
+const (
+	startupJournalLines   = 10
+	startupJournalLineMax = 500
+)
 
 // New builds an Orchestrator. BuildsDir defaults to <StateDir>/builds and Logf
 // defaults to a no-op, so tests never need to supply them.
@@ -95,15 +114,16 @@ func New(o Options) *Orchestrator {
 		logf = func(string, ...any) {}
 	}
 	return &Orchestrator{
-		cfg:          o.Config,
-		store:        o.Store,
-		ports:        o.Ports,
-		repos:        o.Repos,
-		units:        o.Units,
-		nodes:        o.Nodes,
-		buildsDir:    buildsDir,
-		logf:         logf,
-		onTransition: o.OnTransition,
+		cfg:              o.Config,
+		store:            o.Store,
+		ports:            o.Ports,
+		repos:            o.Repos,
+		units:            o.Units,
+		nodes:            o.Nodes,
+		buildsDir:        buildsDir,
+		logf:             logf,
+		onTransition:     o.OnTransition,
+		readinessTimeout: defaultReadinessTimeout,
 	}
 }
 
@@ -344,10 +364,21 @@ func (o *Orchestrator) up(ctx context.Context, repo repos.Repo, ref, name string
 		return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, built, block, existing != nil, err)
 	}
 
-	// Step 9: probe readiness. Any failure from here tears the deployment down
-	// again and marks it failed.
-	if err := units.Probe(ctx, block[0], effRun.Health, 30*time.Second); err != nil {
-		return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, built, block, existing != nil, err)
+	// Step 9: probe readiness. A failure from here tears the deployment down
+	// again and marks it failed. If the application unit stops during startup,
+	// stop waiting at once: a process that is gone will never answer, and
+	// polling out the timeout would report only the connection-refused symptom.
+	// Capture the unit's journal before fail() tears it down — that is the one
+	// moment its cause is guaranteed to be readable — and record that instead.
+	appUnit := units.AppSpec{Deployment: name}.UnitName()
+	probeErr := units.ProbeWhile(ctx, block[0], effRun.Health, o.readinessTimeout, func(pctx context.Context) (bool, error) {
+		return o.units.Active(pctx, appUnit)
+	})
+	if probeErr != nil {
+		if errors.Is(probeErr, units.ErrUnitNotRunning) {
+			probeErr = o.appStartupFailure(ctx, appUnit, probeErr)
+		}
+		return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, built, block, existing != nil, probeErr)
 	}
 
 	// Step 10: live.
@@ -604,6 +635,44 @@ func (o *Orchestrator) runApp(ctx context.Context, repo repos.Repo, run spec.Run
 // stopApp stops the application unit, best-effort (stopping is idempotent).
 func (o *Orchestrator) stopApp(ctx context.Context, name string) {
 	_ = o.units.Stop(ctx, units.AppSpec{Deployment: name}.UnitName())
+}
+
+// appStartupFailure turns "the application unit stopped during startup" into a
+// failure that carries the cause: the tail of the application's journal. The
+// unit's InvocationID is already gone by the time a --collect transient unit is
+// unloaded, so this reads by unit name (JournalUnit), not by invocation; that is
+// also why it must run before fail() stops the unit, while the read is still
+// guaranteed to be the run that just failed. cause is dropped when a tail is
+// available, because the tail is the real story; it is kept as the message when
+// the journal has nothing to say.
+func (o *Orchestrator) appStartupFailure(ctx context.Context, unit string, cause error) error {
+	lines, err := o.units.JournalUnit(ctx, unit, startupJournalLines)
+	if err != nil {
+		o.logf("reconcile: %s: reading journal after a startup exit: %v", unit, err)
+		lines = nil
+	}
+	if len(lines) == 0 {
+		return fmt.Errorf("units: application unit %s exited during startup: %v", unit, cause)
+	}
+	tail := make([]string, len(lines))
+	for i, l := range lines {
+		tail[i] = truncateLine(l, startupJournalLineMax)
+	}
+	return fmt.Errorf("units: application unit %s exited during startup; last %d journal lines:\n%s",
+		unit, len(tail), strings.Join(tail, "\n"))
+}
+
+// truncateLine caps a journal line at max runes so one runaway line cannot fill
+// the deployment record. max <= 0 means no cap.
+func truncateLine(s string, max int) string {
+	if max <= 0 {
+		return s
+	}
+	runes := []rune(s)
+	if len(runes) <= max {
+		return s
+	}
+	return string(runes[:max]) + "… (truncated)"
 }
 
 // fail tears down whatever this Up started and records the failure. Stopping

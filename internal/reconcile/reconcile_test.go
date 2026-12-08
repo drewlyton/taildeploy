@@ -100,6 +100,17 @@ type fakeUnits struct {
 	// would; a test can seed entries directly to model a unit that survived a
 	// daemon restart.
 	activeUnits map[string]bool
+
+	// exitOnRunApp models an application that exits the moment it starts: RunApp
+	// leaves its unit not-active and opens no port, exactly what a --collect
+	// transient unit looks like once its process has failed. noListen keeps the
+	// unit active but opens no port, modelling an application that runs yet
+	// never answers. journalByUnit is what JournalUnit returns, the stopped
+	// unit's last words.
+	exitOnRunApp   bool
+	noListen       bool
+	journalByUnit  []string
+	journalUnitErr error
 }
 
 var _ units.Manager = (*fakeUnits)(nil)
@@ -122,13 +133,18 @@ func (f *fakeUnits) RunApp(ctx context.Context, s units.AppSpec) error {
 		return f.runAppErr
 	}
 	unit := s.UnitName()
+	if f.exitOnRunApp {
+		// The process exited at once: the unit is gone and nothing listens.
+		f.activeUnits[unit] = false
+		return nil
+	}
 	f.activeUnits[unit] = true
 	if ln, ok := f.listeners[unit]; ok {
 		_ = ln.Close()
 		delete(f.listeners, unit)
 	}
 	port := s.Env["PORT0"]
-	if port == "" {
+	if port == "" || f.noListen {
 		return nil
 	}
 	ln, err := net.Listen("tcp", "127.0.0.1:"+port)
@@ -172,6 +188,9 @@ func (f *fakeUnits) Active(ctx context.Context, unit string) (bool, error) {
 }
 func (f *fakeUnits) Journal(ctx context.Context, unit string, lines int) ([]string, error) {
 	return nil, nil
+}
+func (f *fakeUnits) JournalUnit(ctx context.Context, unit string, lines int) ([]string, error) {
+	return f.journalByUnit, f.journalUnitErr
 }
 func (f *fakeUnits) Remove(ctx context.Context, unit string) error { return nil }
 
@@ -687,6 +706,134 @@ func TestUpNodeNeverReadyLeavesFailedAndStartsNoApp(t *testing.T) {
 	}
 	if n.downCalls == 0 {
 		t.Error("nodes.Down not called: the half-started node was left running")
+	}
+}
+
+// TestUpAppExitsDuringStartupFailsFastWithJournalTail pins the incident fix:
+// when the application unit stops during startup, Up stops waiting at once
+// instead of probing out the timeout, and the recorded failure carries the
+// application's journal tail — the cause — rather than the connection-refused
+// symptom. The unit is started by a --collect transient systemd-run, so its
+// InvocationID is gone by the time it is inspected; the tail must come from the
+// by-unit read.
+func TestUpAppExitsDuringStartupFailsFastWithJournalTail(t *testing.T) {
+	gitAvailable(t)
+	ctx := context.Background()
+
+	stateDir := t.TempDir()
+	repoURL := newSourceRepo(t, t.TempDir())
+	cfg := &config.Config{StateDir: stateDir}
+	u := newFakeUnits()
+	defer u.closeAll()
+	u.exitOnRunApp = true
+	u.journalByUnit = []string{
+		"Started taildeploy-app-main-app.service",
+		"failed to create mock OIDC listener: listen tcp 127.0.0.1:31602: bind: address already in use",
+		"taildeploy-app-main-app.service: Main process exited, code=exited, status=1/FAILURE",
+	}
+	n := &fakeNodes{}
+	o, st, _ := newTestOrchestrator(t, cfg, u, n, processRepo(repoURL))
+	o.readinessTimeout = 5 * time.Second
+
+	start := time.Now()
+	_, err := o.Up(ctx, "app", "main", "")
+	elapsed := time.Since(start)
+	if err == nil {
+		t.Fatal("Up succeeded, want failure when the app exits during startup")
+	}
+	if !strings.Contains(err.Error(), "exited during startup") {
+		t.Fatalf("Up err = %v, want it to name the startup exit", err)
+	}
+	if strings.Contains(err.Error(), "not ready within") {
+		t.Fatalf("Up err = %v, want the exit's cause, not the probe timeout", err)
+	}
+	if !strings.Contains(err.Error(), "address already in use") {
+		t.Fatalf("Up err = %v, want the journal tail", err)
+	}
+	if !strings.Contains(err.Error(), "status=1/FAILURE") {
+		t.Fatalf("Up err = %v, want the exit status from the journal", err)
+	}
+	if elapsed >= o.readinessTimeout {
+		t.Fatalf("Up took %v, want it to fail fast rather than wait out %v", elapsed, o.readinessTimeout)
+	}
+
+	rec, gerr := st.Get("app-main")
+	if gerr != nil {
+		t.Fatalf("Get after failure: %v", gerr)
+	}
+	if rec.State != store.StateFailed {
+		t.Errorf("state = %q, want %q", rec.State, store.StateFailed)
+	}
+	if !strings.Contains(rec.Error, "address already in use") {
+		t.Errorf("recorded error = %q, want the journal tail in it", rec.Error)
+	}
+}
+
+// TestUpAppStaysRunningButNeverListensTimesOut is the other half: a unit that
+// stays active but never answers is still a timeout, and the message keeps
+// today's shape rather than claiming the unit exited.
+func TestUpAppStaysRunningButNeverListensTimesOut(t *testing.T) {
+	gitAvailable(t)
+	ctx := context.Background()
+
+	stateDir := t.TempDir()
+	repoURL := newSourceRepo(t, t.TempDir())
+	cfg := &config.Config{StateDir: stateDir}
+	u := newFakeUnits()
+	defer u.closeAll()
+	u.noListen = true
+	n := &fakeNodes{}
+	o, st, _ := newTestOrchestrator(t, cfg, u, n, processRepo(repoURL))
+	o.readinessTimeout = 200 * time.Millisecond
+
+	_, err := o.Up(ctx, "app", "main", "")
+	if err == nil {
+		t.Fatal("Up succeeded, want a timeout")
+	}
+	if !strings.Contains(err.Error(), "not ready within") {
+		t.Fatalf("Up err = %v, want the timeout message for a running unit that never listens", err)
+	}
+	if strings.Contains(err.Error(), "exited during startup") {
+		t.Fatalf("Up err = %v, want no exit claim for a unit that is still active", err)
+	}
+
+	rec, gerr := st.Get("app-main")
+	if gerr != nil {
+		t.Fatalf("Get after failure: %v", gerr)
+	}
+	if rec.State != store.StateFailed {
+		t.Errorf("state = %q, want %q", rec.State, store.StateFailed)
+	}
+}
+
+// TestUpAppBecomesReady is the happy path: a listening unit goes live and no
+// failure is recorded.
+func TestUpAppBecomesReady(t *testing.T) {
+	gitAvailable(t)
+	ctx := context.Background()
+
+	stateDir := t.TempDir()
+	repoURL := newSourceRepo(t, t.TempDir())
+	cfg := &config.Config{StateDir: stateDir}
+	u := newFakeUnits()
+	defer u.closeAll()
+	n := &fakeNodes{}
+	o, st, _ := newTestOrchestrator(t, cfg, u, n, processRepo(repoURL))
+	o.readinessTimeout = 2 * time.Second
+
+	rec, err := o.Up(ctx, "app", "main", "")
+	if err != nil {
+		t.Fatalf("Up: %v", err)
+	}
+	if rec.State != store.StateLive {
+		t.Errorf("state = %q, want %q", rec.State, store.StateLive)
+	}
+	stored, gerr := st.Get("app-main")
+	if gerr != nil {
+		t.Fatalf("Get: %v", gerr)
+	}
+	if stored.State != store.StateLive || stored.Error != "" {
+		t.Errorf("stored = %+v, want live with no error", stored)
 	}
 }
 

@@ -26,6 +26,9 @@ func (fakeManager) Active(context.Context, string) (bool, error) {
 func (fakeManager) Journal(context.Context, string, int) ([]string, error) {
 	return nil, nil
 }
+func (fakeManager) JournalUnit(context.Context, string, int) ([]string, error) {
+	return nil, nil
+}
 func (fakeManager) Follow(context.Context, string, int, func(string) error) error {
 	return nil
 }
@@ -64,7 +67,44 @@ func TestFollowArgs(t *testing.T) {
 	}
 }
 
-// TestFollowReturnsNilWhenInvocationEmpty pins that a unit with no invocation
+// TestJournalArgs pins the one difference between the two journal reads: the
+// invocation-scoped Journal always filters by _SYSTEMD_INVOCATION_ID, and the
+// by-unit JournalUnit never does. If JournalUnit grew a filter it could no
+// longer read a stopped deployment's log; if Journal lost its filter it could
+// report a node's stale "ready: " line.
+func TestJournalArgs(t *testing.T) {
+	tests := []struct {
+		name         string
+		unit         string
+		invocationID string
+		tail         int
+		want         []string
+	}{
+		{
+			name:         "invocation-scoped with tail",
+			unit:         "myapp-app",
+			invocationID: "inv-1",
+			tail:         50,
+			want:         []string{"--user", "-u", "myapp-app", "-o", "cat", "_SYSTEMD_INVOCATION_ID=inv-1", "-n", "50"},
+		},
+		{
+			name:         "by unit, no filter, no tail",
+			unit:         "myapp-app",
+			invocationID: "",
+			tail:         0,
+			want:         []string{"--user", "-u", "myapp-app", "-o", "cat"},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := journalArgs(tc.unit, tc.invocationID, tc.tail)
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("journalArgs(%q, %q, %d) = %v, want %v", tc.unit, tc.invocationID, tc.tail, got, tc.want)
+			}
+		})
+	}
+}
+
 // id (not running) streams nothing rather than unrelated journal history.
 func TestFollowReturnsNilWhenInvocationEmpty(t *testing.T) {
 	m := &systemdManager{

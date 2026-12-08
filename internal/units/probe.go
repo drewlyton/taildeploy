@@ -2,6 +2,7 @@ package units
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -14,11 +15,31 @@ import (
 // probeInterval is how often Probe retries while waiting for readiness.
 const probeInterval = 250 * time.Millisecond
 
+// ErrUnitNotRunning reports that the application unit stopped while readiness
+// was still being waited on. The process that would listen is gone, so further
+// waiting cannot make the port answer; ProbeWhile returns at once rather than
+// polling out the timeout and reporting only the connection-refused symptom.
+var ErrUnitNotRunning = errors.New("application unit is not running")
+
+// Alive reports whether the process behind a probe is still expected to come
+// up. ProbeWhile consults it after a failed attempt: (false, nil) ends the wait
+// immediately with ErrUnitNotRunning. An error is ignored and the wait
+// continues, so a transient systemctl failure never fails a healthy start.
+type Alive func(ctx context.Context) (bool, error)
+
 // Probe waits until the application on 127.0.0.1:port answers. When health is
 // empty it dials the port — a successful TCP connection is enough — and
 // otherwise GETs the health path and accepts any 2xx or 3xx response. It polls
 // until timeout and returns an error if the application never became ready.
 func Probe(ctx context.Context, port int, health string, timeout time.Duration) error {
+	return ProbeWhile(ctx, port, health, timeout, nil)
+}
+
+// ProbeWhile is Probe with a liveness check. After every failed attempt it asks
+// alive whether the process is still expected to come up; when alive answers
+// false the wait ends at once with ErrUnitNotRunning. A nil alive is exactly
+// Probe: the wait runs the full timeout and reports the last probe error.
+func ProbeWhile(ctx context.Context, port int, health string, timeout time.Duration, alive Alive) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
@@ -41,6 +62,12 @@ func Probe(ctx context.Context, port int, health string, timeout time.Duration) 
 		}
 		if err == nil {
 			return nil
+		}
+
+		if alive != nil {
+			if ok, aerr := alive(ctx); aerr == nil && !ok {
+				return fmt.Errorf("%w (last probe: %v)", ErrUnitNotRunning, err)
+			}
 		}
 
 		select {

@@ -2,11 +2,13 @@ package units
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -115,6 +117,60 @@ func TestProbeTimeoutNon2xx3xx(t *testing.T) {
 	err := Probe(context.Background(), port, "/health", 150*time.Millisecond)
 	if err == nil {
 		t.Fatal("Probe against 500: want error, got nil")
+	}
+}
+
+// TestProbeWhileStopsWhenAliveGoesFalse pins the fail-fast half: once the
+// liveness check says the process is gone, the wait ends at once with
+// ErrUnitNotRunning instead of polling out the timeout.
+func TestProbeWhileStopsWhenAliveGoesFalse(t *testing.T) {
+	port := reserveClosedPort(t)
+	start := time.Now()
+	err := ProbeWhile(context.Background(), port, "", 10*time.Second, func(context.Context) (bool, error) {
+		return false, nil
+	})
+	if !errors.Is(err, ErrUnitNotRunning) {
+		t.Fatalf("ProbeWhile() error = %v, want ErrUnitNotRunning", err)
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("ProbeWhile waited %v, want it to stop as soon as the unit was gone", d)
+	}
+}
+
+// TestProbeWhileAliveTrueStillTimesOut pins the other half: an alive process
+// that never answers keeps Probe's ordinary timeout behaviour.
+func TestProbeWhileAliveTrueStillTimesOut(t *testing.T) {
+	port := reserveClosedPort(t)
+	err := ProbeWhile(context.Background(), port, "", 150*time.Millisecond, func(context.Context) (bool, error) {
+		return true, nil
+	})
+	if err == nil {
+		t.Fatal("ProbeWhile() = nil, want a timeout")
+	}
+	if errors.Is(err, ErrUnitNotRunning) {
+		t.Fatalf("ProbeWhile() error = %v, want the timeout error, not ErrUnitNotRunning", err)
+	}
+	if !strings.Contains(err.Error(), "not ready within") {
+		t.Fatalf("ProbeWhile() error = %v, want the not-ready message", err)
+	}
+}
+
+// TestProbeWhileAliveErrorIsIgnored pins that a transient systemctl failure in
+// the liveness check never fails an otherwise-healthy start: the wait continues
+// and the listener is still found.
+func TestProbeWhileAliveErrorIsIgnored(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer ln.Close()
+	go acceptLoop(ln)
+
+	port := ln.Addr().(*net.TCPAddr).Port
+	if err := ProbeWhile(context.Background(), port, "", 5*time.Second, func(context.Context) (bool, error) {
+		return false, errors.New("systemctl hiccup")
+	}); err != nil {
+		t.Fatalf("ProbeWhile() = %v, want nil when the port answers", err)
 	}
 }
 

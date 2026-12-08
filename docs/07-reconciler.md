@@ -18,10 +18,19 @@ every poll_interval, for each tracked, pollable deployment:
     if build failed: mark failed; leave the running release alone; continue
     stop the application unit
     start the application unit on the SAME ports
-    probe readiness
+    probe readiness; stop at once if the unit has exited
     if ready: persist commit, mark live
-    else:     mark failed
+    else:     mark failed, recording the application's journal tail
 ```
+
+Readiness is a port probe, not a fixed sleep, and it is liveness-aware: if the
+application unit has already stopped, the probe returns immediately instead of
+waiting out its timeout and reporting the connection-refused symptom. The
+failure recorded then carries the application's journal tail — read by unit name
+because a `--collect` transient unit's invocation id is already gone — so the
+cause (a bind failure, a bad flag) is on the record, not just the fact that the
+port never answered. A unit that is still running but never answers keeps the
+plain timeout message.
 
 The desired commit is read with `git ls-remote`; there is no mirror. When a
 build is needed, it fetches that one ref, at depth 1, into

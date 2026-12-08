@@ -59,7 +59,16 @@ type Manager interface {
 	// that is not loaded is an error.
 	Restart(ctx context.Context, unit string) error
 	Active(ctx context.Context, unit string) (bool, error)
+	// Journal returns the most recent lines of a unit's journal scoped to its
+	// CURRENT invocation. Use it for anything that must never see a previous
+	// run's output, such as a node's "ready: " line.
 	Journal(ctx context.Context, unit string, lines int) ([]string, error)
+	// JournalUnit returns the most recent lines of a unit's journal by unit
+	// name, with NO invocation filter. It exists for the application log of a
+	// deployment that has stopped, where the last output the unit name
+	// produced is exactly what is wanted. Never use it in place of Journal for
+	// a node's ready line (docs/00, "Journal reads are invocation-scoped").
+	JournalUnit(ctx context.Context, unit string, lines int) ([]string, error)
 	// Follow streams a unit's journal scoped to its CURRENT invocation. It
 	// emits up to tail historical lines (newest last) then follows (-f until
 	// ctx ends), calling sink once per complete line. sink errors stop the
