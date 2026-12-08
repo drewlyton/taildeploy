@@ -62,18 +62,23 @@ func TestConvergeResolvesRefAtRunTime(t *testing.T) {
 
 // TestConvergeIgnoresStatesThePollDoesNotOwn pins poll eligibility: untracked
 // records, a deliberate stop, and an in-flight operation are all left alone.
+// The commit is deliberately stale (not the ref's), so a Converge missing its
+// `pollable` guard would resolve a moved ref and call up, which this test
+// catches.
 func TestConvergeIgnoresStatesThePollDoesNotOwn(t *testing.T) {
 	ctx := context.Background()
-	o, st, u, _, _, commit := recoverFixture(t, processRepo(""))
+	o, st, u, _, _, _ := recoverFixture(t, processRepo(""))
 
-	untracked := trackedRecord("app-untracked", commit, store.StateLive)
+	const stale = "0000000000000000000000000000000000000000"
+
+	untracked := trackedRecord("app-untracked", stale, store.StateLive)
 	untracked.Tracked = false
 	seedRecord(t, st, untracked)
 
-	stopped := trackedRecord("app-stopped", commit, store.StateStopped)
+	stopped := trackedRecord("app-stopped", stale, store.StateStopped)
 	seedRecord(t, st, stopped)
 
-	building := trackedRecord("app-building", commit, store.StateBuilding)
+	building := trackedRecord("app-building", stale, store.StateBuilding)
 	seedRecord(t, st, building)
 
 	for _, name := range []string{"app-untracked", "app-stopped", "app-building"} {
@@ -181,11 +186,12 @@ func TestPollAndRecoveryDoNotReviveAStop(t *testing.T) {
 		t.Fatalf("state = %q (err %v), want stopped", rec.State, err)
 	}
 
-	// An explicit Up (reviveStopped=true) still brings it back: down-then-up.
-	if _, err := o.Up(ctx, "app", "main", "app-main"); err != nil {
-		t.Fatalf("explicit Up after stop: %v", err)
+	// An explicit revival (reviveStopped=true) still brings it back:
+	// down-then-up, via Revive.
+	if _, err := o.Revive(ctx, "app", "main", "app-main"); err != nil {
+		t.Fatalf("explicit Revive after stop: %v", err)
 	}
 	if rec, err := st.Get("app-main"); err != nil || rec.State != store.StateLive {
-		t.Fatalf("state = %q (err %v), want live after an explicit up", rec.State, err)
+		t.Fatalf("state = %q (err %v), want live after an explicit revival", rec.State, err)
 	}
 }

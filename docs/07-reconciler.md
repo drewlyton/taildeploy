@@ -37,6 +37,9 @@ re-resolves the ref. So the scheduled work is "converge this deployment to
 whatever its ref points at now", not "build this commit" — a newer commit
 supersedes an older queued one even before it runs.
 
+Builds are serialized globally — one at a time across every deployment — so a
+push storm that moves many tracked refs on one tick cannot saturate the box.
+The per-name slot lets a converge for one deployment swap while another builds.
 The node is not touched anywhere in this loop. See
 [02-architecture.md](02-architecture.md).
 
@@ -58,8 +61,15 @@ record:
   otherwise mark it stopped and stop its leftover units.
 
 A record whose repo is no longer in the allowlist cannot be re-driven and is
-recorded stopped. Recovery logs and continues past a single deployment's
-failure; one bad deployment must not stop the daemon.
+recorded stopped, with its leftover units stopped.
+
+Invariant 7 has two halves that apply to disjoint states: "anything not actually
+active is marked stopped" is the in-flight (`building`/`starting`) case, and
+"everything that should be running is started" is the `live` case. An `up` that
+finds a stopped record aborts rather than reviving it, so a stop that lands
+during a create, a redeploy, or a poll converge wins. Recovery logs and
+continues past a single deployment's failure; one bad deployment must not stop
+the daemon.
 
 ## Invariants
 
@@ -111,10 +121,14 @@ Two consequences worth internalizing:
 
 ## Interaction with the API
 
-The API writes intent; the reconciler acts on it. `POST /api/deployments` does
-not build anything itself — it writes a record and wakes the loop. That keeps
-one code path for "make this deployment live", used by creation, redeploy, and
-recovery alike.
+The API writes intent and dispatches it; the loop is the safety net. `POST
+/api/deployments` writes a `building` record synchronously, answers `201`, then
+dispatches the same "make it live" path creation uses asynchronously through the
+per-name job runner; `redeploy` does the same with a forced rebuild. Neither
+handler builds anything itself, so creation, redeploy, the poll, and recovery
+all run one code path. The poll exists so a missed trigger costs nothing: if a
+dispatch never happened, the next `poll_interval` converges the deployment
+anyway.
 
 State transitions publish to `/api/events` so the UI updates without polling
 every row. Events are a notification, not the truth; see

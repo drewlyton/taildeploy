@@ -24,6 +24,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/drewlyton/taildeploy/internal/build"
@@ -75,6 +76,11 @@ type Orchestrator struct {
 	buildsDir    string
 	logf         func(format string, a ...any)
 	onTransition func(d store.Deployment)
+
+	// buildMu serializes builds across every deployment: docs/07's "one build
+	// at a time", so a push storm that moves many refs on one poll tick cannot
+	// saturate the box. It covers the build only, not the swap.
+	buildMu sync.Mutex
 }
 
 // New builds an Orchestrator. BuildsDir defaults to <StateDir>/builds and Logf
@@ -109,6 +115,25 @@ func (o *Orchestrator) Up(ctx context.Context, repoName, ref, name string) (stor
 	if !ok {
 		return store.Deployment{}, fmt.Errorf("reconcile: unknown repo %q", repoName)
 	}
+	return o.up(ctx, repo, ref, name, false, false)
+}
+
+// Revive is Up for a deployment that was deliberately stopped. It reuses the
+// record's port block and node state, so the URL is unchanged (docs/09 "down
+// stops; it does not delete", docs/11 invariant 6).
+//
+// Up itself never revives a stop, because its callers are creation paths that
+// dispatch after writing a `building` record: a `stopped` record found there can
+// only be a concurrent stop, which wins (docs/07 invariant 2). Revive is the
+// explicit down-then-up path and therefore the only entry that may leave a
+// stopped record running. Creation refuses an existing name, so no public
+// command reaches it yet; it exists so the behaviour is real and tested rather
+// than implied.
+func (o *Orchestrator) Revive(ctx context.Context, repoName, ref, name string) (store.Deployment, error) {
+	repo, ok := o.cfg.Repo(repoName)
+	if !ok {
+		return store.Deployment{}, fmt.Errorf("reconcile: unknown repo %q", repoName)
+	}
 	return o.up(ctx, repo, ref, name, false, true)
 }
 
@@ -117,10 +142,10 @@ func (o *Orchestrator) Up(ctx context.Context, repoName, ref, name string) (stor
 // forceBuild is set), starts the node, and brings the application up behind it.
 //
 // reviveStopped says whether a record found already stopped may be brought back
-// up. An explicit Up/Redeploy (a user's down-then-up, or a retry button) sets it
-// true. The poll and recovery set it false: a deliberate stop must win even if
-// it lands in the window between their decision and this call, so they never
-// treat a stop as an invitation to redeploy.
+// up. Revive sets it true (an explicit down-then-up may). Up, Redeploy, the poll
+// and recovery set it false: a deliberate stop must win even if it lands in the
+// window between their decision and this call, so they never treat a stop as an
+// invitation to redeploy.
 func (o *Orchestrator) up(ctx context.Context, repo config.Repo, ref, name string, forceBuild, reviveStopped bool) (store.Deployment, error) {
 	name, err := o.resolveName(repo, ref, name)
 	if err != nil {
@@ -180,42 +205,14 @@ func (o *Orchestrator) up(ctx context.Context, repo config.Repo, ref, name strin
 	if !marker || forceBuild {
 		o.logf("reconcile: %s: building %s@%s", name, repo.Name, commit)
 		srcDir := filepath.Join(o.buildsDir, repo.Name, commit, "src")
-		if !marker {
-			// Docs/07 invariant 4: the .built marker is the only evidence a
-			// release is usable. Without it, a tree left behind by an
-			// interrupted build is discarded and redone, never reused. This is
-			// what lets recovery re-drive a deployment the daemon died mid-build
-			// on: the partial src is removed before the fresh checkout, so the
-			// checkout's "destination must be empty" rule is satisfied rather
-			// than turning a recoverable interruption into a permanent failure.
-			if err := os.RemoveAll(srcDir); err != nil {
-				return store.Deployment{}, o.markFailed(name, repo, ref, commit, kind, nil, existing != nil, fmt.Errorf("reconcile: discard partial checkout %s: %w", srcDir, err))
-			}
-			if err := mirror.Checkout(ctx, commit, srcDir); err != nil {
-				return store.Deployment{}, o.markFailed(name, repo, ref, commit, kind, nil, existing != nil, err)
-			}
-		}
-
-		logPath := filepath.Join(o.buildsDir, repo.Name, commit, "build.log")
-		logFile, err := os.Create(logPath)
-		if err != nil {
-			return store.Deployment{}, o.markFailed(name, repo, ref, commit, kind, nil, existing != nil, fmt.Errorf("reconcile: open build log %s: %w", logPath, err))
-		}
-		spec := build.Spec{
-			Root:    filepath.Join(o.buildsDir, repo.Name, commit),
-			Dir:     srcDir,
-			Ref:     ref,
-			Before:  effBuild.Before,
-			Command: effBuild.Command,
-			Output:  effBuild.Output,
-			Log:     logFile,
-		}
-		_, runErr := build.Run(ctx, o.buildsDir, repo.Name, commit, spec, forceBuild)
-		if closeErr := logFile.Close(); closeErr != nil {
-			o.logf("reconcile: %s: closing build log: %v", name, closeErr)
-		}
-		if runErr != nil {
-			return store.Deployment{}, o.markFailed(name, repo, ref, commit, kind, nil, existing != nil, runErr)
+		// One build at a time across every deployment: a push storm that moves
+		// many refs on one poll tick must not saturate the box. The lock covers
+		// the build; the swap below is not serialized by it.
+		o.buildMu.Lock()
+		buildErr := o.buildRelease(ctx, mirror, repo.Name, ref, commit, srcDir, effBuild, marker, forceBuild)
+		o.buildMu.Unlock()
+		if buildErr != nil {
+			return store.Deployment{}, o.markFailed(ctx, name, repo, ref, commit, kind, nil, existing != nil, buildErr)
 		}
 		builtNow = true
 	}
@@ -437,7 +434,7 @@ func (o *Orchestrator) Redeploy(ctx context.Context, name string) (store.Deploym
 	if !ok {
 		return store.Deployment{}, fmt.Errorf("reconcile: redeploy %q: unknown repo %q", name, rec.Repo)
 	}
-	return o.up(ctx, repo, rec.Ref, name, true, true)
+	return o.up(ctx, repo, rec.Ref, name, true, false)
 }
 
 // Delete tears a deployment down for good: it stops the application and node
@@ -587,14 +584,63 @@ func (o *Orchestrator) fail(ctx context.Context, name string, nodeSpec nodes.Spe
 			o.logf("reconcile: %s: stopping node after failure: %v", name, err)
 		}
 	}
-	return o.markFailed(name, repo, ref, commit, kind, block, hadRecord, cause)
+	return o.markFailed(ctx, name, repo, ref, commit, kind, block, hadRecord, cause)
+}
+
+// buildRelease discards any partial tree (when there is no .built marker) and
+// runs the build, streaming output to the commit's build.log. It is the section
+// of up guarded by the global build lock. A nonzero return leaves no marker, so
+// a later build rediscards and redoes the tree.
+func (o *Orchestrator) buildRelease(ctx context.Context, mirror git.Mirror, repoName, ref, commit, srcDir string, effBuild spec.Build, marker, forceBuild bool) error {
+	if !marker {
+		// Docs/07 invariant 4: the .built marker is the only evidence a release
+		// is usable. Without it, a tree left behind by an interrupted build is
+		// discarded and redone, never reused. This is what lets recovery re-drive
+		// a deployment the daemon died mid-build on: the partial src is removed
+		// before the fresh checkout, so the checkout's "destination must be
+		// empty" rule is satisfied rather than turning a recoverable interruption
+		// into a permanent failure.
+		if err := os.RemoveAll(srcDir); err != nil {
+			return fmt.Errorf("reconcile: discard partial checkout %s: %w", srcDir, err)
+		}
+		if err := mirror.Checkout(ctx, commit, srcDir); err != nil {
+			return err
+		}
+	}
+
+	logPath := filepath.Join(o.buildsDir, repoName, commit, "build.log")
+	logFile, err := os.Create(logPath)
+	if err != nil {
+		return fmt.Errorf("reconcile: open build log %s: %w", logPath, err)
+	}
+	bspec := build.Spec{
+		Root:    filepath.Join(o.buildsDir, repoName, commit),
+		Dir:     srcDir,
+		Ref:     ref,
+		Before:  effBuild.Before,
+		Command: effBuild.Command,
+		Output:  effBuild.Output,
+		Log:     logFile,
+	}
+	_, runErr := build.Run(ctx, o.buildsDir, repoName, commit, bspec, forceBuild)
+	if closeErr := logFile.Close(); closeErr != nil {
+		o.logf("reconcile: %s: closing build log: %v", repoName, closeErr)
+	}
+	return runErr
 }
 
 // markFailed persists state "failed" with cause, merging into an existing
 // record (never clobbering its URL) and creating one when none exists. A fail
 // write targets a terminal state, so it never needs the force flag. It returns
 // an error wrapping cause so callers surface the real failure.
-func (o *Orchestrator) markFailed(name string, repo config.Repo, ref, commit string, kind config.Kind, block []int, hadRecord bool, cause error) error {
+//
+// A cancelled context means the daemon is shutting down, not that the
+// deployment failed, so nothing is written: the record is left building or
+// starting for recovery to re-drive on the next start.
+func (o *Orchestrator) markFailed(ctx context.Context, name string, repo config.Repo, ref, commit string, kind config.Kind, block []int, hadRecord bool, cause error) error {
+	if ctx.Err() != nil {
+		return fmt.Errorf("deployment %q aborted during shutdown: %w", name, cause)
+	}
 	now := time.Now()
 	// wroteFailed records whether setFailed actually flipped the record to
 	// failed. It is false when the record was already stopped (a concurrent

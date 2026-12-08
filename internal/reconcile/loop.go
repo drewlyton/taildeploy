@@ -61,7 +61,8 @@ type Loop struct {
 	pending map[string]bool
 }
 
-// NewLoop returns a Loop with defaults applied for Interval and Logf.
+// NewLoop returns a Loop with defaults applied for Interval and Logf. Store,
+// Converger, and Runner must be non-nil; the daemon always supplies all three.
 func NewLoop(o LoopOptions) *Loop {
 	interval := o.Interval
 	if interval <= 0 {

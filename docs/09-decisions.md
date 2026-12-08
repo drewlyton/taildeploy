@@ -531,3 +531,43 @@ commit slot would force the loop to fix the commit at schedule time. Resolving
 the ref at run time gives both: the shared slot serializes across the loop and
 the API, and the work is idempotent convergence to what is true now, which is
 the reconciler's own principle.
+
+---
+
+## A converge never revives a stop; revival is explicit
+
+**Decision.** `Up` — the entry both creation paths dispatch after writing a
+`building` record — never brings a `stopped` record back, and neither do
+`Redeploy`, the poll, or recovery. The explicit down-then-up path is
+`Orchestrator.Revive`, which reuses the record's port block and node state so
+the URL is unchanged (docs/11 invariant 6).
+
+**Why.** `deploy.Create` refuses an existing name, so a create always writes
+`building` before it dispatches. If the record is `stopped` by the time the
+dispatched `up` reads it, a stop landed after the create and must win — a
+concurrent stop is never reversed by an in-flight build (docs/07 invariant 2).
+An explicit revival is a different thing: a fresh user action taken after the
+stop. No command reaches `Revive` yet (creation refuses an existing name and
+redeploy refuses `stopped`); it exists so the behaviour docs/11 requires is real
+and tested rather than implied.
+
+**Cost.** A stopped deployment cannot be brought back without deleting and
+recreating it (a new URL). That is a pre-existing consequence of creation
+refusing an existing name; `Revive` is the seam a future `resume` command would
+call.
+
+---
+
+## Builds are serialized globally
+
+**Decision.** One build at a time across every deployment, via a mutex in the
+Orchestrator that covers the checkout and build but not the swap.
+
+**Why.** docs/07's one-build-at-a-time rule: a push storm that moves many
+tracked refs on one poll tick must not saturate the box. The per-name job slot
+still lets a converge for one deployment swap while another builds; release-time
+concurrency is where the box is at risk, so that is what is bounded.
+
+**Cost.** An API create can wait behind a poll build, and vice versa. That is
+the intended bound, and the alternative — unbounded parallel builds — is what
+the rule exists to prevent.

@@ -477,6 +477,82 @@ func TestUpDiscardsPartialCheckoutAndRebuilds(t *testing.T) {
 	}
 }
 
+// TestUpDoesNotReviveStoppedRecord pins the create-path half of docs/07
+// invariant 2: Up is the entry creation dispatches after writing a `building`
+// record, so a `stopped` record it finds can only be a concurrent stop, which
+// wins. Making Up pass reviveStopped=true makes it bring the stopped record
+// back up and this test fails.
+func TestUpDoesNotReviveStoppedRecord(t *testing.T) {
+	gitAvailable(t)
+	ctx := context.Background()
+
+	stateDir := t.TempDir()
+	repoURL := newSourceRepo(t, t.TempDir())
+	cfg := &config.Config{StateDir: stateDir, Repos: []config.Repo{processRepo(repoURL)}}
+	u := newFakeUnits()
+	defer u.closeAll()
+	n := &fakeNodes{active: true}
+	o, st, _ := newTestOrchestrator(t, cfg, u, n)
+
+	commit := runGit(t, repoURL, "rev-parse", "HEAD")
+	seedRecord(t, st, trackedRecord("app-main", commit, store.StateStopped))
+
+	if _, err := o.Up(ctx, "app", "main", "app-main"); !errors.Is(err, errConcurrentStop) {
+		t.Fatalf("Up err = %v, want errConcurrentStop", err)
+	}
+	if len(u.runAppCalls) != 0 {
+		t.Errorf("RunApp called %d times, want 0: a create path must not revive a stop", len(u.runAppCalls))
+	}
+	rec, err := st.Get("app-main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.State != store.StateStopped {
+		t.Errorf("state = %q, want stopped", rec.State)
+	}
+}
+
+// TestUpBuildFailureLeavesRunningReleaseAlone pins docs/07 invariant 1 at the
+// unit seam: a build failure over a live record must not stop the running
+// release. Stopping the app before (or instead of) checking the build makes
+// this fail.
+func TestUpBuildFailureLeavesRunningReleaseAlone(t *testing.T) {
+	gitAvailable(t)
+	ctx := context.Background()
+
+	stateDir := t.TempDir()
+	repoURL := newSourceRepo(t, t.TempDir())
+	cfg := &config.Config{StateDir: stateDir, Repos: []config.Repo{processRepo(repoURL)}}
+	u := newFakeUnits()
+	defer u.closeAll()
+	n := &fakeNodes{active: true}
+	o, st, _ := newTestOrchestrator(t, cfg, u, n)
+
+	commit := runGit(t, repoURL, "rev-parse", "HEAD")
+	rec := trackedRecord("app-main", commit, store.StateLive)
+	rec.Build = spec.Build{Command: []string{"false"}} // the record's own build fails
+	seedRecord(t, st, rec)
+	u.activeUnits[appUnit("app-main")] = true // the running release is up
+
+	if _, err := o.Up(ctx, "app", "main", "app-main"); err == nil {
+		t.Fatal("Up succeeded, want the build to fail")
+	}
+
+	got, err := st.Get("app-main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != store.StateFailed {
+		t.Errorf("state = %q, want failed", got.State)
+	}
+	if !u.activeUnits[appUnit("app-main")] {
+		t.Error("the running release was taken down by a failed build (docs/07 invariant 1)")
+	}
+	if len(u.stopped) != 0 {
+		t.Errorf("Stop called on %v, want none: build before swap", u.stopped)
+	}
+}
+
 func TestUpBuildFailureLeavesFailedAndStartsNothing(t *testing.T) {
 	gitAvailable(t)
 	ctx := context.Background()
@@ -514,6 +590,62 @@ func TestUpBuildFailureLeavesFailedAndStartsNothing(t *testing.T) {
 	}
 	if build.Exists(filepath.Join(stateDir, "builds"), "app", rec.Commit) {
 		t.Error(".built marker exists after a failed build")
+	}
+}
+
+// TestUpShutdownDoesNotWriteFailed pins that a cancellation (the daemon
+// shutting down) does not strand a deployment as failed. The build is killed
+// mid-flight, which without the shutdown guard in markFailed writes failed with
+// the new commit and leaves the poll permanently stalled on it. The record must
+// be left as it was so recovery re-drives it.
+func TestUpShutdownDoesNotWriteFailed(t *testing.T) {
+	gitAvailable(t)
+
+	stateDir := t.TempDir()
+	repoURL := newSourceRepo(t, t.TempDir())
+	cfg := &config.Config{StateDir: stateDir, Repos: []config.Repo{processRepo(repoURL)}}
+	u := newFakeUnits()
+	defer u.closeAll()
+	n := &fakeNodes{active: true}
+	o, st, _ := newTestOrchestrator(t, cfg, u, n)
+
+	commit := runGit(t, repoURL, "rev-parse", "HEAD")
+	rec := trackedRecord("app-main", commit, store.StateLive)
+	rec.Build = spec.Build{Command: []string{"sh", "-c", "touch started && exec sleep 30"}}
+	seedRecord(t, st, rec)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		_, _ = o.Up(ctx, "app", "main", "app-main")
+		close(done)
+	}()
+
+	// Wait for the build command to start, then cancel as a shutdown would.
+	started := filepath.Join(stateDir, "builds", "app", commit, "src", "started")
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if _, err := os.Stat(started); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			cancel()
+			t.Fatal("the build never started")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	<-done
+
+	got, err := st.Get("app-main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State == store.StateFailed {
+		t.Fatalf("a shutdown during a build wrote failed; the record must be left for recovery")
+	}
+	if got.State != store.StateLive {
+		t.Errorf("state = %q, want unchanged live", got.State)
 	}
 }
 
@@ -649,7 +781,12 @@ func TestUpUsesRecordBuildAndRun(t *testing.T) {
 	}
 }
 
-func TestDownThenUpReusesPortBlockAndURL(t *testing.T) {
+// TestReviveAfterDownReusesPortBlockAndURL pins docs/11 invariant 6 via the
+// explicit revival entry: after a deliberate stop, Revive reuses the stored URL
+// and port block. Up itself deliberately does NOT revive a stop (see
+// TestUpDoesNotReviveStoppedRecord), because its callers are creation paths
+// where a stop that landed must win (docs/07 invariant 2).
+func TestReviveAfterDownReusesPortBlockAndURL(t *testing.T) {
 	gitAvailable(t)
 	ctx := context.Background()
 
@@ -682,15 +819,15 @@ func TestDownThenUpReusesPortBlockAndURL(t *testing.T) {
 		t.Fatalf("ports kept after Down = %v (ok=%v), want %v", assigned, ok, d1.Ports)
 	}
 
-	d2, err := o.Up(ctx, "app", "main", "")
+	d2, err := o.Revive(ctx, "app", "main", "")
 	if err != nil {
-		t.Fatalf("second Up: %v", err)
+		t.Fatalf("Revive after Down: %v", err)
 	}
 	if d2.URL != d1.URL {
-		t.Errorf("URL after re-Up = %q, want %q", d2.URL, d1.URL)
+		t.Errorf("URL after revival = %q, want %q", d2.URL, d1.URL)
 	}
 	if !reflect.DeepEqual(d2.Ports, d1.Ports) {
-		t.Errorf("ports after re-Up = %v, want %v", d2.Ports, d1.Ports)
+		t.Errorf("ports after revival = %v, want %v", d2.Ports, d1.Ports)
 	}
 	if n.upCalls != 2 {
 		t.Errorf("nodes.Up called %d times, want 2 (node was stopped, then restarted)", n.upCalls)

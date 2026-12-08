@@ -65,9 +65,10 @@ func (o *Orchestrator) Converge(ctx context.Context, name string) (store.Deploym
 		return d, fmt.Errorf("reconcile: converge %q: unknown repo %q", name, d.Repo)
 	}
 
-	// One ls-remote against the remote (not the mirror): the desired commit.
-	// A URL-only Mirror is enough — Resolve asks the remote directly and never
-	// needs the local object store.
+	// Resolve the ref against the remote (not the mirror) to get the desired
+	// commit. A URL-only Mirror is enough: Resolve asks the remote directly and
+	// never needs the local object store. (Resolve may issue one ls-remote per
+	// candidate, so up to two for a bare branch name.)
 	sha, err := git.Mirror{URL: repo.URL}.Resolve(ctx, d.Ref)
 	if err != nil {
 		return d, fmt.Errorf("reconcile: converge %q: resolve %s: %w", name, d.Ref, err)
