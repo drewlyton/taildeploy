@@ -13,6 +13,7 @@ A driven, throwaway proof of the Phase 1 exit criterion: `taildeploy up <repo>
 | `taildeploy.toml` | The committed config **template**, placeholders only. `run.sh` resolves it into `.state/taildeploy.toml`. |
 | `run.sh` | The driver: build the daemon, stand up the fixture, deploy, prove the app serves locally, tear down, prove the units are gone. |
 | `run-api.sh` | The Phase 2 driver: `serve`, then the whole API contract with `curl` — async create (201), live state watching over `/api/events`, logs, restart/redeploy/stop, delete, and deployments surviving the daemon. |
+| `run-poll.sh` | The Phase 3 driver: poll a tracked ref and swap without changing the URL, prove a failed build leaves the working release up, then kill the daemon mid-build and prove recovery converges. |
 
 Everything under `.state/` and `local/` is generated at run time and
 gitignored. Real auth-key paths and the throwaway repo URL exist only in
@@ -31,6 +32,32 @@ gitignored. Real auth-key paths and the throwaway repo URL exist only in
 5. `taildeploy down <name>` stops the app and node units; `run.sh` fails if
    either stays active.
 
+### What `run-poll.sh` adds (Phase 3)
+
+`run-poll.sh` drives the reconciler over the same fixture, with
+`poll_interval = "2s"` injected into the resolved config and a deliberately slow
+build (`sh -c 'sleep 3 && node build.mjs'`) so a rebuild has an observable
+window. It proves the Phase 3 exit criterion in
+[docs/01-plan.md](../../docs/01-plan.md):
+
+1. A created `main` deployment is live; its URL and commit are recorded.
+2. Pushing a new revision to the bare repo's `main` is picked up by the poll
+   loop within `poll_interval`: the deployment rebuilds, the URL is byte-for-byte
+   unchanged, and `127.0.0.1:<PORT0>` serves the new revision. The URL is read
+   from the node once and never recomputed.
+3. Pushing a commit that breaks the build reaches `state == "failed"` while the
+   app unit `taildeploy-<name>-app` stays active and keeps serving the last good
+   revision — docs/07 invariant 1 (build before swap).
+4. Pushing a fix, then killing the daemon (`SIGKILL`) mid-build of the newest
+   commit leaves the record in `building`. On restart, recovery must converge it
+   back to `live` at the newest commit, with the URL still byte-identical and
+   the newest revision served, rather than stranding a stale in-flight state.
+
+Because the poll loop's converge swaps via `starting` (not `building`), the
+script forces the mid-build snapshot through the API's `redeploy`, which is what
+marks a rebuild `building`; the commit being built and the on-disk record are
+otherwise the same as a poll-driven rebuild.
+
 ## How to run it
 
 ```sh
@@ -44,6 +71,7 @@ export TAILDEPLOY_AUTH_KEY_FILE=/path/outside/the/repo/authkey
 hack/e2e/run.sh                      # deploys fixture @ feature/x
 hack/e2e/run.sh fixture main         # deploy the other branch
 TAILDEPLOY_E2E_STUB=1 hack/e2e/run-api.sh   # Phase 2 API, offline (tssp stubbed)
+TAILDEPLOY_E2E_STUB=1 hack/e2e/run-poll.sh  # Phase 3 reconciler, offline
 ```
 
 Optional overrides for tags or anything else the template does not cover: drop
