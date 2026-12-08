@@ -19,6 +19,7 @@ every poll_interval, for each tracked, pollable deployment:
     stop the application unit
     start the application unit on the SAME ports
     probe readiness; stop at once if the unit has exited
+    assert the app is not listening outside its block
     if ready: persist commit, mark live
     else:     mark failed, recording the application's journal tail
 ```
@@ -60,6 +61,27 @@ The per-name slot lets a converge for one deployment swap while another builds.
 The loop never recreates the node: it reuses the running one, or restarts the
 same unit against the same stable state directory, so the URL does not change.
 See [02-architecture.md](02-architecture.md).
+
+## The block is asserted, not trusted
+
+Once the application has answered, its listening sockets have settled, so the
+reconciler reads the TCP ports its unit is listening on and fails the
+deployment if any is inside another deployment's block or below the allocator's
+floor (`ports.MinPort`), which taildeploy can never have handed out. The check
+goes through the unit's **cgroup**, not its `MainPID`, so a helper the
+application spawned counts as part of the unit, and each socket is attributed
+by inode, so one deployment's listeners are never read as another's (all units
+share the host's network namespace). Anything else outside the block — an
+OS-assigned ephemeral port in particular, which several applications bind with
+no flag controlling it — is normal and is only logged.
+
+This is what turns a hardcoded listening port into a named failure instead of a
+later symptom. Only one flag is templated from the allocation, so an
+application with a fixed port collides with another deployment and the node
+never sees it; the check surfaces it at the one moment the cause is visible
+rather than as a connection-refused timeout. The enumeration itself is
+best-effort: if the unit's sockets cannot be read, the check is skipped and
+logged rather than failing a healthy deployment.
 
 ## Recovery
 
@@ -114,6 +136,13 @@ Carry them over rather than rediscovering them.
 7. **Recover on start.** Anything not actually active is marked stopped, and
    everything that should be running is started. A restart of the daemon must
    leave the system converged, not merely alive.
+8. **A deployment may only bind its own block.** After readiness, every
+   listening socket is checked against the block and the allocator's floor. A
+   socket inside another deployment's block, or below the floor, fails the
+   deployment loudly — named port, named block, named unit. An ephemeral port
+   outside the block is normal and only logged. The block is the whole story for
+   a deployment; a port outside it is a real conflict or a hardcoded port, and
+   either must surface at start rather than as a timeout later.
 
 ## Triggers
 

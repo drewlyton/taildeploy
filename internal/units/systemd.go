@@ -17,6 +17,14 @@ type systemdManager struct {
 	// unit's InvocationID. It is the seam that lets Follow's "no invocation ->
 	// no stream" behaviour be tested without systemd.
 	showInvocation func(ctx context.Context, unit string) string
+
+	// showCgroup, when non-nil, overrides the systemctl call that reads a
+	// unit's MainPID and ControlGroup for Listeners. procRoot and cgroupRoot
+	// override the filesystems that read consults. All three are seams for
+	// Listeners' tests; production leaves them nil/empty.
+	showCgroup func(ctx context.Context, unit string) (mainPID int, cgroup string, err error)
+	procRoot   string
+	cgroupRoot string
 }
 
 // NewSystemd returns the real Manager backed by systemd. Tests use a fake

@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -381,6 +382,16 @@ func (o *Orchestrator) up(ctx context.Context, repo repos.Repo, ref, name string
 		return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, built, block, existing != nil, probeErr)
 	}
 
+	// Step 9b: the application has answered, so its listening sockets have
+	// settled. A socket inside another deployment's block, or one below the
+	// allocator's floor, is never legitimate — taildeploy could not have handed
+	// it out — so the deployment fails. Any other outside socket, an OS-assigned
+	// ephemeral port in particular, is normal for many applications and is only
+	// logged.
+	if err := o.assertListenersInBlock(ctx, name, appUnit, block); err != nil {
+		return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, built, block, existing != nil, err)
+	}
+
 	// Step 10: live.
 	liveNow := time.Now()
 	live, err := o.store.Update(name, false, func(cur *store.Deployment) error {
@@ -673,6 +684,149 @@ func truncateLine(s string, max int) string {
 		return s
 	}
 	return string(runes[:max]) + "… (truncated)"
+}
+
+// listenerViolation is one listening port the application may not hold, with
+// the reason, ready to be named in a failure message.
+type listenerViolation struct {
+	port   int
+	reason string
+}
+
+// assertListenersInBlock fails a deployment that is listening on a port it
+// cannot own: one inside another deployment's allocated block (a real
+// cross-deployment conflict) or one below the allocator's floor, which
+// taildeploy can never have handed out (a hardcoded port). Every other outside
+// port — OS-assigned ephemeral ports in particular — is normal for many
+// applications, so it is logged and left alone rather than failing a healthy
+// deployment.
+//
+// A read failure is not a deployment failure: if the unit's sockets cannot be
+// enumerated, this logs and returns nil. The other deployments' blocks come
+// from the same port database the allocator uses, so this sees the live
+// allocation rather than a snapshot taken elsewhere.
+func (o *Orchestrator) assertListenersInBlock(ctx context.Context, name, unit string, block []int) error {
+	listening, err := o.units.Listeners(ctx, unit)
+	if err != nil {
+		o.logf("reconcile: %s: could not read listening ports; skipping the port-block check: %v", unit, err)
+		return nil
+	}
+	if len(listening) == 0 {
+		return nil
+	}
+
+	own := make(map[int]bool, len(block))
+	for _, p := range block {
+		own[p] = true
+	}
+	if violations := listenerViolations(listening, own, o.otherBlocks(name), ports.MinPort); len(violations) > 0 {
+		return listenerBlockError(unit, block, violations)
+	}
+	if outside := outsidePorts(listening, own); len(outside) > 0 {
+		o.logf("reconcile: %s: listening outside its allocated port block %s (allowed; an OS-assigned ephemeral port is normal): %s",
+			unit, portRange(block), joinPorts(outside))
+	}
+	return nil
+}
+
+// otherBlocks returns every deployment's port block except name's, keyed by
+// deployment name. The blocks come from the allocator's live database. A nil
+// allocator (a hand-built Orchestrator in a test) has no other blocks.
+func (o *Orchestrator) otherBlocks(name string) map[string][]int {
+	if o.ports == nil {
+		return nil
+	}
+	snapshot := o.ports.Snapshot()
+	others := make(map[string][]int, len(snapshot))
+	for n, b := range snapshot {
+		if n == name {
+			continue
+		}
+		others[n] = b
+	}
+	return others
+}
+
+// listenerViolations returns the listening ports that are unambiguously wrong:
+// a port inside another deployment's block, or one below the allocator's floor.
+// own are the deployment's own ports, which are never a violation; a port in
+// own wins over any other classification. The result is sorted by port so a
+// message is deterministic.
+func listenerViolations(listening []int, own map[int]bool, others map[string][]int, floor int) []listenerViolation {
+	owner := map[int]string{}
+	ownerBlock := map[int][]int{}
+	for n, b := range others {
+		for _, p := range b {
+			owner[p] = n
+			ownerBlock[p] = b
+		}
+	}
+	seen := map[int]bool{}
+	var out []listenerViolation
+	for _, p := range listening {
+		if seen[p] || own[p] {
+			continue
+		}
+		seen[p] = true
+		if n, ok := owner[p]; ok {
+			out = append(out, listenerViolation{p, fmt.Sprintf("inside deployment %q's allocated port block %s", n, portRange(ownerBlock[p]))})
+			continue
+		}
+		if p < floor {
+			out = append(out, listenerViolation{p, fmt.Sprintf("below the allocator's floor of %d", floor)})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].port < out[j].port })
+	return out
+}
+
+// outsidePorts returns the ports that are not in the deployment's own block,
+// deduplicated and sorted.
+func outsidePorts(listening []int, own map[int]bool) []int {
+	seen := map[int]bool{}
+	var out []int
+	for _, p := range listening {
+		if own[p] || seen[p] {
+			continue
+		}
+		seen[p] = true
+		out = append(out, p)
+	}
+	sort.Ints(out)
+	return out
+}
+
+// portRange renders a contiguous block as "first-last" (the allocator hands out
+// contiguous blocks), so a message names the whole block rather than one port.
+func portRange(block []int) string {
+	if len(block) == 0 {
+		return "(none)"
+	}
+	return fmt.Sprintf("%d-%d", block[0], block[len(block)-1])
+}
+
+func joinPorts(listening []int) string {
+	parts := make([]string, len(listening))
+	for i, p := range listening {
+		parts[i] = strconv.Itoa(p)
+	}
+	return strings.Join(parts, ", ")
+}
+
+// listenerBlockError turns the violations into a self-explanatory failure: the
+// application unit, every offending socket with its reason, and the rule with
+// the deployment's own block for contrast.
+func listenerBlockError(unit string, block []int, v []listenerViolation) error {
+	if len(v) == 1 {
+		return fmt.Errorf("units: application unit %s is listening on port %d, which is %s; a deployment may only bind its own allocated block %s",
+			unit, v[0].port, v[0].reason, portRange(block))
+	}
+	parts := make([]string, len(v))
+	for i, x := range v {
+		parts[i] = fmt.Sprintf("%d (%s)", x.port, x.reason)
+	}
+	return fmt.Errorf("units: application unit %s is listening on ports %s; a deployment may only bind its own allocated block %s",
+		unit, strings.Join(parts, ", "), portRange(block))
 }
 
 // fail tears down whatever this Up started and records the failure. Stopping

@@ -739,3 +739,45 @@ concurrency is where the box is at risk, so that is what is bounded.
 **Cost.** An API create can wait behind a poll build, and vice versa. That is
 the intended bound, and the alternative — unbounded parallel builds — is what
 the rule exists to prevent.
+
+---
+
+## A deployment may only bind its own allocated block
+
+**Decision.** After the application answers its readiness probe, the reconciler
+reads the TCP ports the unit's processes are listening on and fails the
+deployment if any socket is inside **another deployment's** allocated block or
+**below the allocator's floor** (`ports.MinPort`), which taildeploy can never
+have handed out. Everything else outside the block — an OS-assigned ephemeral
+port in particular — is logged on one line and tolerated. The discovery is
+behind the `internal/units` seam (`Manager.Listeners`), reads the unit's
+**cgroup** so a helper the application spawned counts, and attributes each
+socket by inode so one deployment's listeners are never read as another's (all
+units share the host's network namespace, so `/proc/<pid>/net/tcp` alone lists
+every deployment's sockets). A failed enumeration is logged and the check is
+skipped: a read must never fail a healthy deployment.
+
+**Why.** The port block is supposed to be the whole story for a deployment, but
+only `-addr`-style flags are templated from the allocation, so an application
+that binds a hardcoded listening port collides with another deployment and
+nothing says so. On one host, a second `devcontrol` failed with `127.0.0.1:20001
+not ready within 30s: connect: connection refused`; the real cause was `listen
+tcp 127.0.0.1:31602: bind: address already in use` — its own fixed port, outside
+its block, held by another deployment. Asserting at start turns that into a
+message that names the offending port, the block, and the unit, at the one
+moment the cause is visible.
+
+**Why assert, not trust.** A deployment listening outside its block cannot be
+fronted correctly by its node, and the failure otherwise surfaces later as an
+unrelated timeout. Failing the swap is the reconciler's own rule (docs/07
+invariant 8).
+
+**Why not the strict rule.** "Every listening socket must be inside the block"
+is wrong: a healthy `devcontrol` also binds several OS-assigned ephemeral ports
+that no flag controls, so the strict rule would fail a correct deployment. Only
+the two unambiguously-wrong cases fail, and the rest is visible in the log.
+
+**Cost.** The check runs once, at start, after readiness; a socket opened later
+is not re-checked. It reads the unit's cgroup for discovery, and the other
+deployments' blocks come from the same `ports.Allocator.Snapshot()` the
+allocator writes, so no second source of port truth is introduced.

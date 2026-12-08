@@ -32,7 +32,8 @@ func (fakeManager) JournalUnit(context.Context, string, int) ([]string, error) {
 func (fakeManager) Follow(context.Context, string, int, func(string) error) error {
 	return nil
 }
-func (fakeManager) Remove(context.Context, string) error { return nil }
+func (fakeManager) Listeners(context.Context, string) ([]int, error) { return nil, nil }
+func (fakeManager) Remove(context.Context, string) error             { return nil }
 
 func TestFollowArgs(t *testing.T) {
 	tests := []struct {

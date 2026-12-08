@@ -65,6 +65,8 @@ func (f *fakeUnits) JournalUnit(ctx context.Context, unit string, lines int) ([]
 	return nil, nil
 }
 
+func (f *fakeUnits) Listeners(ctx context.Context, unit string) ([]int, error) { return nil, nil }
+
 func (f *fakeUnits) Remove(ctx context.Context, unit string) error { return nil }
 
 func TestParseReady(t *testing.T) {

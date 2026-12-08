@@ -75,5 +75,12 @@ type Manager interface {
 	// stream and are returned. Returned via ctx.Err() when cancelled; nil at
 	// natural end.
 	Follow(ctx context.Context, unit string, tail int, sink func(string) error) error
+	// Listeners returns the TCP ports the unit's processes have in the LISTEN
+	// state. Sockets are attributed through the unit's cgroup, not MainPID
+	// alone, so a helper the application spawned counts as part of the unit. An
+	// empty slice means the unit holds no listening socket, or none could be
+	// attributed; a non-nil error means the enumeration itself failed, which is
+	// not the same as "there is nothing listening".
+	Listeners(ctx context.Context, unit string) ([]int, error)
 	Remove(ctx context.Context, unit string) error
 }

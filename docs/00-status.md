@@ -36,8 +36,11 @@ release for a failed build), recovers on `serve` start (a `live` deployment
 whose app unit is not actually active is started from the record; a stale
 in-flight state is stopped; `stopped`/`failed` are never revived), and
 serializes releases per deployment through one `internal/jobs` slot shared by
-the loop and the API. See [07-reconciler.md](07-reconciler.md) and the Phase 3
-entries in [09-decisions.md](09-decisions.md).
+the loop and the API. It also asserts at start that a deployment binds only its
+own block: a socket inside another deployment's block, or below the allocator's
+floor, fails the deployment loudly, while an OS-assigned ephemeral port outside
+the block is only logged. See [07-reconciler.md](07-reconciler.md) and the
+Phase 3 entries in [09-decisions.md](09-decisions.md).
 
 **Phase 4 — UI, rebuilt and wired to the live API.** The React application is
 now TanStack Router + Tailwind CSS + shadcn/ui: a live deployments list, a

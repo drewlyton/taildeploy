@@ -3,11 +3,13 @@ package reconcile
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -111,6 +113,13 @@ type fakeUnits struct {
 	noListen       bool
 	journalByUnit  []string
 	journalUnitErr error
+
+	// extraPorts are listening ports Listeners reports for a unit on top of the
+	// real loopback listener RunApp opened, so a test can model an application
+	// that also binds a port of its own. listenersErr scripts an enumeration
+	// failure, which the port-block check must treat as "nothing to assert".
+	extraPorts   map[string][]int
+	listenersErr error
 }
 
 var _ units.Manager = (*fakeUnits)(nil)
@@ -119,6 +128,7 @@ func newFakeUnits() *fakeUnits {
 	return &fakeUnits{
 		listeners:   map[string]net.Listener{},
 		activeUnits: map[string]bool{},
+		extraPorts:  map[string][]int{},
 	}
 }
 
@@ -192,6 +202,25 @@ func (f *fakeUnits) Journal(ctx context.Context, unit string, lines int) ([]stri
 func (f *fakeUnits) JournalUnit(ctx context.Context, unit string, lines int) ([]string, error) {
 	return f.journalByUnit, f.journalUnitErr
 }
+
+// Listeners reports the ports the unit's real listener holds, plus any a test
+// declared in extraPorts, so the port-block check runs against a realistic
+// enumeration without systemd.
+func (f *fakeUnits) Listeners(ctx context.Context, unit string) ([]int, error) {
+	if f.listenersErr != nil {
+		return nil, f.listenersErr
+	}
+	var ports []int
+	if ln, ok := f.listeners[unit]; ok {
+		if ta, ok := ln.Addr().(*net.TCPAddr); ok {
+			ports = append(ports, ta.Port)
+		}
+	}
+	ports = append(ports, f.extraPorts[unit]...)
+	sort.Ints(ports)
+	return ports, nil
+}
+
 func (f *fakeUnits) Remove(ctx context.Context, unit string) error { return nil }
 
 func (f *fakeUnits) closeAll() {
@@ -835,6 +864,205 @@ func TestUpAppBecomesReady(t *testing.T) {
 	if stored.State != store.StateLive || stored.Error != "" {
 		t.Errorf("stored = %+v, want live with no error", stored)
 	}
+}
+
+// TestAssertListenersInBlock pins the port-block rule's boundaries. A socket
+// inside the deployment's own block is fine. An OS-assigned ephemeral port
+// outside the block is normal for many applications and must NOT fail the
+// deployment — it is logged. Only two things fail: a socket inside another
+// deployment's block (a real cross-deployment conflict) and a socket below the
+// allocator's floor (a hardcoded port taildeploy could never have handed out).
+func TestAssertListenersInBlock(t *testing.T) {
+	// The deployment's own block is fixed and high, so it never overlaps the
+	// allocator's MinPort-based allocation on a host where those ports are busy.
+	own := []int{60000, 60001}
+	const ephemeral = 41530
+
+	tests := []struct {
+		name string
+		// specs select which ports the fake reports: the deployment's own, a
+		// port in another deployment's block, an OS-assigned ephemeral port, or
+		// one below the allocator's floor.
+		specs        []string
+		listenersErr error
+		wantErr      bool
+		wantLog      bool
+	}{
+		{name: "inside the block", specs: []string{"own"}},
+		{name: "ephemeral outside the block is allowed and logged", specs: []string{"own", "ephemeral"}, wantLog: true},
+		{name: "no listeners at all"},
+		{name: "a port in another deployment's block fails", specs: []string{"own", "other"}, wantErr: true},
+		{name: "a port below the floor fails", specs: []string{"own", "below"}, wantErr: true},
+		{name: "several offenders are all named", specs: []string{"own", "other", "below"}, wantErr: true},
+		{name: "an enumeration failure is not a deployment failure", listenersErr: errors.New("systemctl exploded")},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			// A real port database, so the check reads the other deployment's
+			// block from the same Snapshot the allocator writes.
+			pa, err := ports.Open(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			other, err := pa.Block("other", 2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			below := ports.MinPort - 1
+
+			var listeners []int
+			for _, spec := range tc.specs {
+				switch spec {
+				case "own":
+					listeners = append(listeners, own[0])
+				case "other":
+					listeners = append(listeners, other[1])
+				case "ephemeral":
+					listeners = append(listeners, ephemeral)
+				case "below":
+					listeners = append(listeners, below)
+				}
+			}
+
+			u := newFakeUnits()
+			defer u.closeAll()
+			u.extraPorts["taildeploy-own-app"] = listeners
+			u.listenersErr = tc.listenersErr
+			var logs []string
+			o := &Orchestrator{units: u, ports: pa, logf: func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }}
+
+			err = o.assertListenersInBlock(context.Background(), "own", "taildeploy-own-app", own)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatal("assertListenersInBlock = nil, want a failure")
+				}
+				msg := err.Error()
+				if !strings.Contains(msg, "taildeploy-own-app") || !strings.Contains(msg, portRange(own)) {
+					t.Errorf("error %q must name the unit and the deployment's own block %s", msg, portRange(own))
+				}
+				for _, spec := range tc.specs {
+					switch spec {
+					case "other":
+						if !strings.Contains(msg, fmt.Sprintf("%d", other[1])) || !strings.Contains(msg, portRange(other)) || !strings.Contains(msg, `deployment "other"`) {
+							t.Errorf("error %q must name the other deployment's port %d and block %s", msg, other[1], portRange(other))
+						}
+					case "below":
+						if !strings.Contains(msg, fmt.Sprintf("%d", below)) || !strings.Contains(msg, fmt.Sprintf("below the allocator's floor of %d", ports.MinPort)) {
+							t.Errorf("error %q must name the below-floor port %d", msg, below)
+						}
+					}
+				}
+			} else if err != nil {
+				t.Fatalf("assertListenersInBlock = %v, want nil", err)
+			}
+
+			joined := strings.Join(logs, "\n")
+			if tc.wantLog && !strings.Contains(joined, fmt.Sprintf("%d", ephemeral)) {
+				t.Errorf("log %q does not name the outside-block port %d", joined, ephemeral)
+			}
+			if tc.listenersErr != nil && !strings.Contains(joined, "could not read listening ports") {
+				t.Errorf("log %q does not report the enumeration failure", joined)
+			}
+		})
+	}
+}
+
+// TestUpFailsWhenListeningInAnotherDeploymentBlock is the wiring test: an
+// application that answered on its block port but also holds another
+// deployment's port is stopped and recorded failed, not left live.
+func TestUpFailsWhenListeningInAnotherDeploymentBlock(t *testing.T) {
+	gitAvailable(t)
+	ctx := context.Background()
+
+	stateDir := t.TempDir()
+	repoURL := newSourceRepo(t, t.TempDir())
+	cfg := &config.Config{StateDir: stateDir}
+	u := newFakeUnits()
+	defer u.closeAll()
+	n := &fakeNodes{}
+	o, st, pa := newTestOrchestrator(t, cfg, u, n, processRepo(repoURL))
+	o.readinessTimeout = 2 * time.Second
+
+	// Another deployment already owns a port. The app's own block is allocated
+	// after it, and the app also binds the other deployment's port.
+	other, err := pa.Block("other", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.extraPorts["taildeploy-app-main-app"] = []int{other[0]}
+
+	_, err = o.Up(ctx, "app", "main", "")
+	if err == nil {
+		t.Fatal("Up succeeded, want failure for a socket in another deployment's block")
+	}
+	portText := fmt.Sprintf("listening on port %d", other[0])
+	for _, want := range []string{portText, `deployment "other"`, portRange(other), "taildeploy-app-main-app"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not contain %q", err, want)
+		}
+	}
+
+	rec, gerr := st.Get("app-main")
+	if gerr != nil {
+		t.Fatalf("Get after failure: %v", gerr)
+	}
+	if rec.State != store.StateFailed {
+		t.Errorf("state = %q, want %q", rec.State, store.StateFailed)
+	}
+	if !strings.Contains(rec.Error, portText) {
+		t.Errorf("recorded error = %q, want the offending socket named", rec.Error)
+	}
+	if !contains(u.stopped, "taildeploy-app-main-app") {
+		t.Errorf("stopped = %v, want the application unit stopped", u.stopped)
+	}
+	if n.downCalls != 1 {
+		t.Errorf("node down calls = %d, want 1 (the node this Up started is torn down)", n.downCalls)
+	}
+}
+
+// TestUpAllowsEphemeralListenerOutsideBlock guards the revised rule: an
+// application that also binds an OS-assigned ephemeral port is healthy and must
+// go live, with the port logged rather than failing the deployment.
+func TestUpAllowsEphemeralListenerOutsideBlock(t *testing.T) {
+	gitAvailable(t)
+	ctx := context.Background()
+
+	stateDir := t.TempDir()
+	repoURL := newSourceRepo(t, t.TempDir())
+	cfg := &config.Config{StateDir: stateDir}
+	u := newFakeUnits()
+	defer u.closeAll()
+	n := &fakeNodes{}
+	var logs []string
+	o, st, _ := newTestOrchestratorOpts(t, cfg, u, n, []repos.Repo{processRepo(repoURL)}, func(opts *Options) {
+		opts.Logf = func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }
+	})
+	o.readinessTimeout = 2 * time.Second
+	u.extraPorts["taildeploy-app-main-app"] = []int{41530}
+
+	rec, err := o.Up(ctx, "app", "main", "")
+	if err != nil {
+		t.Fatalf("Up: %v, want a healthy deployment with an ephemeral listener", err)
+	}
+	if rec.State != store.StateLive {
+		t.Errorf("state = %q, want %q", rec.State, store.StateLive)
+	}
+	if stored, gerr := st.Get("app-main"); gerr != nil || stored.State != store.StateLive {
+		t.Errorf("record = %+v, err = %v, want live", stored, gerr)
+	}
+	if joined := strings.Join(logs, "\n"); !strings.Contains(joined, "41530") {
+		t.Errorf("log %q does not name the outside-block port", joined)
+	}
+}
+
+func contains(hay []string, needle string) bool {
+	for _, s := range hay {
+		if s == needle {
+			return true
+		}
+	}
+	return false
 }
 
 func TestUpReusesPersistedURL(t *testing.T) {
