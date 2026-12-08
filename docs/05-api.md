@@ -81,7 +81,7 @@ POST /api/deployments
   "name": "optional-override",
   "ephemeral": true,
   "build": {"command": ["npm", "ci"]},
-  "run":   {"command": ["npm", "start"], "ports": 1, "health": "/"}
+  "run":   {"command": ["npm", "start"], "ports": 1, "health": "/", "env": {"APP_ENV": "staging"}}
 }
 ```
 
@@ -105,6 +105,8 @@ POST /api/deployments
   Use `${RELEASE}/<binary>` or `${SRC}/<script>` (see
   [04-config.md](04-config.md)). A `run.env` name that is not
   `[A-Za-z_][A-Za-z0-9_]*`, or a value with a control character, is a `422` too.
+  The UI sends `run.env` for its environment editor, and omits the key entirely
+  when every row is empty so the repo's declared env still applies.
 
 Responds `201` with the deployment in state `building`, **before the build
 starts.** A build takes minutes and this is triggered by a button; blocking on

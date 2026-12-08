@@ -1,12 +1,12 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { createRoute, useNavigate } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { LoaderCircleIcon } from 'lucide-react'
+import { LoaderCircleIcon, PlusIcon, XIcon } from 'lucide-react'
 import { rootRoute } from './__root'
 import { api, errorMessage } from '../api/client'
 import { useRefs, useRepos } from '../api/queries'
-import type { CreateDeployment } from '../api/types'
+import type { CreateDeployment, Run } from '../api/types'
 import { argv, deriveName, nameError } from '../lib/format'
 import { RefCombobox } from '../components/RefCombobox'
 import { Alert, AlertDescription, AlertTitle } from '../components/ui/alert'
@@ -30,18 +30,79 @@ import {
   SelectValue,
 } from '../components/ui/select'
 
+/** One row of the environment editor. `key` and `value` are exactly what the
+ * request would carry — never trimmed — so the client validates the bytes the
+ * server will see. */
+interface EnvRow {
+  id: number
+  key: string
+  value: string
+}
+
+/** A legal systemd `Environment=` variable name. Mirrors units.ValidEnvKey, the
+ * regexp the API's 422 for run.env is built on. */
+const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/
+
+/** A control character: a byte below 0x20, or DEL. Mirrors
+ * units.EscapeEnvironmentValue, which refuses these because systemd will not
+ * carry them in Environment=. JS code units above 0x7f are left alone, which
+ * is what the byte-wise Go check does to non-ASCII UTF-8 too. */
+const ENV_CONTROL_CHAR = /[\u0000-\u001f\u007f]/
+
+/**
+ * Why the API would refuse this row, or undefined when it would not. A row with
+ * nothing in it is not an error — it is simply not sent. A row the user has
+ * started, though, must carry both halves: a blank name would be a junk entry
+ * and a blank value would silently mean something the user did not ask for.
+ * The rules mirror units.ValidateEnv: `[A-Za-z_][A-Za-z0-9_]*` names, no
+ * repeated names, and no control character in a value.
+ */
+function envRowError(row: EnvRow, rows: EnvRow[]): string | undefined {
+  if (row.key === '' && row.value === '') return undefined
+  if (row.key === '') return 'A name is required.'
+  if (!ENV_KEY.test(row.key)) {
+    return 'A name starts with a letter or underscore and uses only letters, digits, and underscores.'
+  }
+  if (row.value === '') return 'A value is required.'
+  if (ENV_CONTROL_CHAR.test(row.value)) {
+    return 'A value cannot contain control characters.'
+  }
+  if (rows.some((other) => other.id !== row.id && other.key === row.key)) {
+    return 'This name is already used by another variable.'
+  }
+  return undefined
+}
+
+/** The request's `run.env`, built from the rows that are fully filled in. Empty
+ * rows, and any blank name or value, are left out rather than sent as an empty
+ * string, so the repo's declared env still applies to everything unnamed. */
+function envFromRows(rows: EnvRow[]): Record<string, string> | undefined {
+  const env: Record<string, string> = {}
+  let any = false
+  for (const row of rows) {
+    if (row.key === '' || row.value === '') continue
+    env[row.key] = row.value
+    any = true
+  }
+  return any ? env : undefined
+}
+
 /**
  * The "create a new deployment" form.
  *
  * Only a repository is required. Everything else has a server-side fallback, so
  * an empty field is a valid choice rather than an incomplete one: an empty
  * branch means the remote's default, empty commands mean the repo's configured
- * argv, and an empty name means the deterministic derived name. The form shows
- * the derived name live so the user can see what the URL label will be before
- * committing to it.
+ * argv, an empty name means the deterministic derived name, and no environment
+ * rows mean the repo's declared env. The form shows the derived name live so
+ * the user can see what the URL label will be before committing to it.
  *
  * `build.command` and `run.command` are argv arrays, never shell strings, so the
  * command fields are split on whitespace and the hints say so explicitly.
+ *
+ * `run.env` is validated here with the same rules the API enforces, so an
+ * illegal name or a control character is reported on the row rather than as a
+ * 422 after the request.
  */
 export function NewDeployment() {
   const navigate = useNavigate()
@@ -56,7 +117,30 @@ export function NewDeployment() {
   const [buildCommand, setBuildCommand] = useState('')
   const [startCommand, setStartCommand] = useState('')
   const [name, setName] = useState('')
+  const [envRows, setEnvRows] = useState<EnvRow[]>([])
   const [ephemeral, setEphemeral] = useState(true)
+
+  // Row ids are stable across add/remove so React keeps each input, and the
+  // user's focus, with its data; a plain index would shuffle them.
+  const nextEnvRowId = useRef(0)
+  const envErrors = envRows.map((row) => envRowError(row, envRows))
+  const envInvalid = envErrors.some((err) => err !== undefined)
+
+  const addEnvRow = () => {
+    const id = nextEnvRowId.current
+    nextEnvRowId.current += 1
+    setEnvRows((rows) => [...rows, { id, key: '', value: '' }])
+  }
+
+  const updateEnvRow = (id: number, patch: Partial<Omit<EnvRow, 'id'>>) => {
+    setEnvRows((rows) =>
+      rows.map((row) => (row.id === id ? { ...row, ...patch } : row)),
+    )
+  }
+
+  const removeEnvRow = (id: number) => {
+    setEnvRows((rows) => rows.filter((row) => row.id !== id))
+  }
 
   // The preview mirrors internal/naming so what is shown here is what the
   // daemon will store. `default` is informational: its absence never blocks a
@@ -79,7 +163,7 @@ export function NewDeployment() {
 
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (repo === '' || create.isPending || nameErr !== undefined) return
+    if (repo === '' || create.isPending || nameErr !== undefined || envInvalid) return
 
     const body: CreateDeployment = { repo, ephemeral }
     if (branch !== '') body.branch = branch
@@ -88,13 +172,21 @@ export function NewDeployment() {
     const build = argv(buildCommand)
     if (build !== undefined) body.build = { command: build }
 
-    const run = argv(startCommand)
-    if (run !== undefined) body.run = { command: run }
+    // `run.command` and `run.env` travel together: either may be omitted so the
+    // repo's configured value still applies, but when both are empty there is
+    // no `run` at all.
+    const run: Run = {}
+    const command = argv(startCommand)
+    if (command !== undefined) run.command = command
+    const env = envFromRows(envRows)
+    if (env !== undefined) run.env = env
+    if (run.command !== undefined || run.env !== undefined) body.run = run
 
     create.mutate(body)
   }
 
-  const submitDisabled = repo === '' || create.isPending || nameErr !== undefined
+  const submitDisabled =
+    repo === '' || create.isPending || nameErr !== undefined || envInvalid
 
   return (
     <div className="mx-auto w-full max-w-2xl">
@@ -217,6 +309,102 @@ export function NewDeployment() {
                 An argv, not a shell string: space-separated with one token per
                 argument. Quoting and pipes do not work. Left empty, the repo's
                 configured run command is used.
+              </p>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <Label id="env-label">Environment variables (optional)</Label>
+              <div
+                role="group"
+                aria-labelledby="env-label"
+                aria-describedby="env-hint"
+                className="flex flex-col gap-3"
+              >
+                {envRows.length > 0 && (
+                  <div className="flex flex-col gap-2">
+                    <div
+                      aria-hidden="true"
+                      className="grid grid-cols-[1fr_1fr_auto] items-center gap-2"
+                    >
+                      <span className="px-3 text-xs font-medium text-muted-foreground">
+                        Name
+                      </span>
+                      <span className="px-3 text-xs font-medium text-muted-foreground">
+                        Value
+                      </span>
+                      <span className="w-9" />
+                    </div>
+                    {envRows.map((row, i) => {
+                      const error = envErrors[i]
+                      const errorId = `env-error-${row.id}`
+                      return (
+                        <div key={row.id} className="flex flex-col gap-1">
+                          <div className="grid grid-cols-[1fr_1fr_auto] items-center gap-2">
+                            <Input
+                              className="font-mono"
+                              placeholder="APP_ENV"
+                              autoComplete="off"
+                              spellCheck={false}
+                              value={row.key}
+                              onChange={(e) =>
+                                updateEnvRow(row.id, { key: e.target.value })
+                              }
+                              aria-label={`Environment variable ${i + 1} name`}
+                              aria-invalid={error !== undefined}
+                              aria-describedby={
+                                error !== undefined ? errorId : undefined
+                              }
+                            />
+                            <Input
+                              className="font-mono"
+                              placeholder="staging"
+                              autoComplete="off"
+                              spellCheck={false}
+                              value={row.value}
+                              onChange={(e) =>
+                                updateEnvRow(row.id, { value: e.target.value })
+                              }
+                              aria-label={`Environment variable ${i + 1} value`}
+                              aria-invalid={error !== undefined}
+                              aria-describedby={
+                                error !== undefined ? errorId : undefined
+                              }
+                            />
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              aria-label={`Remove environment variable ${i + 1}`}
+                              onClick={() => removeEnvRow(row.id)}
+                            >
+                              <XIcon />
+                            </Button>
+                          </div>
+                          {error !== undefined && (
+                            <p
+                              id={errorId}
+                              role="alert"
+                              className="text-sm text-destructive"
+                            >
+                              {error}
+                            </p>
+                          )}
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+                <div>
+                  <Button type="button" variant="outline" size="sm" onClick={addEnvRow}>
+                    <PlusIcon />
+                    Add variable
+                  </Button>
+                </div>
+              </div>
+              <p id="env-hint" className="text-sm text-muted-foreground">
+                Left empty, the repo's configured environment is used. These values
+                are not secret: they are stored with the deployment and read back by
+                the API.
               </p>
             </div>
 

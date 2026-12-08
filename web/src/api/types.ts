@@ -14,6 +14,11 @@ export interface Run {
   command?: string[]
   ports?: number
   health?: string
+  /** Non-secret environment written into the application unit as
+   * `Environment=`, merged key by key with the repo's declared env (the request
+   * wins). Values are visible in this record and in `systemctl show`, so
+   * secrets belong in the deployment's env file instead. */
+  env?: Record<string, string>
 }
 
 export interface Deployment {
