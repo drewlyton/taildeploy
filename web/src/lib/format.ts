@@ -57,7 +57,7 @@ export function deriveName(
   const branchSlug = slug(normalizeRef(branch))
   const isDefault =
     branch.trim() === '' ||
-    (defaultBranch !== undefined && normalizeRef(branch) === defaultBranch)
+    (defaultBranch !== undefined && normalizeRef(branch) === normalizeRef(defaultBranch))
 
   const parts = isDefault ? [repoSlug] : [repoSlug, branchSlug]
   let name = parts.filter((p) => p !== '').join('-').replace(/^-+|-+$/g, '')
@@ -114,6 +114,3 @@ export function argv(s: string): string[] | undefined {
   return parts.length > 0 ? parts : undefined
 }
 
-export function commandLine(cmd: string[] | undefined): string {
-  return cmd === undefined ? '' : cmd.join(' ')
-}

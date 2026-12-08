@@ -26,12 +26,21 @@ export function LogPane({
   const [follow, setFollow] = useState(true)
   const [connected, setConnected] = useState(false)
   const pre = useRef<HTMLPreElement | null>(null)
+  const opened = useRef(false)
 
   useEffect(() => {
     setLines([])
     setConnected(false)
+    opened.current = false
     const source = new EventSource(logStreamUrl(name, stream))
-    source.onopen = () => setConnected(true)
+    source.onopen = () => {
+      // EventSource reconnects on its own, and the server replays `tail` on
+      // every connect. On a reconnect the replay replaces the buffer rather
+      // than appending to it, so a blip cannot duplicate the log.
+      if (opened.current) setLines([])
+      opened.current = true
+      setConnected(true)
+    }
     source.onerror = () => setConnected(false)
     source.onmessage = (ev: MessageEvent<string>) => {
       setLines((prev) => {

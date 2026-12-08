@@ -51,7 +51,7 @@ export function RefCombobox({
     // The API treats an empty branch as "use the default", so "default" is
     // represented by the empty string, not by the ref's name.
     onChange(ref)
-    setQuery(ref === defaultBranch ? '' : ref)
+    setQuery(ref)
     setOpen(false)
   }
 
@@ -69,19 +69,27 @@ export function RefCombobox({
     if (value !== '') onChange('')
   }
 
+  // Keyboard highlight covers the "Default branch" row as index 0 and the
+  // visible refs from index 1, so the default is reachable by keyboard too.
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault()
-      if (!open) setOpen(true)
-      else setHighlight((h) => Math.min(h + 1, shown.length - 1))
+      if (!open) {
+        setHighlight(0)
+        setOpen(true)
+      } else {
+        setHighlight((h) => Math.min(h + 1, shown.length))
+      }
     } else if (e.key === 'ArrowUp') {
       e.preventDefault()
       setHighlight((h) => Math.max(h - 1, 0))
     } else if (e.key === 'Enter') {
-      const ref = shown[highlight]
-      if (open && ref !== undefined) {
-        e.preventDefault()
-        choose(ref)
+      if (!open) return
+      e.preventDefault()
+      if (highlight === 0) clear()
+      else {
+        const ref = shown[highlight - 1]
+        if (ref !== undefined) choose(ref)
       }
     } else if (e.key === 'Escape') {
       setOpen(false)
@@ -103,7 +111,9 @@ export function RefCombobox({
           aria-expanded={open}
           aria-controls={listId}
           aria-autocomplete="list"
-          aria-activedescendant={open && shown[highlight] !== undefined ? `${id}-opt-${highlight}` : undefined}
+          aria-activedescendant={
+            open && canOpen ? `${id}-opt-${highlight}` : undefined
+          }
           className="pl-9 pr-9"
           placeholder={disabled ? 'Choose a repository first' : 'Filter branches…'}
           autoComplete="off"
@@ -132,12 +142,16 @@ export function RefCombobox({
         <div className="absolute z-30 mt-1 w-full overflow-hidden rounded-md border border-border bg-popover text-popover-foreground shadow-md">
           <ul id={listId} role="listbox" aria-label="Branches" className="max-h-64 overflow-y-auto p-1">
             <li
+              id={`${id}-opt-0`}
               role="option"
               aria-selected={value === ''}
               className={cn(
                 'cursor-pointer rounded-sm px-2 py-1.5 text-sm',
-                value === '' ? 'bg-accent text-accent-foreground' : 'hover:bg-accent',
+                highlight === 0
+                  ? 'bg-accent text-accent-foreground'
+                  : 'hover:bg-accent',
               )}
+              onMouseEnter={() => setHighlight(0)}
               onMouseDown={(e) => {
                 e.preventDefault()
                 clear()
@@ -153,14 +167,16 @@ export function RefCombobox({
             {shown.map((ref, i) => (
               <li
                 key={ref}
-                id={`${id}-opt-${i}`}
+                id={`${id}-opt-${i + 1}`}
                 role="option"
                 aria-selected={ref === value}
                 className={cn(
                   'cursor-pointer rounded-sm px-2 py-1.5 font-mono text-sm',
-                  i === highlight ? 'bg-accent text-accent-foreground' : 'hover:bg-accent',
+                  i + 1 === highlight
+                    ? 'bg-accent text-accent-foreground'
+                    : 'hover:bg-accent',
                 )}
-                onMouseEnter={() => setHighlight(i)}
+                onMouseEnter={() => setHighlight(i + 1)}
                 onMouseDown={(e) => {
                   e.preventDefault()
                   choose(ref)

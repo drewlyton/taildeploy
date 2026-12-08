@@ -356,9 +356,9 @@ function LoadFailure({
 }
 
 /**
- * A pointer to the log tail that answers "what failed", read from the reason
- * the API reported. It never states a cause the API did not report — an
- * unrecognised message still sends the reader to both tails.
+ * Suggests which log tail to read, heuristically, from the reason the API
+ * reported. It is a pointer, not a diagnosis: an unrecognised message still
+ * sends the reader to both tails, and the raw `error` is always shown above it.
  */
 function failureHint(error: string): string {
   const e = error.toLowerCase()
