@@ -207,10 +207,14 @@ func (o *Orchestrator) up(ctx context.Context, repo config.Repo, ref, name strin
 		srcDir := filepath.Join(o.buildsDir, repo.Name, commit, "src")
 		// One build at a time across every deployment: a push storm that moves
 		// many refs on one poll tick must not saturate the box. The lock covers
-		// the build; the swap below is not serialized by it.
-		o.buildMu.Lock()
-		buildErr := o.buildRelease(ctx, mirror, repo.Name, ref, commit, srcDir, effBuild, marker, forceBuild)
-		o.buildMu.Unlock()
+		// the build; the swap below is not serialized by it. buildRelease
+		// re-checks the marker under the lock, so two deployments of the same
+		// repo and commit do not both check out and build.
+		buildErr := func() error {
+			o.buildMu.Lock()
+			defer o.buildMu.Unlock()
+			return o.buildRelease(ctx, mirror, repo.Name, ref, commit, srcDir, effBuild, marker, forceBuild)
+		}()
 		if buildErr != nil {
 			return store.Deployment{}, o.markFailed(ctx, name, repo, ref, commit, kind, nil, existing != nil, buildErr)
 		}
@@ -592,6 +596,11 @@ func (o *Orchestrator) fail(ctx context.Context, name string, nodeSpec nodes.Spe
 // of up guarded by the global build lock. A nonzero return leaves no marker, so
 // a later build rediscards and redoes the tree.
 func (o *Orchestrator) buildRelease(ctx context.Context, mirror git.Mirror, repoName, ref, commit, srcDir string, effBuild spec.Build, marker, forceBuild bool) error {
+	// Re-check under the global lock: another deployment of the same repo at the
+	// same commit may have finished building while this call waited for it.
+	if !forceBuild && build.Exists(o.buildsDir, repoName, commit) {
+		return nil
+	}
 	if !marker {
 		// Docs/07 invariant 4: the .built marker is the only evidence a release
 		// is usable. Without it, a tree left behind by an interrupted build is
@@ -635,8 +644,11 @@ func (o *Orchestrator) buildRelease(ctx context.Context, mirror git.Mirror, repo
 // an error wrapping cause so callers surface the real failure.
 //
 // A cancelled context means the daemon is shutting down, not that the
-// deployment failed, so nothing is written: the record is left building or
-// starting for recovery to re-drive on the next start.
+// deployment failed, so nothing is written: the record is left in its prior
+// state (live/failed for a poll converge, building/starting for a recovery
+// re-drive), so the next poll or the next start re-drives it. Without this, a
+// SIGTERM mid-build wrote failed at the new commit and the poll's commit check
+// then never retried it.
 func (o *Orchestrator) markFailed(ctx context.Context, name string, repo config.Repo, ref, commit string, kind config.Kind, block []int, hadRecord bool, cause error) error {
 	if ctx.Err() != nil {
 		return fmt.Errorf("deployment %q aborted during shutdown: %w", name, cause)

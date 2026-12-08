@@ -781,12 +781,13 @@ func TestUpUsesRecordBuildAndRun(t *testing.T) {
 	}
 }
 
-// TestReviveAfterDownReusesPortBlockAndURL pins docs/11 invariant 6 via the
-// explicit revival entry: after a deliberate stop, Revive reuses the stored URL
-// and port block. Up itself deliberately does NOT revive a stop (see
-// TestUpDoesNotReviveStoppedRecord), because its callers are creation paths
-// where a stop that landed must win (docs/07 invariant 2).
-func TestReviveAfterDownReusesPortBlockAndURL(t *testing.T) {
+// TestReviveAfterDownReusesPortBlockAndNodeState pins docs/11 invariant 6 via
+// the explicit revival entry: after a deliberate stop, Revive reuses the port
+// block and restarts the node against the same name and state directory — which
+// is the mechanism that keeps the URL stable. Up itself deliberately does NOT
+// revive a stop (see TestUpDoesNotReviveStoppedRecord), because its callers are
+// creation paths where a stop that landed must win (docs/07 invariant 2).
+func TestReviveAfterDownReusesPortBlockAndNodeState(t *testing.T) {
 	gitAvailable(t)
 	ctx := context.Background()
 
@@ -834,6 +835,14 @@ func TestReviveAfterDownReusesPortBlockAndURL(t *testing.T) {
 	}
 	if n.downCalls != 1 {
 		t.Errorf("nodes.Down called %d times, want 1", n.downCalls)
+	}
+	// URL stability depends on the node keeping its identity; the fake's URL is
+	// not the evidence, the spec is.
+	if len(n.specsSeen) != 2 {
+		t.Fatalf("node started %d times, want 2", len(n.specsSeen))
+	}
+	if n.specsSeen[0].Name != n.specsSeen[1].Name || n.specsSeen[0].StateDir != n.specsSeen[1].StateDir {
+		t.Errorf("revival used a different node identity: %+v vs %+v", n.specsSeen[0], n.specsSeen[1])
 	}
 }
 
