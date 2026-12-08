@@ -40,8 +40,9 @@ supersedes an older queued one even before it runs.
 Builds are serialized globally — one at a time across every deployment — so a
 push storm that moves many tracked refs on one tick cannot saturate the box.
 The per-name slot lets a converge for one deployment swap while another builds.
-The node is not touched anywhere in this loop. See
-[02-architecture.md](02-architecture.md).
+The loop never recreates the node: it reuses the running one, or restarts the
+same unit against the same stable state directory, so the URL does not change.
+See [02-architecture.md](02-architecture.md).
 
 ## Recovery
 

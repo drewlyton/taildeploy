@@ -321,7 +321,9 @@ build in front so a failed build never leaves a half-started deployment):
     relabel a record a concurrent `down` has already set to `stopped`.
 
 `Down` stops the app unit and the node unit and writes `stopped`, keeping the
-record, the port block, and the node state dir so a later `Up` reuses the URL.
+record, the port block, and the node state dir so a later explicit revival
+(`reconcile.Revive`) reuses the URL. (No command reaches it yet: creation
+refuses an existing name; a `resume` verb is future work.)
 
 ### cmd/taildeploy
 
@@ -347,7 +349,7 @@ taildeploy [-config path] <command> [args]     # TAILDEPLOY_CONFIG, else ./taild
 3. A terminal state is not overwritten by a concurrent transition.
 4. `Up` when the node never reports ready starts no application unit.
 5. The URL is never computed — only read from the node and persisted.
-6. `down` then `up` reuses the port block and the stored URL.
+6. `down` then an explicit revival reuses the port block and node state (no command reaches the revival yet).
 7. `run.command` is expanded to a literal argv; no shell is involved.
 
 ## Testing requirements

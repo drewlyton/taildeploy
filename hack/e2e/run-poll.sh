@@ -334,37 +334,34 @@ log "failed build left the release up: $APP_UNIT active, PORT0 still serves rev1
 # The build is deliberately slow, so there is a real window. The poll loop's
 # converge swaps via `starting`, not `building`, so forcing a rebuild of the
 # same newest commit through the API's redeploy is what puts the record in
-# `building`. A poll tick that happened to pick the commit up first refuses the
-# redeploy with a 409 while the record is `starting`; that is the same window
-# and is accepted.
+# `building`. A poll tick that already picked the commit up refuses the redeploy
+# with a 409 while it converges; wait for it to settle, then redeploy again.
 log "pushing a fixed revision 2, then forcing a slow rebuild of it"
 git -C "$CLONE" show "$C2:build.mjs" > "$CLONE/build.mjs"
 printf '  <p id="rev">2</p>\n' >> "$CLONE/src/index.html"
 C4="$(commit_push "fixture: rev2 (fixed build)")"
 [[ "$C4" != "$C3" ]] || die "fixing commit did not advance the branch"
 
-REDEPLOY_STATUS="$(curl -sS -o "$STATE/redeploy.json" -w '%{http_code}' \
-  -X POST "$BASE/api/deployments/$NAME/redeploy")"
-case "$REDEPLOY_STATUS" in
-  200)
-    grep -q '"state":"building"' "$STATE/redeploy.json" ||
-      die "redeploy did not answer with \"state\":\"building\""
-    ;;
-  409)
-    case "$(file_get "$RECORD" state)" in
-      building | starting) ;;
-      *) die "redeploy was refused (409) but the record is not building/starting (got $(file_get "$RECORD" state))" ;;
-    esac
-    ;;
-  *)
-    die "redeploy returned $REDEPLOY_STATUS, want 200"
-    ;;
-esac
+redeploy() {
+  curl -sS -o "$STATE/redeploy.json" -w '%{http_code}' \
+    -X POST "$BASE/api/deployments/$NAME/redeploy"
+}
+REDEPLOY_STATUS="$(redeploy)"
+if [[ "$REDEPLOY_STATUS" == 409 ]]; then
+  # A poll converge was mid-flight (starting). Let it settle, then force the
+  # slow rebuild so the record is `building` with a build in flight.
+  log "redeploy refused (409); a poll converge is in flight, waiting for it to settle"
+  wait_live_at "$NAME" "$C4" 120
+  REDEPLOY_STATUS="$(redeploy)"
+fi
+[[ "$REDEPLOY_STATUS" == 200 ]] ||
+  die "redeploy returned $REDEPLOY_STATUS, want 200"
+grep -q '"state":"building"' "$STATE/redeploy.json" ||
+  die "redeploy did not answer with \"state\":\"building\""
 
 wait_building_inflight "fixture" "$C4" 30
 [[ "$(file_get "$RECORD" state)" == building ]] ||
   die "record left building before the kill; got $(file_get "$RECORD" state)"
-
 log "SIGKILL serve mid-build of ${C4:0:7}"
 kill -9 "$SERVE_PID" 2>/dev/null || true
 wait "$SERVE_PID" 2>/dev/null || true

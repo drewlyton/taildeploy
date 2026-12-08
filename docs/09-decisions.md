@@ -516,7 +516,7 @@ a restart must reproduce the deployment that was asked for.
 ## One per-name slot; a queued converge re-resolves the ref
 
 **Decision.** The poll loop and the API share one `internal/jobs.Runner`: every
-create, redeploy, stop, and poll converge for a name goes through the same
+create, redeploy, and poll converge for a name goes through the same
 per-name slot, so at most one release operation per deployment runs at a time.
 The loop keeps at most one converge queued or running per name, and that
 converge resolves the ref when it runs, not when it was scheduled. A newer
