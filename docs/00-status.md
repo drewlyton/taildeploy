@@ -21,6 +21,13 @@ unused `[[service]]` config layer was deleted. See
 [09-decisions.md](09-decisions.md) ("One creation request; the record carries
 build and run").
 
+**Phase 4 — UI, rebuilt and wired to the live API.** The React application is
+now TanStack Router + Tailwind CSS + shadcn/ui: a live deployments list, a
+create form with repo and searchable ref pickers and a derived-name preview,
+and a detail screen with the URL (copy/open), the actions, and streaming build
+and application logs. The stack decision is recorded in
+[09-decisions.md](09-decisions.md); [06-ui.md](06-ui.md) describes what was built.
+
 ## Done
 
 | Thing | State |
@@ -40,7 +47,7 @@ build and run").
 | `internal/reconcile` | The one "make it live" path: build, node, app, probe, live. |
 | `cmd/taildeploy` | `build`, `up`, `down`, `ls`, `open`, and `serve` (the daemon on its own node), with a Linger/tssp preflight. |
 | `hack/e2e/` | The fixture repo and the driver. Verified: a real node, reached from a second device. Offline mode (stub node) exercises the whole path against real systemd. |
-| `internal/web` + `web/` | The embedded SPA and the Vite scaffold, mounted at the daemon (Phase 4 writes the screens). |
+| `internal/web` + `web/` | The embedded SPA, served at the daemon; the Vite dev server is reverse-proxied under `-tags dev`. The screens are wired to the live API: list, create, detail (TanStack Router + Tailwind + shadcn/ui). |
 | `internal/api` | The JSON and SSE contract in [05-api.md](05-api.md), plus async create/redeploy, identity gating, and lock-free log streaming. |
 | `internal/events` | The one best-effort SSE fan-out hub; slow subscribers dropped, never blocking. |
 | `internal/jobs` | The per-name serialized job runner behind async create/redeploy. |
@@ -55,7 +62,6 @@ In dependency order:
   crash recovery ([07-reconciler.md](07-reconciler.md))
 - `internal/static` — serving a release directory, and the `static` kind
 - the `external` kind — adopting a port something else owns
-- wiring `web/` to a real API
 - secrets, persistent services, TTL, tag drift, honest deletion
 
 ## Next three things
@@ -63,17 +69,16 @@ In dependency order:
 1. **The poll loop.** Push a commit to a tracked ref and watch it rebuild and
    swap without the URL changing; kill the daemon mid-build and corrupt nothing.
    ([07-reconciler.md](07-reconciler.md))
-2. **The UI.** Point [06-ui.md](06-ui.md) at the now-existing API — the
-   endpoints it needs are live, including SSE and per-deployment logs.
-3. **The first real tailnet run.** `hack/e2e/run-api.sh` with a real auth key,
-   opened from a second device (the one hop a single host cannot check).
+2. **The first real tailnet run.** `hack/e2e/run-api.sh` with a real auth key,
+   opened from a second device (the one hop a single host cannot check), now
+   including the rebuilt UI.
+3. **The other two kinds.** `static` and `external`, Phase 5.
 
 ## Open questions
 
 | Question | Why it matters | Where |
 |---|---|---|
 | Where do application secrets come from? | Blocks the first *internal service*. `EnvironmentFile=` is wired, but nothing creates the file. | [04-config.md](04-config.md) |
-| Should the UI gain a component library? | Affects the frontend dependency budget. | [06-ui.md](06-ui.md) |
 | Is a TTL needed in v1? | Previews are ephemeral nodes so control reaps them, but the record and the port block remain. | [01-plan.md](01-plan.md) |
 
 ## Known gaps
