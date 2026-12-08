@@ -1,5 +1,6 @@
 import type {
   ApiErrorBody,
+  CreateDeployment,
   Deployment,
   Me,
   RefsResponse,
@@ -67,8 +68,9 @@ export const api = {
   me: () => request<Me>('/api/me'),
 
   repos: async (): Promise<Repo[]> => {
-    const r = await request<Repo[]>('/api/repos')
-    return r ?? []
+    // The API answers {"repos":[name,...]}; the picker wants objects.
+    const r = await request<{ repos?: string[] }>('/api/repos')
+    return (r?.repos ?? []).map((name) => ({ name }))
   },
 
   refs: async (repo: string): Promise<string[]> => {
@@ -83,10 +85,10 @@ export const api = {
 
   deployment: (name: string) => request<Deployment>(`/api/deployments/${enc(name)}`),
 
-  create: (repo: string, ref: string, name: string) =>
+  create: (body: CreateDeployment) =>
     request<Deployment>('/api/deployments', {
       method: 'POST',
-      body: JSON.stringify(name === '' ? { repo, ref } : { repo, ref, name }),
+      body: JSON.stringify(body),
     }),
 
   restart: (name: string) =>

@@ -311,6 +311,21 @@ table.deployments tbody tr:hover {
   margin-top: 4px;
 }
 
+.field-check label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.field-check input[type='checkbox'] {
+  width: auto;
+}
+
 dl.meta {
   display: grid;
   grid-template-columns: max-content 1fr;

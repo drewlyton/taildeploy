@@ -68,6 +68,11 @@ git -C "$STAGE" commit --quiet -am "fixture: feature/x"
 
 git -C "$STAGE" push --quiet "$BARE" main feature/x
 
+# Point the bare repo's HEAD at main, so `ls-remote --symref HEAD` reports it
+# as the default branch. `git init --bare` leaves HEAD on an unborn `master`
+# even after main is pushed, and default-branch resolution reads HEAD.
+git --git-dir="$BARE" symbolic-ref HEAD refs/heads/main
+
 # A half-created repo must never pass silently.
 git --git-dir="$BARE" show-ref --verify --quiet refs/heads/main ||
   { echo "setup.sh: bare repo is missing refs/heads/main" >&2; exit 1; }

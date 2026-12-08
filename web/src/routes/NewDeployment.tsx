@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, errorMessage } from '../api/client'
 import { useRefs, useRepos } from '../api/queries'
+import type { CreateDeployment } from '../api/types'
 
 /**
  * A real repository has thousands of heads, so the ref picker filters
@@ -11,11 +12,24 @@ import { useRefs, useRepos } from '../api/queries'
  */
 const VISIBLE_REFS = 200
 
+/**
+ * Split a command line into argv on whitespace. This is deliberately not
+ * shell-aware: `run.command` is an argv array, never a shell string, so the UI
+ * must not imply quoting or pipes work. Each token is one argument.
+ */
+function argv(s: string): string[] | undefined {
+  const parts = s.trim().split(/\s+/).filter((p) => p !== '')
+  return parts.length > 0 ? parts : undefined
+}
+
 export function NewDeployment() {
   const repos = useRepos()
   const [repo, setRepo] = useState('')
-  const [ref, setRef] = useState('')
+  const [branch, setBranch] = useState('')
+  const [buildCommand, setBuildCommand] = useState('')
+  const [startCommand, setStartCommand] = useState('')
   const [name, setName] = useState('')
+  const [ephemeral, setEphemeral] = useState(true)
   const [filter, setFilter] = useState('')
 
   const refs = useRefs(repo)
@@ -23,7 +37,7 @@ export function NewDeployment() {
   const queryClient = useQueryClient()
 
   const create = useMutation({
-    mutationFn: () => api.create(repo, ref, name.trim()),
+    mutationFn: (body: CreateDeployment) => api.create(body),
     onSuccess: (d) => {
       void queryClient.invalidateQueries({ queryKey: ['deployments'] })
       void navigate(`/d/${encodeURIComponent(d.name)}`)
@@ -38,7 +52,18 @@ export function NewDeployment() {
   }, [refs.data, filter])
 
   const repoList = repos.data ?? []
-  const canSubmit = repo !== '' && ref !== '' && !create.isPending
+  const canSubmit = repo !== '' && !create.isPending
+
+  const submit = () => {
+    const body: CreateDeployment = { repo, ephemeral }
+    if (branch !== '') body.branch = branch
+    if (name.trim() !== '') body.name = name.trim()
+    const build = argv(buildCommand)
+    const run = argv(startCommand)
+    if (build) body.build = { command: build }
+    if (run) body.run = { command: run }
+    create.mutate(body)
+  }
 
   return (
     <>
@@ -59,7 +84,7 @@ export function NewDeployment() {
             disabled={repos.isPending}
             onChange={(e) => {
               setRepo(e.target.value)
-              setRef('')
+              setBranch('')
               setFilter('')
             }}
           >
@@ -81,7 +106,7 @@ export function NewDeployment() {
         </div>
 
         <div className="field">
-          <label htmlFor="filter">Branch or tag</label>
+          <label htmlFor="filter">Branch (optional)</label>
           <input
             id="filter"
             type="text"
@@ -91,17 +116,17 @@ export function NewDeployment() {
             onChange={(e) => setFilter(e.target.value)}
           />
           <select
-            aria-label="Matching refs"
-            value={ref}
+            aria-label="Matching branches"
+            value={branch}
             disabled={repo === '' || refs.isPending}
-            onChange={(e) => setRef(e.target.value)}
+            onChange={(e) => setBranch(e.target.value)}
           >
             <option value="">
               {repo === ''
                 ? 'Choose a repository first'
                 : refs.isPending
-                  ? 'Loading refs…'
-                  : 'Choose a ref'}
+                  ? 'Loading branches…'
+                  : 'Default branch'}
             </option>
             {matches.shown.map((r) => (
               <option key={r} value={r}>
@@ -114,6 +139,42 @@ export function NewDeployment() {
               Showing {matches.shown.length} of {matches.total}. Keep typing to narrow.
             </div>
           )}
+          <div className="hint">
+            Left empty, the repo's default branch is used and the deployment is
+            named after the repository alone.
+          </div>
+        </div>
+
+        <div className="field">
+          <label htmlFor="build">Build command (optional)</label>
+          <input
+            id="build"
+            type="text"
+            className="mono"
+            placeholder="npm ci"
+            value={buildCommand}
+            onChange={(e) => setBuildCommand(e.target.value)}
+          />
+          <div className="hint">
+            Argv, space-separated — no shell, so quoting and pipes do not work.
+            Left empty, the repo's configured build is used.
+          </div>
+        </div>
+
+        <div className="field">
+          <label htmlFor="start">Start command</label>
+          <input
+            id="start"
+            type="text"
+            className="mono"
+            placeholder="npm start"
+            value={startCommand}
+            onChange={(e) => setStartCommand(e.target.value)}
+          />
+          <div className="hint">
+            Argv, space-separated. Left empty, the repo's configured run command
+            is used.
+          </div>
         </div>
 
         <div className="field">
@@ -121,7 +182,7 @@ export function NewDeployment() {
           <input
             id="name"
             type="text"
-            placeholder="derived from the repo and ref"
+            placeholder="derived from the repo and branch"
             value={name}
             onChange={(e) => setName(e.target.value)}
           />
@@ -132,11 +193,27 @@ export function NewDeployment() {
           </div>
         </div>
 
+        <div className="field field-check">
+          <label htmlFor="ephemeral">
+            <input
+              id="ephemeral"
+              type="checkbox"
+              checked={ephemeral}
+              onChange={(e) => setEphemeral(e.target.checked)}
+            />{' '}
+            Ephemeral node
+          </label>
+          <div className="hint">
+            Control reaps an ephemeral node when it goes offline. A preview
+            should be ephemeral; a long-running service should not.
+          </div>
+        </div>
+
         <button
           type="button"
           className="btn btn-primary"
           disabled={!canSubmit}
-          onClick={() => create.mutate()}
+          onClick={submit}
         >
           {create.isPending ? 'Starting…' : 'Deploy'}
         </button>

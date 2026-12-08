@@ -217,10 +217,10 @@ curl -sN "$BASE/api/events" >"$STATE/events.log" 2>&1 &
 EVENTS_PID=$!
 
 # -- async create -------------------------------------------------------------
-log "POST /api/deployments {\"repo\":\"fixture\",\"ref\":\"feature/x\"}"
+log "POST /api/deployments {\"repo\":\"fixture\",\"branch\":\"feature/x\"}"
 CREATE_STATUS="$(curl -sS -o "$STATE/create.json" -w '%{http_code}' \
   -X POST -H 'Content-Type: application/json' \
-  -d '{"repo":"fixture","ref":"feature/x"}' "$BASE/api/deployments")"
+  -d '{"repo":"fixture","branch":"feature/x"}' "$BASE/api/deployments")"
 [[ "$CREATE_STATUS" == 201 ]] || die "POST /api/deployments returned $CREATE_STATUS, want 201"
 grep -q '"state":"building"' "$STATE/create.json" ||
   die "201 response did not carry \"state\":\"building\" (the build must not have started yet)"
@@ -326,13 +326,13 @@ grep -q '"authenticated":false' <<<"$ME" ||
 log "GET /api/me OK (authenticated=false)"
 
 # -- deployments survive the daemon (docs/12 @6) ------------------------------
-log "POST /api/deployments {\"repo\":\"fixture\",\"ref\":\"main\"} (fresh live deployment)"
+log "POST /api/deployments {\"repo\":\"fixture\"} (default branch, fresh live deployment)"
 MAIN_STATUS="$(curl -sS -o "$STATE/create-main.json" -w '%{http_code}' \
   -X POST -H 'Content-Type: application/json' \
-  -d '{"repo":"fixture","ref":"main"}' "$BASE/api/deployments")"
-[[ "$MAIN_STATUS" == 201 ]] || die "POST /api/deployments (main) returned $MAIN_STATUS, want 201"
+  -d '{"repo":"fixture"}' "$BASE/api/deployments")"
+[[ "$MAIN_STATUS" == 201 ]] || die "POST /api/deployments (default branch) returned $MAIN_STATUS, want 201"
 MAIN_NAME="$(json_field "$STATE/create-main.json" name)"
-[[ "$MAIN_NAME" == "fixture-main" ]] || die "derived name is $MAIN_NAME, want fixture-main"
+[[ "$MAIN_NAME" == "fixture" ]] || die "derived name is $MAIN_NAME, want fixture (the repo alone on its default branch)"
 poll_live "$MAIN_NAME" 0
 APP_UNITS+=("taildeploy-$MAIN_NAME-app")
 NODE_UNITS+=("taildeploy-$MAIN_NAME-node")

@@ -4,12 +4,31 @@ export type Kind = 'process' | 'static' | 'external'
 
 export type State = 'building' | 'starting' | 'live' | 'failed' | 'stopped'
 
+/** How a repository becomes a release. Both commands are argv arrays, never
+ * shell strings. */
+export interface Build {
+  command?: string[]
+  before?: string[]
+  output?: string
+}
+
+/** How a release runs. `command` is argv, never a shell string. */
+export interface Run {
+  command?: string[]
+  ports?: number
+  health?: string
+}
+
 export interface Deployment {
   name: string
   repo: string
   ref: string
   commit: string
   kind: Kind
+  build: Build
+  run: Run
+  /** Whether the node is registered as ephemeral (control reaps it offline). */
+  ephemeral: boolean
   state: State
   /** Empty until the node has reported it. Never computed on the client. */
   url: string
@@ -22,6 +41,18 @@ export interface Deployment {
   created_at: string
   updated_at: string
   built_at: string
+}
+
+/** The body of POST /api/deployments. Only repo is required: the build and
+ * start commands fall back to the repo's configured defaults, the branch to
+ * the repo's default branch, and ephemeral to true. */
+export interface CreateDeployment {
+  repo: string
+  branch?: string
+  name?: string
+  ephemeral?: boolean
+  build?: Build
+  run?: Run
 }
 
 export interface Repo {

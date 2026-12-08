@@ -38,8 +38,11 @@ url  = "@REPO_URL@"
   ports   = 1
   health  = "/"
 
-# No [[service]] entries: Phase 1 deploys on demand with the CLI, not from
-# declared services. The equivalent invocation, which run.sh performs, is:
+# There are no declared deployments: this daemon has no [[service]] concept.
+# Every deployment is created on demand, and the record keeps its own scripts.
+# The equivalent invocations, which run.sh performs, are:
 #
 #   taildeploy -config hack/e2e/.state/taildeploy.toml up fixture feature/x
 #   taildeploy -config hack/e2e/.state/taildeploy.toml down <name>
+#
+# (the branch is optional; omitting it uses the repo's default branch).
