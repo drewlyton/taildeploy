@@ -12,7 +12,7 @@
 // deployment:
 //
 //	resolve repo → derive name → reuse existing URL if the node is
-//	active → ensure mirror → resolve commit → build if absent → allocate the
+//	active → resolve the commit → build if absent → allocate the
 //	port block → start the node and read its URL → write starting → start the
 //	app → probe readiness → write live.
 package reconcile
@@ -167,19 +167,24 @@ func (o *Orchestrator) up(ctx context.Context, repo config.Repo, ref, name strin
 
 	effBuild, effRun, ephemeral := effective(repo, existing)
 
-	// Step 3: ensure the mirror and resolve the ref to a commit.
-	o.logf("reconcile: %s: ensure mirror for %s", name, repo.URL)
-	mirror, err := git.EnsureMirror(ctx, o.cfg.StateDir, repo.Name, repo.URL)
+	// Step 3: resolve the ref against the remote. There is no local mirror:
+	// Resolve is a plain ls-remote, and the exact ref it matched is carried
+	// forward so the build can fetch precisely that one.
+	o.logf("reconcile: %s: resolving %s for %s", name, ref, repo.URL)
+	mirror := git.Mirror{URL: repo.URL}
+	desired, err := mirror.Resolve(ctx, ref)
 	if err != nil {
 		return store.Deployment{}, err
 	}
-	commit, err := mirror.Resolve(ctx, ref)
-	if err != nil {
-		return store.Deployment{}, err
-	}
-	if commit == "" {
+	if desired.SHA == "" {
 		return store.Deployment{}, fmt.Errorf("reconcile: repo %q ref %q resolved to an empty commit", repo.Name, ref)
 	}
+	// commit keys the release directory; built is the sha the record says was
+	// built. They differ only when the ref moved between Resolve and the fetch,
+	// in which case the fetch wins and the record carries what was really
+	// checked out (docs/09 "Fetch one ref, shallow; no mirror").
+	commit := desired.SHA
+	built := commit
 
 	// Step 4: build before swap. A build failure marks the deployment failed
 	// and returns — nothing is started, and any running release is left alone.
@@ -197,15 +202,19 @@ func (o *Orchestrator) up(ctx context.Context, repo config.Repo, ref, name strin
 		// many refs on one poll tick must not saturate the box. The lock covers
 		// the build; the swap below is not serialized by it. buildRelease
 		// re-checks the marker under the lock, so two deployments of the same
-		// repo and commit do not both check out and build.
+		// repo and commit do not both materialize and build.
+		var actual string
 		buildErr := func() error {
 			o.buildMu.Lock()
 			defer o.buildMu.Unlock()
-			return o.buildRelease(ctx, mirror, repo.Name, ref, commit, srcDir, effBuild, marker, forceBuild)
+			var err error
+			actual, err = o.buildRelease(ctx, repo.URL, repo.Name, ref, desired, srcDir, effBuild, marker, forceBuild)
+			return err
 		}()
 		if buildErr != nil {
 			return store.Deployment{}, o.markFailed(ctx, name, repo, ref, commit, nil, existing != nil, buildErr)
 		}
+		built = actual
 		builtNow = true
 	}
 
@@ -237,14 +246,14 @@ func (o *Orchestrator) up(ctx context.Context, repo config.Repo, ref, name strin
 		nodeStarted = true
 		ready, err := o.nodes.Up(ctx, spec)
 		if err != nil {
-			return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, block, existing != nil, err)
+			return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, built, block, existing != nil, err)
 		}
 		if err := nodes.CheckTag(o.cfg.Tag, ready.Tags); err != nil {
-			return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, block, existing != nil, err)
+			return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, built, block, existing != nil, err)
 		}
 		if ready.URL == "" {
 			err := fmt.Errorf("reconcile: node %q reported an empty URL", name)
-			return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, block, existing != nil, err)
+			return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, built, block, existing != nil, err)
 		}
 		url = ready.URL
 	}
@@ -268,7 +277,7 @@ func (o *Orchestrator) up(ctx context.Context, repo config.Repo, ref, name strin
 		}
 		cur.Repo = repo.Name
 		cur.Ref = ref
-		cur.Commit = commit
+		cur.Commit = built
 		cur.State = store.StateStarting
 		cur.Build = effBuild
 		cur.Run = effRun
@@ -305,7 +314,7 @@ func (o *Orchestrator) up(ctx context.Context, repo config.Repo, ref, name strin
 				}
 				return store.Deployment{}, fmt.Errorf("deployment %q: %w", name, errConcurrentStop)
 			}
-			return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, block, existing != nil, fmt.Errorf("write %q starting: %w", name, err))
+			return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, built, block, existing != nil, fmt.Errorf("write %q starting: %w", name, err))
 		}
 		o.emit(starting)
 	}
@@ -313,13 +322,13 @@ func (o *Orchestrator) up(ctx context.Context, repo config.Repo, ref, name strin
 	// Step 8: start the application on the same ports, with the node's URL in
 	// its environment.
 	if err := o.runApp(ctx, repo, effRun, name, commit, block, url); err != nil {
-		return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, block, existing != nil, err)
+		return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, built, block, existing != nil, err)
 	}
 
 	// Step 9: probe readiness. Any failure from here tears the deployment down
 	// again and marks it failed.
 	if err := units.Probe(ctx, block[0], effRun.Health, 30*time.Second); err != nil {
-		return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, block, existing != nil, err)
+		return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, built, block, existing != nil, err)
 	}
 
 	// Step 10: live.
@@ -334,7 +343,7 @@ func (o *Orchestrator) up(ctx context.Context, repo config.Repo, ref, name strin
 		return nil
 	})
 	if err != nil {
-		return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, commit, block, existing != nil, err)
+		return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, built, block, existing != nil, err)
 	}
 	o.emit(live)
 	o.logf("reconcile: %s: live at %s", name, live.URL)
@@ -424,8 +433,8 @@ func (o *Orchestrator) Redeploy(ctx context.Context, name string) (store.Deploym
 
 // Delete tears a deployment down for good: it stops the application and node
 // units (best-effort; stopping is idempotent), removes the record, releases the
-// port block, and removes the node state directory (best-effort). Builds and
-// mirrors are kept. The API publishes the "removed" event; reconcile does not.
+// port block, and removes the node state directory (best-effort). Builds are
+// kept. The API publishes the "removed" event; reconcile does not.
 func (o *Orchestrator) Delete(ctx context.Context, name string) error {
 	if err := o.units.Stop(ctx, units.AppSpec{Deployment: name}.UnitName()); err != nil {
 		o.logf("reconcile: delete %q: stop app: %v", name, err)
@@ -572,36 +581,43 @@ func (o *Orchestrator) fail(ctx context.Context, name string, nodeSpec nodes.Spe
 	return o.markFailed(ctx, name, repo, ref, commit, block, hadRecord, cause)
 }
 
-// buildRelease discards any partial tree (when there is no .built marker) and
-// runs the build, streaming output to the commit's build.log. It is the section
-// of up guarded by the global build lock. A nonzero return leaves no marker, so
-// a later build rediscards and redoes the tree.
-func (o *Orchestrator) buildRelease(ctx context.Context, mirror git.Mirror, repoName, ref, commit, srcDir string, effBuild spec.Build, marker, forceBuild bool) error {
+// buildRelease discards any partial tree (when there is no .built marker),
+// materializes the resolved ref, and runs the build, streaming output to the
+// commit's build.log. It is the section of up guarded by the global build
+// lock. It returns the commit that is actually on disk: normally the one
+// Resolve predicted, but the fetch's own answer when the ref moved in between.
+// A nonzero error leaves no marker, so a later build rediscards and redoes the
+// tree.
+func (o *Orchestrator) buildRelease(ctx context.Context, url, repoName, ref string, resolved git.Resolved, srcDir string, effBuild spec.Build, marker, forceBuild bool) (string, error) {
+	commit := resolved.SHA
 	// Re-check under the global lock: another deployment of the same repo at the
 	// same commit may have finished building while this call waited for it.
 	if !forceBuild && build.Exists(o.buildsDir, repoName, commit) {
-		return nil
+		return commit, nil
 	}
+	actual := commit
 	if !marker {
 		// Docs/07 invariant 4: the .built marker is the only evidence a release
 		// is usable. Without it, a tree left behind by an interrupted build is
 		// discarded and redone, never reused. This is what lets recovery re-drive
 		// a deployment the daemon died mid-build on: the partial src is removed
-		// before the fresh checkout, so the checkout's "destination must be
-		// empty" rule is satisfied rather than turning a recoverable interruption
-		// into a permanent failure.
+		// before the fresh fetch, so the "destination must be empty" rule is
+		// satisfied rather than turning a recoverable interruption into a
+		// permanent failure.
 		if err := os.RemoveAll(srcDir); err != nil {
-			return fmt.Errorf("reconcile: discard partial checkout %s: %w", srcDir, err)
+			return commit, fmt.Errorf("reconcile: discard partial checkout %s: %w", srcDir, err)
 		}
-		if err := mirror.Checkout(ctx, commit, srcDir); err != nil {
-			return err
+		sha, err := git.Materialize(ctx, url, resolved.Ref, srcDir)
+		if err != nil {
+			return commit, err
 		}
+		actual = sha
 	}
 
 	logPath := filepath.Join(o.buildsDir, repoName, commit, "build.log")
 	logFile, err := os.Create(logPath)
 	if err != nil {
-		return fmt.Errorf("reconcile: open build log %s: %w", logPath, err)
+		return actual, fmt.Errorf("reconcile: open build log %s: %w", logPath, err)
 	}
 	bspec := build.Spec{
 		Root:    filepath.Join(o.buildsDir, repoName, commit),
@@ -615,7 +631,7 @@ func (o *Orchestrator) buildRelease(ctx context.Context, mirror git.Mirror, repo
 	if closeErr := logFile.Close(); closeErr != nil {
 		o.logf("reconcile: %s: closing build log: %v", repoName, closeErr)
 	}
-	return runErr
+	return actual, runErr
 }
 
 // markFailed persists state "failed" with cause, merging into an existing

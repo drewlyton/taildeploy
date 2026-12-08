@@ -27,10 +27,13 @@ func (a *API) handleRepos(w http.ResponseWriter, r *http.Request) {
 
 // handleRefs answers GET /repos/{repo}/refs with the remote branch names of a
 // configured repo and the repo's default branch. An unknown repo is 404; a
-// mirror/HEAD read failure is 500 with the fixed message (the underlying error
-// may name a path and must never reach the client). A remote with no HEAD
-// branch (an empty repository) has no default branch: that is an empty string,
-// not an error.
+// remote read failure is 500 with the fixed message (the underlying error may
+// name a path and must never reach the client). A remote with no HEAD branch
+// (an empty repository) has no default branch: that is an empty string, not an
+// error.
+//
+// Both reads are ls-remote against the URL. A URL-only Mirror is enough — and
+// is all there is: opening the create form must not fetch the repository.
 //
 // The default branch is read through the same git.Mirror.DefaultBranch the
 // creation path uses, so the UI and a create request that omits `branch`
@@ -43,11 +46,7 @@ func (a *API) handleRefs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	mirror, err := git.EnsureMirror(r.Context(), a.cfg.StateDir, name, crepo.URL)
-	if err != nil {
-		a.serveError(w, err)
-		return
-	}
+	mirror := git.Mirror{URL: crepo.URL}
 	heads, err := mirror.RemoteHeads(r.Context())
 	if err != nil {
 		a.serveError(w, err)

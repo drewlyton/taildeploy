@@ -1,11 +1,18 @@
-// Package git maintains bare mirrors of remote repositories and exports
-// specific commits from them.
+// Package git resolves remote refs and materializes a work tree at a ref by
+// fetching exactly that one ref.
 //
 // The daemon needs two things that can only be obtained by shelling out to
-// git: the commit a ref points to right now (resolve), and the files at a
-// commit (checkout). Both go through a local bare mirror so that a build
-// never races a moving remote ref: the mirror is fetched first, and the
-// checkout exports exactly the commit the fetch saw.
+// git: the commit a ref points to right now (Resolve), and the files at that
+// ref (Materialize). Both talk to the remote directly. There is no local
+// mirror and no per-repository state under the state directory: Resolve asks
+// the remote with ls-remote, which needs no local repository at all, and
+// Materialize fetches the one ref it was given, at depth 1, into a fresh work
+// tree.
+//
+// A local mirror used to sit between the two, so that a build could not race a
+// moving remote ref. A depth-1 fetch of a single ref does the same job with no
+// per-repo state and no download of every other branch. See
+// docs/09-decisions.md, "Fetch one ref, shallow; no mirror".
 //
 // This package deliberately has no in-process git implementation and no test
 // fake. Tests use real temporary repositories, because git's behaviour is the
@@ -22,77 +29,39 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 )
 
 // ErrNoRef is returned by Resolve when no candidate ref exists on the remote.
 var ErrNoRef = errors.New("git: ref not found")
 
-// Mirror is a bare copy of a remote repository, kept at Dir.
+// Mirror names a remote repository. It carries only a URL, because every
+// operation talks to the remote: there is no local clone to create, open, or
+// keep up to date.
 type Mirror struct {
-	Dir string
 	URL string
 }
 
-// EnsureMirror returns the mirror for name, creating or updating the bare
-// repository at <stateDir>/mirrors/<name>.git with refs/heads/* and
-// refs/tags/* of url.
-//
-// The first call creates the repository and its origin remote; later calls
-// only fetch, so an existing mirror is brought up to date in place. The fetch
-// refspecs are passed explicitly so the mirror never depends on the remote's
-// default fetch configuration or on any configured refspec surviving a
-// partially-interrupted first attempt.
-func EnsureMirror(ctx context.Context, stateDir, name, url string) (Mirror, error) {
-	m := Mirror{
-		Dir: filepath.Join(stateDir, "mirrors", name+".git"),
-		URL: url,
-	}
-	if err := os.MkdirAll(filepath.Dir(m.Dir), 0o755); err != nil {
-		return Mirror{}, fmt.Errorf("git: create mirror dir: %w", err)
-	}
-
-	if _, err := os.Stat(m.Dir); errors.Is(err, os.ErrNotExist) {
-		if err := runGit(ctx, "", nil, "init", "--bare", m.Dir); err != nil {
-			return Mirror{}, fmt.Errorf("git: init mirror: %w", err)
-		}
-		if err := runGit(ctx, "", nil, "--git-dir="+m.Dir, "remote", "add", "origin", url); err != nil {
-			return Mirror{}, fmt.Errorf("git: add origin remote: %w", err)
-		}
-		if err := runGit(ctx, "", nil, "--git-dir="+m.Dir, "config", "--add", "remote.origin.fetch", "+refs/heads/*:refs/heads/*"); err != nil {
-			return Mirror{}, fmt.Errorf("git: set heads refspec: %w", err)
-		}
-		if err := runGit(ctx, "", nil, "--git-dir="+m.Dir, "config", "--add", "remote.origin.fetch", "+refs/tags/*:refs/tags/*"); err != nil {
-			return Mirror{}, fmt.Errorf("git: set tags refspec: %w", err)
-		}
-	} else if err != nil {
-		return Mirror{}, fmt.Errorf("git: stat mirror: %w", err)
-	}
-
-	if err := m.fetch(ctx); err != nil {
-		return Mirror{}, fmt.Errorf("git: fetch %s: %w", url, err)
-	}
-	return m, nil
+// Resolved is the outcome of Resolve: the object id the remote currently has
+// for a ref, and the exact remote ref name it matched. The ref name is what
+// Materialize needs, because fetching "refs/heads/main" is not the same as
+// fetching a bare "main" (a branch and a tag may share the short name).
+type Resolved struct {
+	SHA string
+	Ref string
 }
 
-// fetch updates the mirror's heads and tags from origin, pruning refs the
-// remote no longer has.
-func (m Mirror) fetch(ctx context.Context) error {
-	return runGit(ctx, "", nil,
-		"--git-dir="+m.Dir, "fetch", "--prune", "origin",
-		"+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*")
-}
-
-// Resolve returns the object id the remote currently has for ref.
+// Resolve returns the object id the remote currently has for ref, and the
+// exact remote ref it matched.
 //
-// It asks the remote (not the mirror) so the answer is always current. A bare
-// name is matched as refs/heads/<ref> and then refs/tags/<ref>, so both "main"
-// and "refs/heads/main" resolve and a branch wins over a same-named tag; a
-// fully qualified refs/... is matched verbatim. The returned ref names are
-// compared exactly, so a glob metacharacter in the ref cannot match something
-// else. If none exist, Resolve returns ErrNoRef.
-func (m Mirror) Resolve(ctx context.Context, ref string) (string, error) {
+// It asks the remote (there is no local object store to ask instead) so the
+// answer is always current. A bare name is matched as refs/heads/<ref> and
+// then refs/tags/<ref>, so both "main" and "refs/heads/main" resolve and a
+// branch wins over a same-named tag; a fully qualified refs/... is matched
+// verbatim. The returned ref names are compared exactly, so a glob
+// metacharacter in the ref cannot match something else. If none exist, Resolve
+// returns ErrNoRef.
+func (m Mirror) Resolve(ctx context.Context, ref string) (Resolved, error) {
 	candidates := []string{ref}
 	if !strings.HasPrefix(ref, "refs/") {
 		candidates = []string{"refs/heads/" + ref, "refs/tags/" + ref}
@@ -102,7 +71,7 @@ func (m Mirror) Resolve(ctx context.Context, ref string) (string, error) {
 	for _, c := range candidates {
 		l, err := m.lsRemote(ctx, c)
 		if err != nil {
-			return "", err
+			return Resolved{}, err
 		}
 		lines = append(lines, l...)
 	}
@@ -110,10 +79,10 @@ func (m Mirror) Resolve(ctx context.Context, ref string) (string, error) {
 	// than relying on ls-remote's sort order.
 	for _, c := range candidates {
 		if sha := shaForRef(lines, c); sha != "" {
-			return sha, nil
+			return Resolved{SHA: sha, Ref: c}, nil
 		}
 	}
-	return "", ErrNoRef
+	return Resolved{}, ErrNoRef
 }
 
 // RemoteHeads lists the remote's branch names, without the refs/heads/
@@ -141,8 +110,7 @@ func (m Mirror) RemoteHeads(ctx context.Context) ([]string, error) {
 
 // DefaultBranch returns the remote's default branch name, without the
 // refs/heads/ prefix. It asks the remote with `ls-remote --symref <url> HEAD`,
-// which is the only way to learn HEAD's target without a full clone; a bare
-// mirror made by EnsureMirror does not set refs/remotes/origin/HEAD.
+// which is the only way to learn HEAD's target without a full clone.
 //
 // It returns ErrNoRef for a remote with no HEAD (for example an empty
 // repository), because such a remote has no branch a deployment could track.
@@ -178,73 +146,49 @@ func (m Mirror) DefaultBranch(ctx context.Context) (string, error) {
 	return "", fmt.Errorf("git: remote %s has no HEAD branch: %w", m.URL, ErrNoRef)
 }
 
-// Checkout exports the commit at sha into dest, without a .git directory.
+// Materialize produces a work tree of ref at dest, fetching exactly that one
+// ref from url at depth 1.
 //
-// dest must be absent or empty; anything else is refused so that a checkout
-// can never overwrite a previous release in place. If the commit is not yet
-// in the mirror it is fetched first, then the commit is archived from the
-// mirror and extracted into dest.
-func (m Mirror) Checkout(ctx context.Context, sha, dest string) error {
+// dest must be absent or empty; anything else is refused so materializing can
+// never overwrite a previous release in place. An empty repository is
+// initialized at dest, the ref is fetched shallowly, and FETCH_HEAD is checked
+// out detached. The commit that was actually fetched is then read back with
+// `git rev-parse HEAD` and returned, so the caller records what was really
+// checked out rather than what Resolve predicted: the ref may have moved
+// between Resolve and this fetch, and that is not an error — the caller builds
+// and records what the fetch returned.
+//
+// The .git directory is deliberately left in place. An application that runs
+// `git rev-parse --show-toplevel` from its release, to find its own source
+// root, depends on it; the release is a real work tree, not an export.
+func Materialize(ctx context.Context, url, ref, dest string) (string, error) {
 	entries, err := os.ReadDir(dest)
 	switch {
 	case err == nil && len(entries) > 0:
-		return fmt.Errorf("git: checkout destination %s is not empty", dest)
+		return "", fmt.Errorf("git: materialize destination %s is not empty", dest)
 	case err != nil && !errors.Is(err, os.ErrNotExist):
-		return fmt.Errorf("git: inspect checkout destination %s: %w", dest, err)
+		return "", fmt.Errorf("git: inspect materialize destination %s: %w", dest, err)
 	}
 
-	// The mirror owns the object store; make sure the commit is present
-	// before archiving from it. The ^{commit} suffix also peels an annotated
-	// tag to its commit, which is what EnsureMirror may have stored if the
-	// ref was a tag.
-	if err := runGit(ctx, "", nil, "--git-dir="+m.Dir, "cat-file", "-e", sha+"^{commit}"); err != nil {
-		if err := runGit(ctx, "", nil, "--git-dir="+m.Dir, "fetch", "origin", sha); err != nil {
-			return fmt.Errorf("git: fetch commit %s: %w", sha, err)
-		}
+	if err := runGit(ctx, "", nil, "init", "--quiet", dest); err != nil {
+		return "", fmt.Errorf("git: init %s: %w", dest, err)
+	}
+	if err := runGit(ctx, dest, nil, "fetch", "--depth=1", url, ref); err != nil {
+		return "", fmt.Errorf("git: fetch %s %s: %w", url, ref, err)
+	}
+	if err := runGit(ctx, dest, nil, "checkout", "--detach", "FETCH_HEAD"); err != nil {
+		return "", fmt.Errorf("git: checkout FETCH_HEAD in %s: %w", dest, err)
 	}
 
-	if err := os.MkdirAll(dest, 0o755); err != nil {
-		return fmt.Errorf("git: create checkout destination: %w", err)
+	var buf bytes.Buffer
+	if err := runGit(ctx, dest, &buf, "rev-parse", "HEAD"); err != nil {
+		return "", fmt.Errorf("git: rev-parse HEAD in %s: %w", dest, err)
 	}
-	return m.archive(ctx, sha, dest)
-}
-
-// archive streams `git archive` from the mirror into `tar -x` in dest. The
-// archive is created straight from the bare repository, so no work tree or
-// .git directory ever exists in dest.
-func (m Mirror) archive(ctx context.Context, sha, dest string) error {
-	archive := exec.CommandContext(ctx, "git", "--git-dir="+m.Dir, "archive", sha)
-	extract := exec.CommandContext(ctx, "tar", "-x", "-C", dest)
-
-	pr, pw := io.Pipe()
-	archive.Stdout = pw
-	extract.Stdin = pr
-
-	var archiveErr, extractErr bytes.Buffer
-	archive.Stderr = &archiveErr
-	extract.Stderr = &extractErr
-
-	done := make(chan error, 1)
-	go func() {
-		done <- archive.Run()
-		pw.Close()
-	}()
-
-	if err := extract.Run(); err != nil {
-		pr.Close() // unblock archive if extract exited before consuming all input
-		arcErr := <-done
-		msg := fmt.Sprintf("git: extract checkout: %v: %s", err, strings.TrimSpace(extractErr.String()))
-		if arcErr != nil {
-			// tar commonly fails with a bare "unexpected EOF"; the archive
-			// error is the one that names the real cause.
-			msg += fmt.Sprintf(" (archive: %v: %s)", arcErr, strings.TrimSpace(archiveErr.String()))
-		}
-		return errors.New(msg)
+	sha := strings.TrimSpace(buf.String())
+	if sha == "" {
+		return "", fmt.Errorf("git: rev-parse HEAD in %s returned nothing", dest)
 	}
-	if err := <-done; err != nil {
-		return fmt.Errorf("git: archive %s: %w: %s", sha, err, strings.TrimSpace(archiveErr.String()))
-	}
-	return nil
+	return sha, nil
 }
 
 // lsRemote runs `git ls-remote <url> <pattern>` and returns the non-empty

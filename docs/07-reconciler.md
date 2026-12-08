@@ -23,6 +23,14 @@ every poll_interval, for each tracked, pollable deployment:
     else:     mark failed
 ```
 
+The desired commit is read with `git ls-remote`; there is no mirror. When a
+build is needed, it fetches that one ref, at depth 1, into
+`<builds>/<repo>/<commit>/src` — a real work tree, with its `.git` left in
+place — and records the commit the fetch actually returned. That may differ
+from what the poll predicted if the ref moved in between, and that is fine: the
+record says what was really checked out (docs/09 "Fetch one ref, shallow; no
+mirror").
+
 Only tracked deployments in a state that means "meant to be running" are
 polled: `live` and `failed`. `stopped` is a deliberate stop and is never
 revived by a poll. `building` and `starting` describe an operation in flight

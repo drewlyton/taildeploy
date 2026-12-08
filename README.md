@@ -89,7 +89,7 @@ cmd/taildeploy/       CLI and daemon
 internal/config/      TOML, defaults, per-repo fallbacks
 internal/spec/        the shared Build/Run value types
 internal/naming/      repo + branch -> node name
-internal/git/         mirrors, ref resolution, default-branch read
+internal/git/         ref resolution; shallow fetch of one ref
 internal/build/       build command -> release
 internal/ports/       a stable port block per deployment
 internal/units/       systemd unit generation and control

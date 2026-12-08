@@ -31,7 +31,7 @@ func TestRepoRefsDefaultBranch(t *testing.T) {
 	}
 	runGit(t, emptyRepo, "init", "-q")
 
-	// A path that is not a repository at all, so the mirror fetch fails.
+	// A path that is not a repository at all, so the remote read fails.
 	missingRepo := filepath.Join(parent, "no", "such", "repo")
 
 	cases := []struct {
@@ -66,7 +66,7 @@ func TestRepoRefsDefaultBranch(t *testing.T) {
 			wantStatus: http.StatusNotFound,
 		},
 		{
-			name:       "mirror failure is 500 and leaks neither URL nor path",
+			name:       "remote read failure is 500 and leaks neither URL nor path",
 			url:        missingRepo,
 			target:     "/repos/app/refs",
 			wantStatus: http.StatusInternalServerError,

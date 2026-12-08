@@ -17,7 +17,7 @@ unit-testable on any machine.
 | Config parsing and validation | `internal/config` | TOML; defaults plus per-repo overrides. |
 | Port allocation | `internal/ports` | A contiguous block per deployment, stable across releases, persisted to `<state>/ports.json`. |
 | Deployment store | `internal/store` | One JSON record per deployment. Atomic writes. Terminal states authoritative. |
-| Git | `internal/git` | Bare mirror per repo, `ls-remote` ref resolution, checkout at a commit into a kept working tree. |
+| Git | `internal/git` | `ls-remote` ref resolution; a shallow fetch of one ref into a kept working tree. |
 | Build | `internal/build` | Run the build command in the checkout, produce a release, write an atomic `.built` marker. |
 
 **Exit:** a CLI command that takes a repo, a ref, and a target directory, and

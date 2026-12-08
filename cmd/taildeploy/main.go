@@ -112,19 +112,19 @@ func runBuild(cmd *command, stdout, stderr io.Writer) error {
 		return fmt.Errorf("unknown repo %q", cmd.repo)
 	}
 
-	mirror, err := git.EnsureMirror(ctx, cfg.StateDir, repo.Name, repo.URL)
+	// Resolve the ref against the remote and materialize it. There is no
+	// mirror: the fetch is exactly this one ref, depth 1, into cmd.dir.
+	mirror := git.Mirror{URL: repo.URL}
+	resolved, err := mirror.Resolve(ctx, cmd.ref)
 	if err != nil {
 		return err
 	}
-	commit, err := mirror.Resolve(ctx, cmd.ref)
+	sha, err := git.Materialize(ctx, repo.URL, resolved.Ref, cmd.dir)
 	if err != nil {
-		return err
-	}
-	if err := mirror.Checkout(ctx, commit, cmd.dir); err != nil {
 		return err
 	}
 
-	res, err := build.Run(ctx, "", repo.Name, commit, build.Spec{
+	res, err := build.Run(ctx, "", repo.Name, sha, build.Spec{
 		Root:    cmd.dir,
 		Dir:     cmd.dir,
 		Ref:     cmd.ref,

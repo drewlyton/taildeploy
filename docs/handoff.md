@@ -136,7 +136,7 @@ cmd/taildeploy/       CLI and daemon entry point
 internal/config/      TOML, defaults, per-repo fallbacks
 internal/spec/        shared Build/Run value types
 internal/naming/      repo + branch -> node name
-internal/git/         bare mirror, ref resolution, default-branch read, checkout at commit
+internal/git/         ref resolution; depth-1 fetch of one ref into a work tree
 internal/build/       build command -> release, atomic marker
 internal/ports/       a stable contiguous block per deployment
 internal/units/       systemd unit generation and control; injectable
@@ -159,7 +159,7 @@ The name is the URL, so it must be deterministic and label-safe.
 slug(s):            lowercase; keep [a-z0-9]; every run of anything else becomes one "-";
                     trim leading and trailing "-"; return "" if nothing survives
 normalize_ref(r):   strip a leading refs/heads/, refs/tags/, or refs/remotes/
-default_branch():   git ls-remote --symref <url> HEAD (a bare mirror does not set origin/HEAD)
+default_branch():   git ls-remote --symref <url> HEAD (the only way to learn HEAD without a clone)
 name(repo, branch): if branch is the default branch -> slug(repo)
                     else -> slug(repo) + "-" + slug(normalize_ref(branch))
                     if empty -> "taildeploy"

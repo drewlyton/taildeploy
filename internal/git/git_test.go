@@ -16,9 +16,6 @@ func gitPath(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not on PATH")
 	}
-	if _, err := exec.LookPath("tar"); err != nil {
-		t.Skip("tar not on PATH")
-	}
 }
 
 // runGitIn runs git in dir and returns trimmed combined output, failing the
@@ -34,8 +31,7 @@ func runGitIn(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// newSourceRepo creates a source repository with one committed file, so the
-// mirror has something to fetch.
+// newSourceRepo creates a source repository with one committed file.
 func newSourceRepo(t *testing.T, dir string) string {
 	t.Helper()
 	repo := filepath.Join(dir, "src")
@@ -72,94 +68,28 @@ func writeFile(t *testing.T, dir, name, content string) {
 	}
 }
 
-// mirrorRef returns the object id of a ref in the mirror, for asserting what
-// was fetched.
-func mirrorRef(t *testing.T, mirrorDir, ref string) string {
-	t.Helper()
-	out := runGitIn(t, "", "--git-dir="+mirrorDir, "rev-parse", ref)
-	return out
-}
-
-func TestEnsureMirrorCreatesAndRefetches(t *testing.T) {
-	gitPath(t)
-	ctx := context.Background()
-
-	forms := []struct {
-		name string
-		url  func(repo string) string
-	}{
-		{"local path", func(repo string) string { return repo }},
-		{"file url", func(repo string) string { return "file://" + repo }},
-	}
-
-	for _, form := range forms {
-		t.Run(form.name, func(t *testing.T) {
-			stateDir := t.TempDir()
-			repo := newSourceRepo(t, t.TempDir())
-			url := form.url(repo)
-			first := runGitIn(t, repo, "rev-parse", "HEAD")
-			runGitIn(t, repo, "branch", "feature/x")
-			runGitIn(t, repo, "tag", "v1.0.0")
-
-			m, err := EnsureMirror(ctx, stateDir, "app", url)
-			if err != nil {
-				t.Fatalf("EnsureMirror: %v", err)
-			}
-			wantDir := filepath.Join(stateDir, "mirrors", "app.git")
-			if m.Dir != wantDir {
-				t.Fatalf("Mirror.Dir = %q, want %q", m.Dir, wantDir)
-			}
-			if m.URL != url {
-				t.Fatalf("Mirror.URL = %q, want %q", m.URL, url)
-			}
-			if got := mirrorRef(t, m.Dir, "refs/heads/master"); got != first {
-				t.Errorf("master after first fetch = %s, want %s", got, first)
-			}
-			if got := mirrorRef(t, m.Dir, "refs/heads/feature/x"); got != first {
-				t.Errorf("feature/x after first fetch = %s, want %s", got, first)
-			}
-			if got := mirrorRef(t, m.Dir, "refs/tags/v1.0.0"); got != first {
-				t.Errorf("v1.0.0 after first fetch = %s, want %s", got, first)
-			}
-
-			// A second EnsureMirror must fetch the new commit without
-			// recreating the mirror.
-			second := commit(t, repo, "hello.txt", "hello again\n", "two")
-			if _, err := EnsureMirror(ctx, stateDir, "app", url); err != nil {
-				t.Fatalf("EnsureMirror (refetch): %v", err)
-			}
-			if got := mirrorRef(t, m.Dir, "refs/heads/master"); got != second {
-				t.Errorf("master after refetch = %s, want %s", got, second)
-			}
-		})
-	}
-}
-
 func TestResolve(t *testing.T) {
 	gitPath(t)
 	ctx := context.Background()
 
-	stateDir := t.TempDir()
 	repo := newSourceRepo(t, t.TempDir())
 	first := runGitIn(t, repo, "rev-parse", "HEAD")
 	runGitIn(t, repo, "branch", "feature/x")
 	runGitIn(t, repo, "tag", "v1.0.0")
 	second := commit(t, repo, "hello.txt", "two\n", "two")
 
-	m, err := EnsureMirror(ctx, stateDir, "app", repo)
-	if err != nil {
-		t.Fatalf("EnsureMirror: %v", err)
-	}
+	m := Mirror{URL: repo}
 
 	cases := []struct {
-		ref  string
-		want string
+		ref     string
+		wantSHA string
+		wantRef string
 	}{
-		{"master", second},
-		{"feature/x", first},
-		{"v1.0.0", first},
-		{"refs/heads/feature/x", first},
-		{"refs/heads/master", second},
+		{"master", second, "refs/heads/master"},
+		{"feature/x", first, "refs/heads/feature/x"},
+		{"v1.0.0", first, "refs/tags/v1.0.0"},
+		{"refs/heads/feature/x", first, "refs/heads/feature/x"},
+		{"refs/heads/master", second, "refs/heads/master"},
 	}
 	for _, tc := range cases {
 		got, err := m.Resolve(ctx, tc.ref)
@@ -167,8 +97,11 @@ func TestResolve(t *testing.T) {
 			t.Errorf("Resolve(%q): %v", tc.ref, err)
 			continue
 		}
-		if got != tc.want {
-			t.Errorf("Resolve(%q) = %s, want %s", tc.ref, got, tc.want)
+		if got.SHA != tc.wantSHA {
+			t.Errorf("Resolve(%q).SHA = %s, want %s", tc.ref, got.SHA, tc.wantSHA)
+		}
+		if got.Ref != tc.wantRef {
+			t.Errorf("Resolve(%q).Ref = %s, want %s", tc.ref, got.Ref, tc.wantRef)
 		}
 	}
 
@@ -181,16 +114,12 @@ func TestRemoteHeads(t *testing.T) {
 	gitPath(t)
 	ctx := context.Background()
 
-	stateDir := t.TempDir()
 	repo := newSourceRepo(t, t.TempDir())
 	runGitIn(t, repo, "branch", "feature/x")
 	runGitIn(t, repo, "branch", "another")
 	runGitIn(t, repo, "tag", "v1.0.0")
 
-	m, err := EnsureMirror(ctx, stateDir, "app", repo)
-	if err != nil {
-		t.Fatalf("EnsureMirror: %v", err)
-	}
+	m := Mirror{URL: repo}
 
 	got, err := m.RemoteHeads(ctx)
 	if err != nil {
@@ -214,21 +143,17 @@ func TestDefaultBranch(t *testing.T) {
 	gitPath(t)
 	ctx := context.Background()
 
-	stateDir := t.TempDir()
 	repo := newSourceRepo(t, t.TempDir())
 	runGitIn(t, repo, "branch", "feature/x")
 
-	m, err := EnsureMirror(ctx, stateDir, "app", repo)
-	if err != nil {
-		t.Fatalf("EnsureMirror: %v", err)
-	}
+	m := Mirror{URL: repo}
 
 	got, err := m.DefaultBranch(ctx)
 	if err != nil {
 		t.Fatalf("DefaultBranch: %v", err)
 	}
-	// The source repo's own HEAD names the branch; a bare mirror does not set
-	// refs/remotes/origin/HEAD, so ls-remote --symref is the only source.
+	// ls-remote --symref is the only source: there is no local clone that
+	// could carry refs/remotes/origin/HEAD.
 	want := runGitIn(t, repo, "symbolic-ref", "--short", "HEAD")
 	if got != want {
 		t.Fatalf("DefaultBranch() = %q, want %q", got, want)
@@ -245,117 +170,128 @@ func TestDefaultBranchWithoutHEAD(t *testing.T) {
 	gitPath(t)
 	ctx := context.Background()
 
-	stateDir := t.TempDir()
 	bare := filepath.Join(t.TempDir(), "bare.git")
 	runGitIn(t, "", "init", "--bare", "-q", bare)
 
-	m, err := EnsureMirror(ctx, stateDir, "app", bare)
-	if err != nil {
-		t.Fatalf("EnsureMirror: %v", err)
-	}
+	m := Mirror{URL: bare}
 	if _, err := m.DefaultBranch(ctx); !errors.Is(err, ErrNoRef) {
 		t.Fatalf("DefaultBranch on a remote with no HEAD branch = %v, want ErrNoRef", err)
 	}
 }
 
-func TestCheckout(t *testing.T) {
+func TestMaterialize(t *testing.T) {
 	gitPath(t)
 	ctx := context.Background()
 
-	stateDir := t.TempDir()
-	repo := newSourceRepo(t, t.TempDir())
-	sha := commit(t, repo, "sub/nested.txt", "nested\n", "two")
-
-	m, err := EnsureMirror(ctx, stateDir, "app", repo)
-	if err != nil {
-		t.Fatalf("EnsureMirror: %v", err)
+	forms := []struct {
+		name string
+		url  func(repo string) string
+	}{
+		{"local path", func(repo string) string { return repo }},
+		{"file url", func(repo string) string { return "file://" + repo }},
 	}
 
-	dest := filepath.Join(t.TempDir(), "out")
-	if err := m.Checkout(ctx, sha, dest); err != nil {
-		t.Fatalf("Checkout: %v", err)
-	}
+	for _, form := range forms {
+		t.Run(form.name, func(t *testing.T) {
+			repo := newSourceRepo(t, t.TempDir())
+			url := form.url(repo)
+			sha := commit(t, repo, "sub/nested.txt", "nested\n", "two")
 
-	// Files land in dest, no .git directory is created.
-	got, err := os.ReadFile(filepath.Join(dest, "hello.txt"))
-	if err != nil {
-		t.Fatalf("read hello.txt: %v", err)
-	}
-	if string(got) != "hello\n" {
-		t.Errorf("hello.txt = %q, want %q", got, "hello\n")
-	}
-	if got, err := os.ReadFile(filepath.Join(dest, "sub", "nested.txt")); err != nil || string(got) != "nested\n" {
-		t.Errorf("sub/nested.txt = %q, %v; want %q", got, err, "nested\n")
-	}
-	if _, err := os.Stat(filepath.Join(dest, ".git")); !os.IsNotExist(err) {
-		t.Errorf(".git exists in checkout (stat err = %v), want absent", err)
+			resolved, err := (Mirror{URL: url}).Resolve(ctx, "master")
+			if err != nil {
+				t.Fatalf("Resolve: %v", err)
+			}
+
+			dest := filepath.Join(t.TempDir(), "out")
+			got, err := Materialize(ctx, url, resolved.Ref, dest)
+			if err != nil {
+				t.Fatalf("Materialize: %v", err)
+			}
+			if got != sha {
+				t.Errorf("Materialize sha = %s, want %s", got, sha)
+			}
+
+			// The work tree carries the files, and the .git directory is left
+			// in place on purpose (git rev-parse --show-toplevel must work).
+			if file, err := os.ReadFile(filepath.Join(dest, "hello.txt")); err != nil || string(file) != "hello\n" {
+				t.Errorf("hello.txt = %q, %v; want %q", file, err, "hello\n")
+			}
+			if file, err := os.ReadFile(filepath.Join(dest, "sub", "nested.txt")); err != nil || string(file) != "nested\n" {
+				t.Errorf("sub/nested.txt = %q, %v; want %q", file, err, "nested\n")
+			}
+			if _, err := os.Stat(filepath.Join(dest, ".git")); err != nil {
+				t.Errorf(".git missing from work tree: %v", err)
+			}
+			if top := runGitIn(t, dest, "rev-parse", "--show-toplevel"); top != resolvedTop(t, dest) {
+				t.Errorf("rev-parse --show-toplevel = %q, want %q", top, resolvedTop(t, dest))
+			}
+		})
 	}
 }
 
-func TestCheckoutRefusesNonEmptyDest(t *testing.T) {
+// resolvedTop returns the real path of dest, which is what
+// `git rev-parse --show-toplevel` reports on a system with symlinked /tmp.
+func resolvedTop(t *testing.T, dest string) string {
+	t.Helper()
+	real, err := filepath.EvalSymlinks(dest)
+	if err != nil {
+		return dest
+	}
+	return real
+}
+
+func TestMaterializeRefusesNonEmptyDest(t *testing.T) {
 	gitPath(t)
 	ctx := context.Background()
 
-	stateDir := t.TempDir()
 	repo := newSourceRepo(t, t.TempDir())
 	sha := runGitIn(t, repo, "rev-parse", "HEAD")
-
-	m, err := EnsureMirror(ctx, stateDir, "app", repo)
-	if err != nil {
-		t.Fatalf("EnsureMirror: %v", err)
-	}
 
 	dest := t.TempDir()
 	writeFile(t, dest, "occupied.txt", "do not clobber\n")
 
-	err = m.Checkout(ctx, sha, dest)
+	_, err := Materialize(ctx, repo, "refs/heads/master", dest)
 	if err == nil {
-		t.Fatal("Checkout into non-empty dest succeeded, want refusal")
+		t.Fatal("Materialize into non-empty dest succeeded, want refusal")
 	}
 	if !strings.Contains(err.Error(), "not empty") {
-		t.Errorf("Checkout error = %v, want mention of non-empty dest", err)
+		t.Errorf("Materialize error = %v, want mention of non-empty dest", err)
 	}
-	// The existing file must be untouched and nothing exported.
+	// The existing file must be untouched and nothing fetched.
 	if got, readErr := os.ReadFile(filepath.Join(dest, "occupied.txt")); readErr != nil || string(got) != "do not clobber\n" {
 		t.Errorf("occupied.txt changed: %q, %v", got, readErr)
 	}
 	if _, statErr := os.Stat(filepath.Join(dest, "hello.txt")); !os.IsNotExist(statErr) {
-		t.Errorf("hello.txt exported despite refusal (stat err = %v)", statErr)
+		t.Errorf("hello.txt materialized despite refusal (stat err = %v)", statErr)
 	}
+	_ = sha
 }
 
-// TestCheckoutFetchesMissingCommit exercises the fetch-before-archive path:
-// Resolve sees a commit the mirror has not yet fetched, and Checkout must pull
-// it into the mirror itself.
-func TestCheckoutFetchesMissingCommit(t *testing.T) {
+// TestMaterializeBuildsWhatTheFetchReturned exercises the moving-ref case: the
+// sha Resolve predicted is not what Materialize ends up checking out, and the
+// returned sha is the one that is really on disk.
+func TestMaterializeBuildsWhatTheFetchReturned(t *testing.T) {
 	gitPath(t)
 	ctx := context.Background()
 
-	stateDir := t.TempDir()
 	repo := newSourceRepo(t, t.TempDir())
-	m, err := EnsureMirror(ctx, stateDir, "app", repo)
-	if err != nil {
-		t.Fatalf("EnsureMirror: %v", err)
-	}
-	if got := mirrorRef(t, m.Dir, "refs/heads/master"); got == "" {
-		t.Fatal("mirror has no master after EnsureMirror")
-	}
+	predicted := runGitIn(t, repo, "rev-parse", "HEAD")
 
-	// Advance the remote without re-fetching the mirror.
-	sha := commit(t, repo, "late.txt", "late content\n", "late")
-	resolved, err := m.Resolve(ctx, "master")
-	if err != nil {
-		t.Fatalf("Resolve: %v", err)
-	}
-	if resolved != sha {
-		t.Fatalf("Resolve = %s, want %s", resolved, sha)
-	}
+	// The ref moves after Resolve but before the fetch.
+	moved := commit(t, repo, "late.txt", "late content\n", "late")
 
 	dest := filepath.Join(t.TempDir(), "out")
-	if err := m.Checkout(ctx, sha, dest); err != nil {
-		t.Fatalf("Checkout: %v", err)
+	got, err := Materialize(ctx, repo, "refs/heads/master", dest)
+	if err != nil {
+		t.Fatalf("Materialize: %v", err)
 	}
-	if got, err := os.ReadFile(filepath.Join(dest, "late.txt")); err != nil || string(got) != "late content\n" {
-		t.Errorf("late.txt = %q, %v; want %q", got, err, "late content\n")
+	if got != moved {
+		t.Fatalf("Materialize sha = %s, want the fetched commit %s", got, moved)
+	}
+	if got == predicted {
+		t.Fatal("test did not actually move the ref")
+	}
+	if file, err := os.ReadFile(filepath.Join(dest, "late.txt")); err != nil || string(file) != "late content\n" {
+		t.Errorf("late.txt = %q, %v; want %q", file, err, "late content\n")
 	}
 }

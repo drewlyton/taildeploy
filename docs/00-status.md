@@ -49,7 +49,7 @@ and application logs. The stack decision is recorded in
 | `internal/store` | Deployment records (including build/run/ephemeral), atomic writes, terminal-state authority. |
 | `internal/deploy` | The one creation receiver: request → resolved branch/name/ports → `building` record. |
 | `internal/ports` | A stable contiguous block per deployment, persisted. |
-| `internal/git` | Bare mirror, exact ref resolution, default-branch read, checkout without `.git`. |
+| `internal/git` | Exact ref resolution (ls-remote) and a depth-1 fetch of the one ref a build needs. |
 | `internal/build` | Build to a release, atomic `.built` marker. |
 | `internal/units` | Unit templates, transient systemd control, readiness probe. |
 | `internal/nodes` | Node lifecycle; reads the URL and the applied tags from the journal. |

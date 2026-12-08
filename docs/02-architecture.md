@@ -37,7 +37,7 @@ and a config file.
 cmd/taildeploy/       CLI and daemon entry point
 internal/config/      TOML, defaults, per-repo overrides
 internal/naming/      repo + branch -> node name                      [done]
-internal/git/         bare mirror, ref resolution, checkout at commit
+internal/git/         remote ref resolution; shallow fetch of one ref
 internal/build/       build command -> release, atomic marker
 internal/ports/       a stable contiguous block per deployment
 internal/units/       systemd unit generation and control; injectable
@@ -117,12 +117,15 @@ not overwrite them, so a concurrent stop cannot be reversed.
 ## State on disk
 
 ```
-<state_dir>/mirrors/<repo>.git
 <state_dir>/builds/<repo>/<sha>/{src,meta.json,.built}
 <state_dir>/deployments/<name>/{deployment.json,env,data/,releases/<sha>/,current}
 <state_dir>/nodes/<hostname>/tailscaled.state
 <state_dir>/ports.json
 ```
+
+There is no per-repository state. A build materializes its commit into
+`builds/<repo>/<sha>/src` by fetching that one ref at depth 1; nothing about a
+repository is cached under the state directory between builds.
 
 `<state_dir>/nodes/` must persist. Losing it costs a new node, a new URL, and a
 new certificate. The daemon must fail loudly if it is not writable.

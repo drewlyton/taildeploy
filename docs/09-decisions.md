@@ -324,6 +324,43 @@ fakes for systemd and the tailnet.
 
 ---
 
+## Fetch one ref, shallow; no mirror
+
+**Decision.** `internal/git` keeps no local repository. `Resolve` is a plain
+`git ls-remote` against the URL and returns both the commit and the exact
+remote ref name it matched; a build then materializes its commit with
+`git init` + `git fetch --depth=1 <url> <matched-ref>` + `git checkout --detach
+FETCH_HEAD` into `<builds>/<repo>/<commit>/src`, reading the commit back with
+`git rev-parse HEAD` and recording that as what was built. The shared bare
+mirror at `<state_dir>/mirrors/<name>.git` and the `git archive` export are
+gone, and no function creates a bare repository.
+
+**Why.** The mirror existed for one reason: to give a build a local object
+store to export a commit from without racing a moving remote ref. A depth-1
+fetch of a single ref does that job directly, and the poll loop already
+resolved one ref against the remote to decide whether to build at all. The
+mirror's cost was real and unbounded: an `EnsureMirror` fetched *every* branch
+and tag of the repository, so opening the create form (`GET
+/repos/{repo}/refs`) pulled a full ref set for a repository with thousands of
+branches, and the daemon kept a copy of every one of them on disk. Removing the
+mirror also removes per-repo local state entirely, so a misconfigured or
+attacker-supplied URL can no longer cause an unbounded clone to be kept.
+
+**Cost.** Each deployment fetches its own branch tip rather than sharing one
+mirror fetch across deployments of the same repo. Releases are still shared per
+repo+commit (the `.built` marker and the release directory are keyed by commit),
+so the common case — many deployments of one repo at the same commit — still
+checks out and builds once. A ref that moves between `Resolve` and the fetch
+makes the release directory key and the recorded commit disagree; the record
+wins and reports what was actually fetched, and the next poll converges on it.
+
+**Not changed.** Ref resolution is still exact (a branch beats a same-named tag;
+a fully qualified `refs/...` is matched verbatim), the `.built` marker is still
+the only evidence a release is usable, and the work tree keeps its `.git` so an
+application that runs `git rev-parse --show-toplevel` finds its own source root.
+
+---
+
 ## A `process` release is the kept checkout
 
 **Decision.** The build runs in `<state_dir>/builds/<repo>/<commit>/src` and that
@@ -431,8 +468,8 @@ from replaying history. Keeping the log path lock-free is docs/07 invariant 6: a
 
 **Decision.** `DELETE /api/deployments/{name}` stops the units, deletes the
 record, releases the port block, removes `<state>/nodes/<name>`, and publishes
-`removed`. It deliberately does **not** remove builds or mirrors (shared, keyed
-by commit/repo).
+`removed`. It deliberately does **not** remove builds (shared, keyed by
+repo and commit).
 
 **Why.** With the record, block, and node state gone, a later create of the same
 name is a fresh deployment with a fresh URL — locally honest deletion. What it

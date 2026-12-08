@@ -1288,7 +1288,7 @@ func TestRedeployRejectsConflictingStates(t *testing.T) {
 
 // TestDeleteRemovesRecordPortsAndNodeState pins the Delete contract: the record
 // is gone, the port block is released, the node state dir is removed, both
-// units are stopped, and builds/mirrors survive.
+// units are stopped, and builds survive.
 func TestDeleteRemovesRecordPortsAndNodeState(t *testing.T) {
 	gitAvailable(t)
 	ctx := context.Background()
@@ -1334,12 +1334,9 @@ func TestDeleteRemovesRecordPortsAndNodeState(t *testing.T) {
 		t.Errorf("nodes.Down called %d times, want 1", n.downCalls)
 	}
 
-	// Builds and mirrors are deliberately kept.
+	// Builds are deliberately kept.
 	if !build.Exists(filepath.Join(stateDir, "builds"), "app", d.Commit) {
 		t.Error(".built marker missing after Delete; builds must not be removed")
-	}
-	if _, err := os.Stat(filepath.Join(stateDir, "mirrors")); err != nil {
-		t.Errorf("mirrors dir missing after Delete: %v", err)
 	}
 }
 

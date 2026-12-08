@@ -278,7 +278,7 @@ func runGit(t *testing.T, dir string, args ...string) string {
 }
 
 // newSourceRepo creates a real source repo with one commit on "main" and
-// returns its path, so real EnsureMirror/Resolve/RemoteHeads can be exercised.
+// returns its path, so real Resolve/RemoteHeads/DefaultBranch can be exercised.
 func newSourceRepo(t *testing.T, parent string) string {
 	t.Helper()
 	repo := filepath.Join(parent, "src")

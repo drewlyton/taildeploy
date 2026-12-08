@@ -119,7 +119,7 @@ error. A UI presenting the default as the effective choice must use this field
 rather than guessing `main` or `master`, because the two always agree by
 construction.
 
-An unknown repo is `404`. A mirror or HEAD read failure is `500`; the message is
+An unknown repo is `404`. A remote read (ls-remote) or HEAD read failure is `500`; the message is
 the fixed `internal error` and never names a URL or a path.
 
 ## Logs
