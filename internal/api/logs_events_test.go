@@ -15,6 +15,7 @@ import (
 
 	"github.com/drewlyton/taildeploy/internal/events"
 	"github.com/drewlyton/taildeploy/internal/lockfile"
+	"github.com/drewlyton/taildeploy/internal/store"
 )
 
 func TestLogsAppTail(t *testing.T) {
@@ -69,6 +70,152 @@ func TestLogsAppFollowSSE(t *testing.T) {
 	}
 	if rr.Body.String() != "data: a\n\ndata: b\n\n" {
 		t.Errorf("body = %q, want SSE-framed lines", rr.Body.String())
+	}
+}
+
+// TestLogsAppTailAfterUnitStops pins the incident fix: a deployment whose unit
+// has stopped still serves its application log. The current-invocation read
+// yields nothing (a stopped --collect unit has no InvocationID), so the handler
+// falls back to the by-unit read, the way `journalctl -u <unit>` does.
+func TestLogsAppTailAfterUnitStops(t *testing.T) {
+	at := newTestAPI(t, nil)
+	rec := liveProcessRecord("app-main")
+	rec.State = store.StateFailed
+	rec.Error = "units: application unit taildeploy-app-main-app exited during startup"
+	seedRecord(t, at.st, rec)
+
+	at.units.journalFn = func(ctx context.Context, unit string, lines int) ([]string, error) {
+		return nil, nil // no current invocation: the unit is not running
+	}
+	at.units.activeFn = func(context.Context, string) (bool, error) { return false, nil }
+	at.units.journalUnitFn = func(ctx context.Context, unit string, lines int) ([]string, error) {
+		if unit != "taildeploy-app-main-app" {
+			t.Errorf("JournalUnit unit = %q, want taildeploy-app-main-app", unit)
+		}
+		if lines != 200 {
+			t.Errorf("JournalUnit lines = %d, want the requested 200", lines)
+		}
+		return []string{
+			"failed to create mock OIDC listener: listen tcp 127.0.0.1:31602: bind: address already in use",
+			"taildeploy-app-main-app.service: Main process exited, code=exited, status=1/FAILURE",
+		}, nil
+	}
+
+	rr := doRequest(t, at.a.Handler(), "GET", "/deployments/app-main/logs?stream=app", "", nil)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rr.Code)
+	}
+	want := "failed to create mock OIDC listener: listen tcp 127.0.0.1:31602: bind: address already in use\n" +
+		"taildeploy-app-main-app.service: Main process exited, code=exited, status=1/FAILURE\n"
+	if rr.Body.String() != want {
+		t.Errorf("body = %q, want the stopped unit's last output %q", rr.Body.String(), want)
+	}
+	if n := at.units.journalUnitReads(); n != 1 {
+		t.Errorf("JournalUnit reads = %d, want 1", n)
+	}
+}
+
+// TestLogsAppTailLiveStaysScoped pins that the fallback is narrow: when the
+// current-invocation read returns lines, the by-unit read is never touched —
+// the node's scoped-read guarantee is untouched.
+func TestLogsAppTailLiveStaysScoped(t *testing.T) {
+	at := newTestAPI(t, nil)
+	seedRecord(t, at.st, liveProcessRecord("app-main"))
+
+	at.units.journalFn = func(ctx context.Context, unit string, lines int) ([]string, error) {
+		return []string{"current line"}, nil
+	}
+	at.units.activeFn = func(context.Context, string) (bool, error) { return true, nil }
+	at.units.journalUnitFn = func(ctx context.Context, unit string, lines int) ([]string, error) {
+		t.Error("JournalUnit called on the live path")
+		return []string{"stale"}, nil
+	}
+
+	rr := doRequest(t, at.a.Handler(), "GET", "/deployments/app-main/logs?stream=app", "", nil)
+	if rr.Body.String() != "current line\n" {
+		t.Errorf("body = %q, want the current invocation's line", rr.Body.String())
+	}
+	if n := at.units.journalUnitReads(); n != 0 {
+		t.Errorf("JournalUnit reads = %d, want 0 on the live path", n)
+	}
+}
+
+// TestLogsAppFollowAfterUnitStops pins that a follow of a stopped deployment
+// replays its last output and ends, rather than streaming nothing.
+func TestLogsAppFollowAfterUnitStops(t *testing.T) {
+	at := newTestAPI(t, nil)
+	rec := liveProcessRecord("app-main")
+	rec.State = store.StateFailed
+	seedRecord(t, at.st, rec)
+
+	at.units.followFn = func(ctx context.Context, unit string, tail int, sink func(string) error) error {
+		return nil // no current invocation: the unit is not running
+	}
+	at.units.activeFn = func(context.Context, string) (bool, error) { return false, nil }
+	at.units.journalUnitFn = func(ctx context.Context, unit string, lines int) ([]string, error) {
+		return []string{"boom", "status=1/FAILURE"}, nil
+	}
+
+	rr := doRequest(t, at.a.Handler(), "GET", "/deployments/app-main/logs?stream=app&follow=1", "", nil)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rr.Code)
+	}
+	if ct := rr.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/event-stream") {
+		t.Errorf("Content-Type = %q, want text/event-stream", ct)
+	}
+	if rr.Body.String() != "data: boom\n\ndata: status=1/FAILURE\n\n" {
+		t.Errorf("body = %q, want the stopped unit's last output", rr.Body.String())
+	}
+	if n := at.units.journalUnitReads(); n != 1 {
+		t.Errorf("JournalUnit reads = %d, want 1", n)
+	}
+}
+
+// TestLogsAppFollowLiveUnchanged pins that a running unit's follow path still
+// streams the current invocation and never reads by unit name.
+func TestLogsAppFollowLiveUnchanged(t *testing.T) {
+	at := newTestAPI(t, nil)
+	seedRecord(t, at.st, liveProcessRecord("app-main"))
+
+	at.units.followFn = func(ctx context.Context, unit string, tail int, sink func(string) error) error {
+		return sink("live")
+	}
+	at.units.journalUnitFn = func(ctx context.Context, unit string, lines int) ([]string, error) {
+		t.Error("JournalUnit called on the live follow path")
+		return nil, nil
+	}
+
+	rr := doRequest(t, at.a.Handler(), "GET", "/deployments/app-main/logs?stream=app&follow=1", "", nil)
+	if rr.Body.String() != "data: live\n\n" {
+		t.Errorf("body = %q, want the live line", rr.Body.String())
+	}
+	if n := at.units.journalUnitReads(); n != 0 {
+		t.Errorf("JournalUnit reads = %d, want 0", n)
+	}
+}
+
+// TestLogsBuildTailAfterStop pins that the build log — a plain file, not a
+// journal read — is still served for a stopped or failed deployment.
+func TestLogsBuildTailAfterStop(t *testing.T) {
+	at := newTestAPI(t, nil)
+	rec := liveProcessRecord("app-main")
+	rec.State = store.StateFailed
+	seedRecord(t, at.st, rec)
+
+	logPath := filepath.Join(at.stateDir, "builds", rec.Repo, rec.Commit, "build.log")
+	if err := os.MkdirAll(filepath.Dir(logPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(logPath, []byte("compiling...\nbuild failed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	rr := doRequest(t, at.a.Handler(), "GET", "/deployments/app-main/logs?stream=build", "", nil)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rr.Code)
+	}
+	if rr.Body.String() != "compiling...\nbuild failed\n" {
+		t.Errorf("body = %q, want the build log", rr.Body.String())
 	}
 }
 

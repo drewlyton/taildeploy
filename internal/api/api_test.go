@@ -40,9 +40,16 @@ type fakeUnits struct {
 	mu         sync.Mutex
 	journalFn  func(ctx context.Context, unit string, lines int) ([]string, error)
 	followFn   func(ctx context.Context, unit string, tail int, sink func(string) error) error
+	activeFn   func(ctx context.Context, unit string) (bool, error)
 	stopped    []string
 	restarted  []string
 	restartErr error
+
+	// journalUnitCalls counts JournalUnit reads, the stopped-deployment
+	// fallback. It must stay 0 on the live path so the unchanged scoped read is
+	// demonstrable.
+	journalUnitCalls int
+	journalUnitFn    func(ctx context.Context, unit string, lines int) ([]string, error)
 }
 
 var _ units.Manager = (*fakeUnits)(nil)
@@ -61,7 +68,12 @@ func (f *fakeUnits) Restart(_ context.Context, unit string) error {
 	f.restarted = append(f.restarted, unit)
 	return f.restartErr
 }
-func (f *fakeUnits) Active(context.Context, string) (bool, error) { return false, nil }
+func (f *fakeUnits) Active(ctx context.Context, unit string) (bool, error) {
+	if f.activeFn != nil {
+		return f.activeFn(ctx, unit)
+	}
+	return false, nil
+}
 func (f *fakeUnits) Journal(ctx context.Context, unit string, lines int) ([]string, error) {
 	if f.journalFn != nil {
 		return f.journalFn(ctx, unit, lines)
@@ -69,7 +81,18 @@ func (f *fakeUnits) Journal(ctx context.Context, unit string, lines int) ([]stri
 	return nil, nil
 }
 func (f *fakeUnits) JournalUnit(ctx context.Context, unit string, lines int) ([]string, error) {
+	f.mu.Lock()
+	f.journalUnitCalls++
+	f.mu.Unlock()
+	if f.journalUnitFn != nil {
+		return f.journalUnitFn(ctx, unit, lines)
+	}
 	return nil, nil
+}
+func (f *fakeUnits) journalUnitReads() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.journalUnitCalls
 }
 func (f *fakeUnits) Follow(ctx context.Context, unit string, tail int, sink func(string) error) error {
 	if f.followFn != nil {

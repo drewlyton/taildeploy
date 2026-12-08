@@ -124,6 +124,10 @@ allocated local port. See Phase 5 in [01-plan.md](01-plan.md).
 - **Journal reads are invocation-scoped for a reason.** Journal history survives
   a stop and start of a unit, so reading the `ready:` line without
   `_SYSTEMD_INVOCATION_ID` once reported a URL for a node that never joined. Do
-  not widen that read.
+  not widen that read. The one deliberate exception is the *application*
+  stream's log endpoint: once its unit has stopped (or its scoped read is empty
+  and it is not running) it falls back to the by-unit read `journalctl -u
+  <unit>` does, so a failed deployment stays diagnosable. The node's
+  ready/tags read never takes that path.
 - **`hack/e2e/` and `hack/spike/` must not gain repository-specific values.** Real
   hostnames, clone URLs, and key paths go in `local/`, which is gitignored.

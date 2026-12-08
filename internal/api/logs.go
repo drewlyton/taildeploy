@@ -74,10 +74,19 @@ func (a *API) handleLogs(w http.ResponseWriter, r *http.Request) {
 // streamAppLogs handles stream=app: a plain text tail via units.Journal, or a
 // follow via units.Follow. The request's context already cancels on client
 // disconnect, which in turn kills the journalctl child.
+//
+// The current-invocation read (Journal/Follow) is scope-correct for a running
+// unit and wrong for a stopped one: journal history outlives the unit, but the
+// invocation filter is by id and a stopped unit has none. So when the unit is
+// not running — or a live read produced nothing and it has stopped since — fall
+// back to the by-unit read (JournalUnit), the way `journalctl -u <unit>` does.
+// This is the application stream only; the node's ready line always uses
+// Journal and must stay invocation-scoped (docs/00, "Journal reads are
+// invocation-scoped").
 func (a *API) streamAppLogs(w http.ResponseWriter, r *http.Request, name string, tail int, follow bool) {
 	appUnit := units.AppSpec{Deployment: name}.UnitName()
 	if !follow {
-		lines, err := a.units.Journal(r.Context(), appUnit, tail)
+		lines, err := a.appLogLines(r.Context(), appUnit, tail)
 		if err != nil {
 			a.serveError(w, err)
 			return
@@ -100,19 +109,61 @@ func (a *API) streamAppLogs(w http.ResponseWriter, r *http.Request, name string,
 	w.Header().Set("Cache-Control", "no-cache")
 	w.WriteHeader(http.StatusOK)
 
+	seen := 0
 	err := a.units.Follow(r.Context(), appUnit, tail, func(line string) error {
+		seen++
 		if _, werr := io.WriteString(w, "data: "+line+"\n\n"); werr != nil {
 			return werr
 		}
 		flusher.Flush()
 		return nil
 	})
-	if err != nil && !errors.Is(err, context.Canceled) {
+	if err != nil {
 		// Headers are already sent; the stream has ended. The real reason is
 		// the client gone or the unit stopping — not something a status code
 		// can still express.
-		a.logf("api: logs: %s app follow ended: %v", name, err)
+		if !errors.Is(err, context.Canceled) {
+			a.logf("api: logs: %s app follow ended: %v", name, err)
+		}
+		return
 	}
+	if seen > 0 {
+		return
+	}
+	// Follow produced nothing. That is a unit with no current invocation (it is
+	// not running) or one that stopped in the window; replay its last output by
+	// unit name and end the stream, the way a tail of a stopped unit should.
+	lines, lerr := a.appLogLines(r.Context(), appUnit, tail)
+	if lerr != nil {
+		a.logf("api: logs: %s app follow fallback: %v", name, lerr)
+		return
+	}
+	for _, line := range lines {
+		if _, werr := io.WriteString(w, "data: "+line+"\n\n"); werr != nil {
+			return
+		}
+		flusher.Flush()
+	}
+}
+
+// appLogLines returns the application log lines to show. It reads the current
+// invocation first — the only correct read while the unit is running — and
+// falls back to the by-unit read when that yields nothing and the unit is not
+// running. A running unit that simply has not logged yet returns nothing, never
+// a previous run's output.
+func (a *API) appLogLines(ctx context.Context, unit string, tail int) ([]string, error) {
+	lines, err := a.units.Journal(ctx, unit, tail)
+	if err != nil {
+		return nil, err
+	}
+	if len(lines) > 0 {
+		return lines, nil
+	}
+	active, aerr := a.units.Active(ctx, unit)
+	if aerr != nil || active {
+		return lines, nil
+	}
+	return a.units.JournalUnit(ctx, unit, tail)
 }
 
 // streamBuildLogs handles stream=build: the build output at

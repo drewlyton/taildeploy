@@ -35,7 +35,7 @@ type Options struct {
 	Ports     *ports.Allocator
 	Repos     *repos.Store
 	Orch      *reconcile.Orchestrator // already wired with the seams
-	Units     units.Manager           // Journal / Follow for logs
+	Units     units.Manager           // Journal / JournalUnit / Follow for logs
 	Hub       *events.Hub
 	Jobs      *jobs.Runner
 	BuildsDir string // defaults to <StateDir>/builds

@@ -158,6 +158,13 @@ GET /api/deployments/{name}/logs?stream=app&follow=1&tail=200
 
 Without `follow`, responds `text/plain` with the tail.
 
+The application stream reads the unit's current invocation while it is running.
+Once the unit has stopped it reads by unit name instead — the same lines
+`journalctl -u <unit>` still holds — so a failed deployment's log is readable
+after the fact. The build stream is a plain file and does not depend on the unit
+at all. This is still only the current-or-last output of one unit: no history,
+no search, no storage.
+
 ## Events
 
 ```
