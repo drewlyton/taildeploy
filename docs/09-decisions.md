@@ -49,6 +49,45 @@ build is a prerequisite for shipping, never for compiling or testing.
 
 ---
 
+## TanStack Router, Tailwind CSS, and shadcn/ui for the UI
+
+**Decision.** The React application is built on TanStack Router (typed,
+history-based routes; the three routes are code-defined, with no file-based
+codegen), Tailwind CSS v4 (utility classes over the design tokens in one
+stylesheet), and a small, hand-written subset of shadcn/ui components (Button,
+Badge, Card, Input, Label, Checkbox, Dialog, Select, Alert) over Radix
+primitives.
+
+**Why.** The earlier line in [06-ui.md](06-ui.md) — "plain CSS, no Tailwind, no
+component library, until a decision says otherwise" — was a placeholder for
+this decision, not an argument against it. The surface is three screens that
+repeat the same controls: a state badge that must be a live region, a table row
+that is both clickable and keyboard navigable, a destructive-action modal that
+must trap focus, and a refs picker that must stay responsive over thousands of
+heads. Hand-rolling accessible dialog/select/checkbox behaviour is exactly the
+week of subtle work this UI should not own, and Radix provides it behind a small
+interface. Tailwind keeps the light/dark palette in one place (one CSS-variable
+block, redefined under `prefers-color-scheme: dark`) and makes "no layout shift
+on refresh" a property of the layout rather than of a cascade. TanStack Router's
+typed params and links are what make `row click → /d/$name` safe to write once;
+`react-router-dom` was a peer, but one typed router is enough.
+
+**Cost.** Dependency count. The frontend now pulls Tailwind and
+`@tailwindcss/vite`, TanStack Router, several `@radix-ui/react-*` packages, and
+`tailwind-merge`/`clsx`/`class-variance-authority`, plus `lucide-react` for
+icons. This is the opposite of the daemon's one-dependency posture, and it is
+accepted deliberately: the daemon's dependency surface is a security property
+because it holds an auth key and shells out to `systemctl`; the frontend holds
+nothing and runs in a browser. It is still kept small — hand-written components
+rather than the whole shadcn registry, and no data-table, form, or date library.
+
+**Not changed.** The build/embed constraint stands: `go build ./...` and
+`go test ./...` still work with no Node installed, via the committed placeholder
+in `internal/web/dist` and the `!dev`/`dev` split. The frontend build remains a
+prerequisite for shipping, never for compiling or testing the backend.
+
+---
+
 ## systemd is the supervisor
 
 **Decision.** Every deployment is systemd user units. The daemon generates and

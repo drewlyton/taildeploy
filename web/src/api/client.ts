@@ -4,7 +4,6 @@ import type {
   Deployment,
   Me,
   RefsResponse,
-  Repo,
 } from './types'
 
 /** A non-2xx response, carrying the API's error code so callers can branch. */
@@ -20,13 +19,12 @@ export class ApiFailure extends Error {
   }
 }
 
-function errorMessage(err: unknown): string {
+/** A message for the user from any thrown value. */
+export function errorMessage(err: unknown): string {
   if (err instanceof ApiFailure) return err.message
   if (err instanceof Error) return err.message
   return String(err)
 }
-
-export { errorMessage }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
@@ -67,15 +65,19 @@ function enc(s: string): string {
 export const api = {
   me: () => request<Me>('/api/me'),
 
-  repos: async (): Promise<Repo[]> => {
-    // The API answers {"repos":[name,...]}; the picker wants objects.
+  /** The configured repo names. The API answers {"repos":[name,...]}. */
+  repos: async (): Promise<string[]> => {
     const r = await request<{ repos?: string[] }>('/api/repos')
-    return (r?.repos ?? []).map((name) => ({ name }))
+    return r?.repos ?? []
   },
 
-  refs: async (repo: string): Promise<string[]> => {
+  /** A repo's remote heads, plus its default branch when the daemon reports
+   * one. The API sends "" when the remote has no HEAD branch, which is "not
+   * known" for the UI, so it is normalised to undefined. */
+  refs: async (repo: string): Promise<RefsResponse> => {
     const r = await request<RefsResponse>(`/api/repos/${enc(repo)}/refs`)
-    return r?.refs ?? []
+    const def = r?.default
+    return { refs: r?.refs ?? [], default: def ? def : undefined }
   },
 
   deployments: async (): Promise<Deployment[]> => {
@@ -102,4 +104,9 @@ export const api = {
 
   remove: (name: string) =>
     request<void>(`/api/deployments/${enc(name)}`, { method: 'DELETE' }),
+}
+
+/** The URL of a streaming log response. `follow=1` keeps the response open. */
+export function logStreamUrl(name: string, stream: 'app' | 'build'): string {
+  return `/api/deployments/${enc(name)}/logs?stream=${stream}&follow=1&tail=200`
 }

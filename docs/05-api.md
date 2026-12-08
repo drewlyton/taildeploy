@@ -12,7 +12,7 @@ Base path `/api`. All responses are `application/json` unless noted.
 |---|---|---|
 | `GET` | `/api/me` | Who the caller is, if identity injection is on |
 | `GET` | `/api/repos` | The configured repo names |
-| `GET` | `/api/repos/{repo}/refs` | Remote head names for a repo |
+| `GET` | `/api/repos/{repo}/refs` | Remote head names and the default branch for a repo |
 | `GET` | `/api/deployments` | All deployments |
 | `POST` | `/api/deployments` | Create one. **Returns immediately.** |
 | `GET` | `/api/deployments/{name}` | One deployment |
@@ -104,15 +104,24 @@ asked for.
 ## Listing refs
 
 ```json
-{"refs": ["main", "release/1.2", "feature/foo"]}
+{"refs": ["main", "release/1.2", "feature/foo"], "default": "main"}
 ```
 
-Populated with `git ls-remote --heads`. Real repositories have thousands of
-heads, so the UI must filter client-side or ask for a prefix — an unpaginated
-list is a requirement, not an oversight, because the picker needs full-text
-search across all of them.
+`refs` is populated with `git ls-remote --heads`. Real repositories have
+thousands of heads, so the UI must filter client-side or ask for a prefix — an
+unpaginated list is a requirement, not an oversight, because the picker needs
+full-text search across all of them. It returns an empty array, never `null`.
 
-Returns an empty array, never `null`.
+`default` is the repo's default branch, without the `refs/heads/` prefix, read
+with `git ls-remote --symref <url> HEAD` — the same read the creation path uses
+to resolve an omitted `branch`. It is `""` when the remote has no HEAD branch,
+such as an empty repository; an empty repository is a valid answer, not an
+error. A UI presenting the default as the effective choice must use this field
+rather than guessing `main` or `master`, because the two always agree by
+construction.
+
+An unknown repo is `404`. A mirror or HEAD read failure is `500`; the message is
+the fixed `internal error` and never names a URL or a path.
 
 ## Logs
 

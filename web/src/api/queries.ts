@@ -1,6 +1,6 @@
 import { queryOptions, useQuery } from '@tanstack/react-query'
 import { api } from './client'
-import type { Deployment, Me, Repo } from './types'
+import type { Deployment, Me, RefsResponse } from './types'
 
 // The API's deployments list is small and cheap, so it is polled as a fallback
 // for the event stream rather than paged. See docs/05-api.md.
@@ -17,17 +17,16 @@ export const deploymentQuery = (name: string) =>
     queryKey: ['deployment', name],
     queryFn: () => api.deployment(name),
     refetchInterval: 5_000,
-    enabled: name !== '',
   })
 
-export const reposQuery = queryOptions<Repo[]>({
+export const reposQuery = queryOptions<string[]>({
   queryKey: ['repos'],
   queryFn: api.repos,
   staleTime: 5 * 60_000,
 })
 
 export const refsQuery = (repo: string) =>
-  queryOptions<string[]>({
+  queryOptions<RefsResponse>({
     queryKey: ['refs', repo],
     queryFn: () => api.refs(repo),
     enabled: repo !== '',

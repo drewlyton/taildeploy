@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import tailwindcss from '@tailwindcss/vite'
 
 // Output lands inside internal/web so the Go package can embed it: go:embed
 // cannot reach outside its own directory.
@@ -9,7 +10,7 @@ import react from '@vitejs/plugin-react'
 // emptying the directory on every build would delete it. Stale hashed assets
 // left behind are harmless and gitignored.
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), tailwindcss()],
   build: {
     outDir: '../internal/web/dist',
     emptyOutDir: false,

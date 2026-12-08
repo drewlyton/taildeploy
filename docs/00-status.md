@@ -30,6 +30,13 @@ serializes releases per deployment through one `internal/jobs` slot shared by
 the loop and the API. See [07-reconciler.md](07-reconciler.md) and the Phase 3
 entries in [09-decisions.md](09-decisions.md).
 
+**Phase 4 — UI, rebuilt and wired to the live API.** The React application is
+now TanStack Router + Tailwind CSS + shadcn/ui: a live deployments list, a
+create form with repo and searchable ref pickers and a derived-name preview,
+and a detail screen with the URL (copy/open), the actions, and streaming build
+and application logs. The stack decision is recorded in
+[09-decisions.md](09-decisions.md); [06-ui.md](06-ui.md) describes what was built.
+
 ## Done
 
 | Thing | State |
@@ -49,37 +56,37 @@ entries in [09-decisions.md](09-decisions.md).
 | `internal/reconcile` | The one "make it live" path: build, node, app, probe, live. Plus the poll loop (`Converge`), crash recovery (`Recover`), and the per-name `Loop`. |
 | `cmd/taildeploy` | `build`, `up`, `down`, `ls`, `open`, and `serve` (the daemon on its own node), with a Linger/tssp preflight. |
 | `hack/e2e/` | The fixture repo and the driver. Verified: a real node, reached from a second device. Offline mode (stub node) exercises the whole path against real systemd. |
-| `internal/web` + `web/` | The embedded SPA and the Vite scaffold, mounted at the daemon (Phase 4 writes the screens). |
+| `internal/web` + `web/` | The embedded SPA, served at the daemon; the Vite dev server is reverse-proxied under `-tags dev`. The screens are wired to the live API: list, create, detail (TanStack Router + Tailwind + shadcn/ui). |
 | `internal/api` | The JSON and SSE contract in [05-api.md](05-api.md), plus async create/redeploy, identity gating, and lock-free log streaming. |
 | `internal/events` | The one best-effort SSE fan-out hub; slow subscribers dropped, never blocking. |
 | `internal/jobs` | The per-name serialized job runner behind async create/redeploy. |
 | the daemon's own node | `taildeploy serve` starts its own node through `internal/nodes`, reads its URL once, serves API + UI, and shuts down gracefully leaving deployments running. |
 | `hack/e2e/run-api.sh` | The curl-driven Phase 2 harness: every endpoint, live state watching over SSE, log streaming, and deployments surviving the daemon. |
+| `hack/e2e/run-poll.sh` | The Phase 3 harness: a poll swap that keeps the URL, a failed build that leaves the release up, and a mid-build kill that recovery converges. |
 
 ## Not started
 
 In dependency order:
 
-- the UI — wiring `web/` to the live API ([06-ui.md](06-ui.md))
 - `internal/static` — serving a release directory, and the `static` kind
 - the `external` kind — adopting a port something else owns
 - secrets, persistent services, TTL, tag drift, honest deletion
 
 ## Next three things
 
-1. **The UI.** Point [06-ui.md](06-ui.md) at the API — the endpoints it needs
-   are live, including SSE and per-deployment logs.
+1. **The first real tailnet run.** `hack/e2e/run-api.sh` with a real auth key,
+   opened from a second device (the one hop a single host cannot check), now
+   including the rebuilt UI.
 2. **`static` and `external`.** The other two kinds, which share every node
-   mechanic with `process`.
-3. **The first real tailnet run.** `hack/e2e/run-api.sh` with a real auth key,
-   opened from a second device (the one hop a single host cannot check).
+   mechanic with `process` (Phase 5).
+3. **Hardening.** Secrets, persistent services, a TTL, tag drift, and honest
+   deletion (Phase 6).
 
 ## Open questions
 
 | Question | Why it matters | Where |
 |---|---|---|
 | Where do application secrets come from? | Blocks the first *internal service*. `EnvironmentFile=` is wired, but nothing creates the file. | [04-config.md](04-config.md) |
-| Should the UI gain a component library? | Affects the frontend dependency budget. | [06-ui.md](06-ui.md) |
 | Is a TTL needed in v1? | Previews are ephemeral nodes so control reaps them, but the record and the port block remain. | [01-plan.md](01-plan.md) |
 
 ## Known gaps

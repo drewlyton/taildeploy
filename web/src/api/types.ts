@@ -55,12 +55,12 @@ export interface CreateDeployment {
   run?: Run
 }
 
-export interface Repo {
-  name: string
-}
-
+/** GET /api/repos/{repo}/refs. `default` is the remote's default branch when
+ * the daemon reports it; it is optional because that endpoint may be older than
+ * this client, and the form must not block on it. */
 export interface RefsResponse {
   refs: string[]
+  default?: string
 }
 
 export interface Me {
@@ -74,24 +74,5 @@ export interface ApiErrorBody {
   message: string
 }
 
-export interface Envelope<T> {
-  data: T
-}
-
-export interface TransitionEvent {
-  name: string
-  state: State
-  url: string
-  commit: string
-  at: string
-}
-
-export interface RemovedEvent {
-  name: string
-}
-
-export const TERMINAL_STATES: ReadonlySet<State> = new Set<State>(['failed', 'stopped'])
-
-export function isTerminal(state: State): boolean {
-  return TERMINAL_STATES.has(state)
-}
+/** States in which a mutation is already running and a second is refused. */
+export const BUSY_STATES: ReadonlySet<State> = new Set<State>(['building', 'starting'])

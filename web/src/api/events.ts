@@ -30,10 +30,3 @@ export function useDeploymentEvents(): void {
     }
   }, [queryClient])
 }
-
-/** One line of a streamed log. */
-export interface LogLine {
-  text: string
-  /** Monotonic within a pane, used as a React key. */
-  seq: number
-}
