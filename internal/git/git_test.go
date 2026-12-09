@@ -78,7 +78,7 @@ func TestResolve(t *testing.T) {
 	runGitIn(t, repo, "tag", "v1.0.0")
 	second := commit(t, repo, "hello.txt", "two\n", "two")
 
-	m := Mirror{URL: repo}
+	m := Remote{URL: repo}
 
 	cases := []struct {
 		ref     string
@@ -119,7 +119,7 @@ func TestRemoteHeads(t *testing.T) {
 	runGitIn(t, repo, "branch", "another")
 	runGitIn(t, repo, "tag", "v1.0.0")
 
-	m := Mirror{URL: repo}
+	m := Remote{URL: repo}
 
 	got, err := m.RemoteHeads(ctx)
 	if err != nil {
@@ -146,7 +146,7 @@ func TestDefaultBranch(t *testing.T) {
 	repo := newSourceRepo(t, t.TempDir())
 	runGitIn(t, repo, "branch", "feature/x")
 
-	m := Mirror{URL: repo}
+	m := Remote{URL: repo}
 
 	got, err := m.DefaultBranch(ctx)
 	if err != nil {
@@ -173,7 +173,7 @@ func TestDefaultBranchWithoutHEAD(t *testing.T) {
 	bare := filepath.Join(t.TempDir(), "bare.git")
 	runGitIn(t, "", "init", "--bare", "-q", bare)
 
-	m := Mirror{URL: bare}
+	m := Remote{URL: bare}
 	if _, err := m.DefaultBranch(ctx); !errors.Is(err, ErrNoRef) {
 		t.Fatalf("DefaultBranch on a remote with no HEAD branch = %v, want ErrNoRef", err)
 	}
@@ -197,7 +197,7 @@ func TestMaterialize(t *testing.T) {
 			url := form.url(repo)
 			sha := commit(t, repo, "sub/nested.txt", "nested\n", "two")
 
-			resolved, err := (Mirror{URL: url}).Resolve(ctx, "master")
+			resolved, err := (Remote{URL: url}).Resolve(ctx, "master")
 			if err != nil {
 				t.Fatalf("Resolve: %v", err)
 			}

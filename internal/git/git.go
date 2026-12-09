@@ -35,10 +35,10 @@ import (
 // ErrNoRef is returned by Resolve when no candidate ref exists on the remote.
 var ErrNoRef = errors.New("git: ref not found")
 
-// Mirror names a remote repository. It carries only a URL, because every
+// Remote names a remote repository. It carries only a URL, because every
 // operation talks to the remote: there is no local clone to create, open, or
 // keep up to date.
-type Mirror struct {
+type Remote struct {
 	URL string
 }
 
@@ -61,7 +61,7 @@ type Resolved struct {
 // verbatim. The returned ref names are compared exactly, so a glob
 // metacharacter in the ref cannot match something else. If none exist, Resolve
 // returns ErrNoRef.
-func (m Mirror) Resolve(ctx context.Context, ref string) (Resolved, error) {
+func (m Remote) Resolve(ctx context.Context, ref string) (Resolved, error) {
 	candidates := []string{ref}
 	if !strings.HasPrefix(ref, "refs/") {
 		candidates = []string{"refs/heads/" + ref, "refs/tags/" + ref}
@@ -87,7 +87,7 @@ func (m Mirror) Resolve(ctx context.Context, ref string) (Resolved, error) {
 
 // RemoteHeads lists the remote's branch names, without the refs/heads/
 // prefix.
-func (m Mirror) RemoteHeads(ctx context.Context) ([]string, error) {
+func (m Remote) RemoteHeads(ctx context.Context) ([]string, error) {
 	var buf bytes.Buffer
 	if err := runGit(ctx, "", &buf, "ls-remote", "--heads", m.URL); err != nil {
 		return nil, fmt.Errorf("git: ls-remote heads %s: %w", m.URL, err)
@@ -114,7 +114,7 @@ func (m Mirror) RemoteHeads(ctx context.Context) ([]string, error) {
 //
 // It returns ErrNoRef for a remote with no HEAD (for example an empty
 // repository), because such a remote has no branch a deployment could track.
-func (m Mirror) DefaultBranch(ctx context.Context) (string, error) {
+func (m Remote) DefaultBranch(ctx context.Context) (string, error) {
 	var buf bytes.Buffer
 	if err := runGit(ctx, "", &buf, "ls-remote", "--symref", m.URL, "HEAD"); err != nil {
 		return "", fmt.Errorf("git: ls-remote --symref %s HEAD: %w", m.URL, err)
@@ -193,7 +193,7 @@ func Materialize(ctx context.Context, url, ref, dest string) (string, error) {
 
 // lsRemote runs `git ls-remote <url> <pattern>` and returns the non-empty
 // output lines. An empty result (no matching refs) is not an error.
-func (m Mirror) lsRemote(ctx context.Context, pattern string) ([]string, error) {
+func (m Remote) lsRemote(ctx context.Context, pattern string) ([]string, error) {
 	var buf bytes.Buffer
 	if err := runGit(ctx, "", &buf, "ls-remote", m.URL, pattern); err != nil {
 		return nil, fmt.Errorf("git: ls-remote %s %s: %w", m.URL, pattern, err)

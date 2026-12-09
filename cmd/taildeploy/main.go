@@ -126,8 +126,8 @@ func runBuild(cmd *command, stdout, stderr io.Writer) error {
 
 	// Resolve the ref against the remote and materialize it. There is no
 	// mirror: the fetch is exactly this one ref, depth 1, into cmd.dir.
-	mirror := git.Mirror{URL: repo.URL}
-	resolved, err := mirror.Resolve(ctx, cmd.ref)
+	remote := git.Remote{URL: repo.URL}
+	resolved, err := remote.Resolve(ctx, cmd.ref)
 	if err != nil {
 		return err
 	}

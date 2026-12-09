@@ -124,10 +124,10 @@ func (s *Service) Create(ctx context.Context, req Request) (store.Deployment, er
 
 	// Resolve the branch before the name: on the default branch the name is the
 	// repo alone, so we must know whether the requested branch is the default.
-	// Resolution is remote-only: a URL-only Mirror ls-remotes the ref, and
+	// Resolution is remote-only: a URL-only Remote ls-remotes the ref, and
 	// nothing about this repo is written under the state directory.
-	mirror := git.Mirror{URL: repo.URL}
-	defaultBranch, err := mirror.DefaultBranch(ctx)
+	remote := git.Remote{URL: repo.URL}
+	defaultBranch, err := remote.DefaultBranch(ctx)
 	if err != nil {
 		return store.Deployment{}, err
 	}
@@ -154,7 +154,7 @@ func (s *Service) Create(ctx context.Context, req Request) (store.Deployment, er
 		return store.Deployment{}, err
 	}
 
-	resolved, err := mirror.Resolve(ctx, branch)
+	resolved, err := remote.Resolve(ctx, branch)
 	if err != nil {
 		return store.Deployment{}, err
 	}

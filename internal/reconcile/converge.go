@@ -69,7 +69,7 @@ func (o *Orchestrator) Converge(ctx context.Context, name string) (store.Deploym
 	// no mirror: Resolve is a plain ls-remote and never needs a local object
 	// store. (It may issue one ls-remote per candidate, so up to two for a bare
 	// branch name.)
-	resolved, err := git.Mirror{URL: repo.URL}.Resolve(ctx, d.Ref)
+	resolved, err := git.Remote{URL: repo.URL}.Resolve(ctx, d.Ref)
 	if err != nil {
 		return d, fmt.Errorf("reconcile: converge %q: resolve %s: %w", name, d.Ref, err)
 	}

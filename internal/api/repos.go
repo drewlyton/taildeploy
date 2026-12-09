@@ -38,10 +38,10 @@ func (a *API) handleRepos(w http.ResponseWriter, r *http.Request) {
 // (an empty repository) has no default branch: that is an empty string, not an
 // error.
 //
-// Both reads are ls-remote against the URL. A URL-only Mirror is enough — and
+// Both reads are ls-remote against the URL. A URL-only Remote is enough — and
 // is all there is: opening the create form must not fetch the repository.
 //
-// The default branch is read through the same git.Mirror.DefaultBranch the
+// The default branch is read through the same git.Remote.DefaultBranch the
 // creation path uses, so the UI and a create request that omits `branch`
 // always agree on what the default is.
 func (a *API) handleRefs(w http.ResponseWriter, r *http.Request) {
@@ -52,8 +52,8 @@ func (a *API) handleRefs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	mirror := git.Mirror{URL: crepo.URL}
-	heads, err := mirror.RemoteHeads(r.Context())
+	remote := git.Remote{URL: crepo.URL}
+	heads, err := remote.RemoteHeads(r.Context())
 	if err != nil {
 		a.serveError(w, err)
 		return
@@ -62,7 +62,7 @@ func (a *API) handleRefs(w http.ResponseWriter, r *http.Request) {
 		heads = []string{}
 	}
 
-	defaultBranch, err := mirror.DefaultBranch(r.Context())
+	defaultBranch, err := remote.DefaultBranch(r.Context())
 	if err != nil {
 		// ErrNoRef is the empty-remote case, not a failure. Any other error
 		// is a real HEAD read failure and maps to the fixed 500.

@@ -210,8 +210,8 @@ func (o *Orchestrator) up(ctx context.Context, repo repos.Repo, ref, name string
 	// Resolve is a plain ls-remote, and the exact ref it matched is carried
 	// forward so the build can fetch precisely that one.
 	o.logf("reconcile: %s: resolving %s for %s", name, ref, repo.URL)
-	mirror := git.Mirror{URL: repo.URL}
-	desired, err := mirror.Resolve(ctx, ref)
+	remote := git.Remote{URL: repo.URL}
+	desired, err := remote.Resolve(ctx, ref)
 	if err != nil {
 		return store.Deployment{}, err
 	}
