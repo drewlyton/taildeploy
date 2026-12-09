@@ -37,7 +37,7 @@ function normalizeRef(ref: string): string {
 
 /** A derived deployment name and whether the server will add a short hash
  * because it exceeds the 63-character label limit. */
-export interface DerivedName {
+interface DerivedName {
   name: string
   truncated: boolean
 }

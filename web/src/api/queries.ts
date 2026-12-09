@@ -5,27 +5,27 @@ import type { Deployment, Me, RefsResponse } from './types'
 // The API's deployments list is small and cheap, so it is polled as a fallback
 // for the event stream rather than paged. See docs/05-api.md.
 
-export const deploymentsQuery = queryOptions<Deployment[]>({
+const deploymentsQuery = queryOptions<Deployment[]>({
   queryKey: ['deployments'],
   queryFn: api.deployments,
   refetchInterval: 10_000,
   refetchOnWindowFocus: true,
 })
 
-export const deploymentQuery = (name: string) =>
+const deploymentQuery = (name: string) =>
   queryOptions<Deployment>({
     queryKey: ['deployment', name],
     queryFn: () => api.deployment(name),
     refetchInterval: 5_000,
   })
 
-export const reposQuery = queryOptions<string[]>({
+const reposQuery = queryOptions<string[]>({
   queryKey: ['repos'],
   queryFn: api.repos,
   staleTime: 5 * 60_000,
 })
 
-export const refsQuery = (repo: string) =>
+const refsQuery = (repo: string) =>
   queryOptions<RefsResponse>({
     queryKey: ['refs', repo],
     queryFn: () => api.refs(repo),
@@ -33,7 +33,7 @@ export const refsQuery = (repo: string) =>
     staleTime: 60_000,
   })
 
-export const meQuery = queryOptions<Me>({
+const meQuery = queryOptions<Me>({
   queryKey: ['me'],
   queryFn: api.me,
   staleTime: 60 * 60_000,

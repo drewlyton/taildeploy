@@ -39,8 +39,8 @@ interface EnvRow {
   value: string
 }
 
-/** A legal systemd environment variable name. Mirrors units.ValidEnvKey, the
- * regexp the API's 422 for run.env is built on. */
+/** A legal systemd environment variable name. Mirrors the rule units.ValidateEnv
+ * enforces, which is the regexp the API's 422 for run.env is built on. */
 const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/
 
 /** A control character: a byte below 0x20, or DEL. Mirrors units.ValidateEnv,
