@@ -173,7 +173,7 @@ func TestConvergeDoesNotReviveAStop(t *testing.T) {
 	}
 	seedRecord(t, st, trackedRecord("app-main", c1, store.StateStopped))
 
-	if _, err := o.up(ctx, repo, "main", "app-main", false); !errors.Is(err, errConcurrentStop) {
+	if _, err := o.up(ctx, repo, "main", "app-main", upRequest{}); !errors.Is(err, errConcurrentStop) {
 		t.Fatalf("up on a stopped record err = %v, want errConcurrentStop", err)
 	}
 	if len(u.runAppCalls) != 0 {

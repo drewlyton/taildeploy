@@ -82,9 +82,20 @@ func (o *Orchestrator) recoverOne(ctx context.Context, d store.Deployment) error
 			// Already converged: the release is running. Leave it alone.
 			return nil
 		}
-		// Meant to be up but is not. Start it from the record.
+		if d.Temporary {
+			// A temporary deployment is a preview and must not outlive a
+			// reboot. At start its transient unit is gone, so it is honestly
+			// recorded stopped — resumable, with its URL and block — rather than
+			// brought back. This is the one place a temporary deployment is
+			// treated differently from a persistent one on recovery.
+			o.logf("reconcile: %s: temporary and not active after start; stopping", d.Name)
+			return o.recoverStopped(ctx, d.Name)
+		}
+		// Meant to be up but is not. Start it from the record. This is also
+		// what brings a persistent deployment back after a reboot, through the
+		// same path creation uses: the node is re-read, the URL never predicted.
 		o.logf("reconcile: %s: live but app unit inactive; starting", d.Name)
-		_, err := o.up(ctx, repo, d.Ref, d.Name, false)
+		_, err := o.up(ctx, repo, d.Ref, d.Name, upRequest{})
 		return err
 
 	default:
@@ -93,7 +104,7 @@ func (o *Orchestrator) recoverOne(ctx context.Context, d store.Deployment) error
 			// A release is still running under a mid-flight state. Do not guess
 			// which commit it is: converge the ref and let up decide.
 			o.logf("reconcile: %s: %s but app unit active; converging", d.Name, d.State)
-			_, err := o.up(ctx, repo, d.Ref, d.Name, false)
+			_, err := o.up(ctx, repo, d.Ref, d.Name, upRequest{})
 			return err
 		}
 		o.logf("reconcile: %s: %s with no active app; marking stopped", d.Name, d.State)

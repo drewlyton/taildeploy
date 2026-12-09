@@ -22,11 +22,16 @@ type Lister interface {
 	List() ([]store.Deployment, error)
 }
 
-// Converger converges one named deployment to its ref's current commit. The
-// Orchestrator implements it; the Loop depends on the interface so it can be
-// tested without git, systemd, or a tailnet.
+// Converger converges one named deployment to its ref's current commit, or
+// stops one whose temporary lifetime has passed. The Orchestrator implements
+// it; the Loop depends on the interface so it can be tested without git,
+// systemd, or a tailnet.
 type Converger interface {
 	Converge(ctx context.Context, name string) (store.Deployment, error)
+	// StopExpired stops a temporary deployment whose expiry has passed. It is
+	// a no-op when the record is gone, no longer temporary, no longer expired,
+	// or already stopped, so a stale scheduled stop is harmless.
+	StopExpired(ctx context.Context, name string) error
 }
 
 // LoopOptions configures a Loop. Store, Converger, and Runner are required.
@@ -36,6 +41,8 @@ type LoopOptions struct {
 	Runner    Runner
 	Interval  time.Duration // defaults to 30s
 	Logf      func(format string, a ...any)
+	// Now is the clock the expiry check reads. It defaults to time.Now.
+	Now func() time.Time
 }
 
 // Loop is the reconciler's poll: every Interval it lists deployments and
@@ -56,13 +63,15 @@ type Loop struct {
 	runner    Runner
 	interval  time.Duration
 	logf      func(format string, a ...any)
+	now       func() time.Time
 
 	mu      sync.Mutex
 	pending map[string]bool
 }
 
-// NewLoop returns a Loop with defaults applied for Interval and Logf. Store,
-// Converger, and Runner must be non-nil; the daemon always supplies all three.
+// NewLoop returns a Loop with defaults applied for Interval, Logf, and Now.
+// Store, Converger, and Runner must be non-nil; the daemon always supplies all
+// three.
 func NewLoop(o LoopOptions) *Loop {
 	interval := o.Interval
 	if interval <= 0 {
@@ -72,12 +81,17 @@ func NewLoop(o LoopOptions) *Loop {
 	if logf == nil {
 		logf = func(string, ...any) {}
 	}
+	now := o.Now
+	if now == nil {
+		now = time.Now
+	}
 	return &Loop{
 		store:     o.Store,
 		converger: o.Converger,
 		runner:    o.Runner,
 		interval:  interval,
 		logf:      logf,
+		now:       now,
 		pending:   map[string]bool{},
 	}
 }
@@ -99,32 +113,54 @@ func (l *Loop) Run(ctx context.Context) {
 	}
 }
 
-// PollOnce runs one sweep and returns how many converges it scheduled. A name
+// PollOnce runs one sweep and returns how many actions it scheduled. A name
 // already queued or running is not scheduled again, so the count is the number
-// of names that actually started converging.
+// of names that actually started converging or stopping.
+//
+// An expired temporary deployment is scheduled to stop rather than to converge,
+// so the TTL and the poll never fight: once the deadline passes, the deployment
+// comes down and stays down (and resumable) even if its ref moved.
 func (l *Loop) PollOnce(ctx context.Context) int {
 	ds, err := l.store.List()
 	if err != nil {
 		l.logf("reconcile: poll: list deployments: %v", err)
 		return 0
 	}
+	now := l.now()
 	scheduled := 0
 	for _, d := range ds {
+		if d.Expired(now) {
+			if d.State == store.StateStopped {
+				continue
+			}
+			name := d.Name
+			if l.schedule(ctx, name, func(ctx context.Context) error {
+				return l.converger.StopExpired(ctx, name)
+			}) {
+				scheduled++
+			}
+			continue
+		}
 		if !pollable(d) {
 			continue
 		}
-		if l.schedule(ctx, d.Name) {
+		name := d.Name
+		if l.schedule(ctx, name, func(ctx context.Context) error {
+			_, err := l.converger.Converge(ctx, name)
+			return err
+		}) {
 			scheduled++
 		}
 	}
 	return scheduled
 }
 
-// schedule starts a converge for name unless one is already queued or running,
-// in which case it does nothing (the pending one will converge to the newest
-// commit). The pending flag is held from before the Runner call to after it
-// returns, so at most one converge per name is ever in the Runner.
-func (l *Loop) schedule(ctx context.Context, name string) bool {
+// schedule starts fn for name unless one is already queued or running, in which
+// case it does nothing (the pending one will converge to the newest commit, or
+// stop an expired record itself). The pending flag is held from before the
+// Runner call to after it returns, so at most one action per name is ever in the
+// Runner.
+func (l *Loop) schedule(ctx context.Context, name string, fn func(context.Context) error) bool {
 	l.mu.Lock()
 	if l.pending[name] {
 		l.mu.Unlock()
@@ -140,8 +176,7 @@ func (l *Loop) schedule(ctx context.Context, name string) bool {
 			l.mu.Unlock()
 		}()
 		err := l.runner.Run(name, func() error {
-			_, err := l.converger.Converge(ctx, name)
-			return err
+			return fn(ctx)
 		})
 		if err != nil && !errors.Is(err, context.Canceled) {
 			l.logf("reconcile: poll %s: %v", name, err)

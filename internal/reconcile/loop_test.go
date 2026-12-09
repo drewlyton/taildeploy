@@ -23,6 +23,7 @@ func (f *fakeLister) List() ([]store.Deployment, error) { return f.ds, f.err }
 type fakeConverger struct {
 	mu      sync.Mutex
 	calls   []string
+	stops   []string
 	err     error
 	entered chan string   // signalled (non-blocking) at the start of each call
 	block   chan struct{} // when non-nil, each call waits on it
@@ -45,10 +46,26 @@ func (f *fakeConverger) Converge(ctx context.Context, name string) (store.Deploy
 	return store.Deployment{Name: name}, f.err
 }
 
+func (f *fakeConverger) StopExpired(ctx context.Context, name string) error {
+	f.mu.Lock()
+	f.stops = append(f.stops, name)
+	f.mu.Unlock()
+	if f.entered != nil {
+		f.entered <- name
+	}
+	return nil
+}
+
 func (f *fakeConverger) called() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]string(nil), f.calls...)
+}
+
+func (f *fakeConverger) stopped() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.stops...)
 }
 
 // fakeRunner models the shared per-name slot: Run records that it was asked,
@@ -199,6 +216,42 @@ func TestLoopRunPollsThenStopsOnCancel(t *testing.T) {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("Run did not return after cancel")
+	}
+}
+
+// TestLoopReapsExpiredInsteadOfConverging pins the TTL wiring in the poll: an
+// expired temporary record is scheduled to stop, not to converge, while a
+// non-expired tracked record still converges. A stopped expired record is left
+// alone entirely.
+func TestLoopReapsExpiredInsteadOfConverging(t *testing.T) {
+	now := time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC)
+	expired := store.Deployment{
+		Name: "old", State: store.StateLive, Tracked: true,
+		Temporary: true, TTLDays: 7, ExpiresAt: now.Add(-time.Hour),
+	}
+	gone := store.Deployment{
+		Name: "gone", State: store.StateStopped, Tracked: true,
+		Temporary: true, TTLDays: 7, ExpiresAt: now.Add(-time.Hour),
+	}
+	conv := &fakeConverger{entered: make(chan string, 8)}
+	l := NewLoop(LoopOptions{
+		Store:     &fakeLister{ds: []store.Deployment{expired, gone, pollRec("live", store.StateLive, true)}},
+		Converger: conv,
+		Runner:    jobs.New(),
+		Now:       func() time.Time { return now },
+	})
+
+	if n := l.PollOnce(context.Background()); n != 2 {
+		t.Fatalf("PollOnce scheduled %d, want 2 (one stop + one converge)", n)
+	}
+	for i := 0; i < 2; i++ {
+		<-conv.entered
+	}
+	if got := conv.stopped(); len(got) != 1 || got[0] != "old" {
+		t.Errorf("stopped = %v, want [old]", got)
+	}
+	if got := conv.called(); len(got) != 1 || got[0] != "live" {
+		t.Errorf("converged = %v, want [live]", got)
 	}
 }
 

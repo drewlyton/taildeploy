@@ -60,6 +60,14 @@ func (o *Orchestrator) Converge(ctx context.Context, name string) (store.Deploym
 		return d, nil
 	}
 
+	// A temporary deployment whose deadline has passed is stopped, not
+	// rebuilt, even if its ref moved in the same tick. StopExpired re-reads and
+	// stops through the same path an explicit stop takes, keeping the record,
+	// the URL, and the port block so it can be resumed.
+	if d.Expired(o.now()) {
+		return d, o.StopExpired(ctx, name)
+	}
+
 	repo, ok := o.repoFor(d)
 	if !ok {
 		return d, fmt.Errorf("reconcile: converge %q: unknown repo %q and no recorded URL", name, d.Repo)
@@ -78,7 +86,7 @@ func (o *Orchestrator) Converge(ctx context.Context, name string) (store.Deploym
 	}
 
 	o.logf("reconcile: %s: %s moved %s -> %s", name, d.Ref, shortSHA(d.Commit), shortSHA(resolved.SHA))
-	return o.up(ctx, repo, d.Ref, name, false)
+	return o.up(ctx, repo, d.Ref, name, upRequest{})
 }
 
 // shortSHA abbreviates a commit for a log line, tolerating an empty or short

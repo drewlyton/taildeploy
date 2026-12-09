@@ -59,6 +59,9 @@ type Options struct {
 	Nodes     nodes.Manager
 	BuildsDir string
 	Logf      func(format string, a ...any)
+	// Now is the clock the TTL logic reads. It defaults to time.Now; tests pin
+	// it so an expiry is deterministic.
+	Now func() time.Time
 
 	// OnTransition, when non-nil, is called exactly once after every
 	// successful state write with the record that was written. The API wires
@@ -78,6 +81,7 @@ type Orchestrator struct {
 	buildsDir    string
 	logf         func(format string, a ...any)
 	onTransition func(d store.Deployment)
+	now          func() time.Time
 
 	// buildMu serializes builds across every deployment: docs/07's "one build
 	// at a time", so a push storm that moves many refs on one poll tick cannot
@@ -114,6 +118,10 @@ func New(o Options) *Orchestrator {
 	if logf == nil {
 		logf = func(string, ...any) {}
 	}
+	now := o.Now
+	if now == nil {
+		now = time.Now
+	}
 	return &Orchestrator{
 		cfg:              o.Config,
 		store:            o.Store,
@@ -124,6 +132,7 @@ func New(o Options) *Orchestrator {
 		buildsDir:        buildsDir,
 		logf:             logf,
 		onTransition:     o.OnTransition,
+		now:              now,
 		readinessTimeout: defaultReadinessTimeout,
 	}
 }
@@ -137,7 +146,16 @@ func (o *Orchestrator) Up(ctx context.Context, repoName, ref, name string) (stor
 	if !ok {
 		return store.Deployment{}, fmt.Errorf("reconcile: unknown repo %q", repoName)
 	}
-	return o.up(ctx, repo, ref, name, false)
+	return o.up(ctx, repo, ref, name, upRequest{})
+}
+
+// upRequest controls one "make it live" operation. The zero value is a normal
+// create or converge: rebuild only when the release is missing, and never leave
+// a stopped record. forceBuild is set by Redeploy; revive is set only by
+// Resume, the deliberate path that brings a stopped deployment back.
+type upRequest struct {
+	forceBuild bool
+	revive     bool
 }
 
 // repoFor returns the repo a record belongs to. The record's own URL wins, so
@@ -160,9 +178,9 @@ func (o *Orchestrator) repoFor(d store.Deployment) (repos.Repo, bool) {
 // A record found already stopped is never revived: a deliberate stop must win
 // even if it lands in the window between a caller's decision and this call, so
 // a stop is never treated as an invitation to redeploy (docs/07 invariant 2).
-// Bringing a stopped deployment back would need an explicit resume path, which
-// v1 does not have; a stopped deployment is deleted and recreated.
-func (o *Orchestrator) up(ctx context.Context, repo repos.Repo, ref, name string, forceBuild bool) (store.Deployment, error) {
+// `Resume` is the one caller that sets req.revive, and it is the deliberate
+// revival: a converge, a poll, and a recovery all leave a stop alone.
+func (o *Orchestrator) up(ctx context.Context, repo repos.Repo, ref, name string, req upRequest) (store.Deployment, error) {
 	name, err := o.resolveName(repo, ref, name)
 	if err != nil {
 		return store.Deployment{}, err
@@ -214,7 +232,7 @@ func (o *Orchestrator) up(ctx context.Context, repo repos.Repo, ref, name string
 	// API tails. When an existing .built marker is reused the file is left
 	// untouched.
 	marker := build.Exists(o.buildsDir, repo.Name, commit)
-	if !marker || forceBuild {
+	if !marker || req.forceBuild {
 		o.logf("reconcile: %s: building %s@%s", name, repo.Name, commit)
 		srcDir := filepath.Join(o.buildsDir, repo.Name, commit, "src")
 		// One build at a time across every deployment: a push storm that moves
@@ -227,7 +245,7 @@ func (o *Orchestrator) up(ctx context.Context, repo repos.Repo, ref, name string
 			o.buildMu.Lock()
 			defer o.buildMu.Unlock()
 			var err error
-			actual, err = o.buildRelease(ctx, repo.URL, repo.Name, ref, desired, srcDir, effBuild, marker, forceBuild)
+			actual, err = o.buildRelease(ctx, repo.URL, repo.Name, ref, desired, srcDir, effBuild, marker, req.forceBuild)
 			return err
 		}()
 		if buildErr != nil {
@@ -297,12 +315,13 @@ func (o *Orchestrator) up(ctx context.Context, repo repos.Repo, ref, name string
 	// is created; otherwise the record is updated in place (force because an
 	// explicit `up` redeploys over failed/stopped, which is what makes
 	// down-then-up reuse work).
-	now := time.Now()
+	now := o.now()
 	// A record that is stopped when the write runs is a concurrent down that won
 	// the race: a deliberate stop is authoritative and never reversed by an
-	// in-flight build (docs/07 invariant 2).
+	// in-flight build (docs/07 invariant 2). Resume is the one caller that sets
+	// req.revive, and it is the deliberate "leave stopped" path.
 	setStarting := func(cur *store.Deployment) error {
-		if cur.State == store.StateStopped {
+		if cur.State == store.StateStopped && !req.revive {
 			return errConcurrentStop
 		}
 		cur.Repo = repo.Name
@@ -318,6 +337,17 @@ func (o *Orchestrator) up(ctx context.Context, repo repos.Repo, ref, name string
 		cur.Tag = recordTag(o.cfg.Tag, appliedTags, cur.Tag)
 		cur.Error = ""
 		cur.UpdatedAt = now
+		// A temporary deployment starting after its deadline gets a fresh
+		// window; otherwise its deadline was fixed at creation, so an automatic
+		// poll rebuild does not extend it. Only Resume can reach here with an
+		// expired record.
+		if cur.Temporary && (cur.ExpiresAt.IsZero() || !cur.ExpiresAt.After(now)) {
+			days := cur.TTLDays
+			if days <= 0 {
+				days = store.DefaultTTLDays
+			}
+			cur.ExpiresAt = now.AddDate(0, 0, days)
+		}
 		return nil
 	}
 	// force permits leaving a state this Up found terminal (retrying a failed
@@ -495,7 +525,55 @@ func (o *Orchestrator) Redeploy(ctx context.Context, name string) (store.Deploym
 	if !ok {
 		return store.Deployment{}, fmt.Errorf("reconcile: redeploy %q: unknown repo %q and no recorded URL", name, rec.Repo)
 	}
-	return o.up(ctx, repo, rec.Ref, name, true)
+	return o.up(ctx, repo, rec.Ref, name, upRequest{forceBuild: true})
+}
+
+// Resume brings a stopped deployment back up through the same "make it live"
+// path creation and redeploy use, reusing the record, the port block, and the
+// node state directory so the URL is unchanged. It is the one deliberate path
+// that leaves stopped: Down, the poll, and recovery still never revive a stop
+// (docs/07 invariant 2). A temporary deployment that resumes after its expiry
+// gets a fresh window from its recorded TTLDays.
+//
+// A record is resumable when it is stopped (the CLI path) or building (the
+// state the API's resume handler atomically reserves before dispatching, the
+// same shape redeploy uses). Anything else — live, starting, failed — is not a
+// resume.
+func (o *Orchestrator) Resume(ctx context.Context, name string) (store.Deployment, error) {
+	rec, err := o.store.Get(name)
+	if err != nil {
+		return store.Deployment{}, fmt.Errorf("reconcile: resume %q: %w", name, err)
+	}
+	if rec.State != store.StateStopped && rec.State != store.StateBuilding {
+		return store.Deployment{}, fmt.Errorf("reconcile: resume %q: state %q is not resumable", name, rec.State)
+	}
+	repo, ok := o.repoFor(rec)
+	if !ok {
+		return store.Deployment{}, fmt.Errorf("reconcile: resume %q: unknown repo %q and no recorded URL", name, rec.Repo)
+	}
+	return o.up(ctx, repo, rec.Ref, name, upRequest{revive: true})
+}
+
+// StopExpired stops a temporary deployment whose expiry has passed. It is the
+// TTL action the poll loop schedules through the shared per-name slot, so it
+// can never run while a build or a swap for the same name is in flight; when it
+// finally runs, the record it re-reads is whatever that operation settled on.
+//
+// It never deletes: the record, the URL, and the port block are kept, exactly
+// as an explicit stop leaves them, so the deployment can be resumed.
+func (o *Orchestrator) StopExpired(ctx context.Context, name string) error {
+	rec, err := o.store.Get(name)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil
+		}
+		return fmt.Errorf("reconcile: expire %q: %w", name, err)
+	}
+	if !rec.Expired(o.now()) || rec.State == store.StateStopped {
+		return nil
+	}
+	o.logf("reconcile: %s: temporary deployment expired %s; stopping", name, rec.ExpiresAt.UTC().Format(time.RFC3339))
+	return o.Down(ctx, name)
 }
 
 // Delete tears a deployment down for good: it stops the application and node
