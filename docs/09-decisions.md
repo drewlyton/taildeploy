@@ -192,15 +192,14 @@ be a design change recorded here first, not a class added to a document element.
 `npx shadcn@latest add sidebar -y -o`, which also brought its dependencies
 (`sheet`, `tooltip`, `separator`, `skeleton`, `use-mobile`). `App.tsx` renders
 `TooltipProvider` → `SidebarProvider` → `Sidebar collapsible="icon"` →
-`SidebarInset`. The destinations — `/` "Projects" with one
-`SidebarMenuSubButton` per project beneath it, `/deployments` "All
-deployments", and `/new` "New deployment" — are `SidebarMenuButton`s in a
-`SidebarGroup` inside `SidebarContent`, and the sidebar has no header above
-them. (The project sub-entries, the project screen they open, the search and
-filter on the deployments screen, and the projects-first order and paths came
-later; see "Projects are listed in the sidebar, and a project is its own
-screen", "Client-side search and filtering with fuse.js", and "The projects
-list is the home route" below.) The `/api/me` identity and the collapse control share the `SidebarFooter`,
+`SidebarInset`. The destinations — `/` "Deployments" and `/projects`
+"Projects" with one `SidebarMenuSubButton` per project beneath it — are
+`SidebarMenuButton`s in a `SidebarGroup` inside `SidebarContent`, and the
+sidebar has no header above them. (The project sub-entries, the project screen
+they open, the search and filter on the deployments screen, and the current
+order and paths came later; see "Projects are listed in the sidebar, and a
+project is its own screen", "Client-side search and filtering with fuse.js",
+and "Deployments is the home route" below.) The `/api/me` identity and the collapse control share the `SidebarFooter`,
 trigger last. The active state comes from the router (`useMatchRoute`: exact by
 default on the fixed entries, and `fuzzy` with the project's own params on each
 project entry, which stays lit across its screen and its editor) and the anchor
@@ -254,9 +253,9 @@ project** entry at the foot of that list (which links to `/projects/new`), and
 **New deployment** (`/new`). A project entry opens `/projects/$name`, a
 project's own screen: its title, its deployments, and a **Configure** secondary
 button on the right that leads to the editor. The editor moved from
-`/projects/$name` to `/projects/$name/edit`. The order of the fixed items and
-the projects path changed later — see "The projects list is the home route"
-below.
+`/projects/$name` to `/projects/$name/edit`. The order of the fixed items
+changed later, and the **New deployment** entry was dropped — see "Deployments
+is the home route" below.
 
 **Why.** The flat three-link nav made a project reachable only through the
 Projects list, and the list's only action was Edit, so "look at this project"
@@ -285,30 +284,29 @@ still shadows a project named `new`, now for both screens; that is unchanged.
 
 ---
 
-## The projects list is the home route; deployments move to `/deployments`
+## Deployments is the home route; the project list moves back to `/projects`
 
-**Decision.** `/` renders the project list, and the list of every deployment
-lives at `/deployments`. The sidebar order follows the swap: **Projects** (with
-its per-project entries and **Add project**) first, then **All deployments**,
-then **New deployment**. `/projects` is no longer a screen of its own: the bare
-path redirects to `/`, because a project's own routes keep that prefix
-(`/projects/new`, `/projects/$name`, `/projects/$name/edit`) and a section root
-that exists should not answer 404.
+**Decision.** `/` renders the deployments list, now labelled **Deployments**,
+and the project list lives at `/projects`. The sidebar order follows:
+**Deployments** first, then **Projects** (with its per-project entries and **Add
+project**). The **New deployment** sidebar entry is gone; the Deployments
+screen's own primary button, which carries a plus, is the way in. `/deployments`
+is no longer a screen — it redirects to `/`, because the URL was live and should
+not 404.
 
-**Why.** A project is the primitive a deployment is created from; a deployment
-is one resolved instance of it. Making the instances the landing screen put the
-derived object in front of the source, and the nav order now reads the same way
-the data does — the project list first, then every deployment. `/deployments`
-is spelled out rather than left at `/` so the URL says what the screen is and
-the home route was free to change without stranding the deployments list at a
-path that reads like a section root.
+**Why.** This reverses the projects-as-home decision above: the deployments
+list is what an operator opens the UI to watch, so it is the landing screen
+again, and a project is one click away in the sidebar. Renaming it from "All
+deployments" to "Deployments" drops the word that only existed to contrast it
+with a project's own deployments screen. Removing the **New deployment** nav
+entry leaves a single, contextual way to create one — the button on the screen
+whose subject is deployments — rather than a third fixed destination that
+duplicated it.
 
-**Cost.** One extra route, the `/projects` redirect. Every link that meant "the
-deployments list" — the detail screen's back link, the not-found screens, the
-delete-success navigation, and the deployment card's own doc comment — now
-points at `/deployments`, while every "back to projects" link points at `/`.
-The Projects entry's `isActive` stays an exact match on `/`, so it does not
-light on a project's own screen; each project entry already opts into `fuzzy`.
+**Cost.** One extra route, the `/deployments` redirect. Every link that meant
+"the deployments list" points at `/`; every "back to projects" link points at
+`/projects`. The Deployments entry's `isActive` is an exact match on `/`, so it
+does not light on `/d/$name`; each project entry still opts into `fuzzy`.
 
 ---
 

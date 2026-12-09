@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
-import { Link, createRoute } from '@tanstack/react-router'
+import { Link, createRoute, redirect } from '@tanstack/react-router'
 import Fuse from 'fuse.js'
-import { SearchIcon } from 'lucide-react'
+import { SearchIcon, PlusIcon } from 'lucide-react'
 import type { Deployment } from '../api/types'
 import { useDeployments } from '../api/queries'
 import { errorMessage } from '../api/client'
@@ -23,9 +23,9 @@ import {
 import { rootRoute } from './__root'
 
 /*
- * Every deployment, at `/deployments`, filterable by project and searchable by
- * name or branch. See docs/06-ui.md. The project list is the home screen (`/`);
- * this is the one place every deployment is listed.
+ * Deployments, at `/` (the home route), filterable by project and searchable by
+ * name or branch. See docs/06-ui.md. This is the one place every deployment is
+ * listed; a project's own screen renders the same cards cut to one project.
  *
  * Filtering and searching are client-side over the one `/api/deployments` list.
  * The list is small and already polled whole, so a server-side query would add
@@ -92,11 +92,12 @@ export function Deployments() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-4">
-        <h1 className="text-xl font-semibold tracking-tight">All deployments</h1>
+        <h1 className="text-xl font-semibold tracking-tight">Deployments</h1>
         {/* A link that looks like a button. Base UI's Button would apply
             role="button" to the anchor and take the link role away from it, so
             the anchor carries the button's classes instead. */}
         <Link to="/new" className={buttonVariants()}>
+          <PlusIcon />
           New deployment
         </Link>
       </div>
@@ -192,6 +193,7 @@ function EmptyState() {
         </p>
       </div>
       <Link to="/new" className={buttonVariants()}>
+        <PlusIcon />
         New deployment
       </Link>
     </div>
@@ -216,8 +218,20 @@ function NoMatches({ onClear }: { onClear: () => void }) {
   )
 }
 
-export const deploymentsRoute = createRoute({
+export const indexRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/',
+  component: Deployments,
+})
+
+/**
+ * `/deployments` was the list's URL before it became the home route. Nothing
+ * links here any more, but the URL was live, so it redirects rather than 404s.
+ */
+export const deploymentsRedirectRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/deployments',
-  component: Deployments,
+  beforeLoad: () => {
+    throw redirect({ to: '/' })
+  },
 })

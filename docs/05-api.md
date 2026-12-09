@@ -17,7 +17,7 @@ Base path `/api`. All responses are `application/json` unless noted.
 | `PUT` | `/api/projects/{project}` | Replace a project entry |
 | `DELETE` | `/api/projects/{project}` | Remove a project entry |
 | `GET` | `/api/projects/{project}/refs` | Remote head names and the default branch for a project |
-| `GET` | `/api/deployments` | All deployments |
+| `GET` | `/api/deployments` | List every deployment |
 | `POST` | `/api/deployments` | Create one. **Returns immediately.** |
 | `GET` | `/api/deployments/{name}` | One deployment |
 | `POST` | `/api/deployments/{name}/restart` | Restart the application unit |

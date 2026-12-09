@@ -140,7 +140,7 @@ export function DeploymentDetail() {
     <div className="flex flex-col gap-6">
       <header className="flex flex-col gap-3">
         <Link
-          to="/deployments"
+          to="/"
           className="w-fit text-sm text-muted-foreground transition-colors hover:text-foreground"
         >
           ← Deployments
@@ -312,7 +312,7 @@ export function DeploymentDetail() {
         confirmLabel="Delete"
         onConfirm={() =>
           remove.mutate(undefined, {
-            onSuccess: () => navigate({ to: '/deployments' }),
+            onSuccess: () => navigate({ to: '/' }),
             onSettled: () => setConfirmDelete(false),
           })
         }
@@ -437,7 +437,7 @@ function LoadFailure({
         <p className="mt-2 text-sm text-muted-foreground">
           It may have been removed, or the name may be misspelled.
         </p>
-        <Link to="/deployments" className={buttonVariants({ className: 'mt-6' })}>
+        <Link to="/" className={buttonVariants({ className: 'mt-6' })}>
           Back to deployments
         </Link>
       </div>

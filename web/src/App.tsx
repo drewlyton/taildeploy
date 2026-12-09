@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { Link, Outlet, useMatchRoute } from '@tanstack/react-router'
-import { FolderGit2Icon, FolderPlusIcon, LayoutGridIcon, PlusIcon } from 'lucide-react'
+import { FolderGit2Icon, FolderPlusIcon, LayoutGridIcon } from 'lucide-react'
 import { useDeploymentEvents } from './api/events'
 import { useMe, useProjects } from './api/queries'
 import {
@@ -84,20 +84,21 @@ export function AppLayout() {
 }
 
 /**
- * The destinations, projects first: **Projects** (the home screen, `/`) with one
- * entry per project beneath it and an **Add project** entry at the foot of that
- * list, then **All deployments** (`/deployments`), then **New deployment**
- * (`/new`). The project list is read from `/api/projects`, the same query the
- * create form's picker uses, so a project added or removed anywhere is
- * reflected here without a second source.
+ * The destinations: **Deployments** (the home screen, `/`) first, then
+ * **Projects** (`/projects`) with one entry per project beneath it and an **Add
+ * project** entry at the foot of that list. There is no **New deployment**
+ * entry: creating one is the Deployments screen's own primary button. The
+ * project list is read from `/api/projects`, the same query the create form's
+ * picker uses, so a project added or removed anywhere is reflected here without
+ * a second source.
  *
  * `isActive` comes from the router rather than the link's own `activeProps`,
  * because the shadcn button needs to know it is active for its styling and its
- * tooltip. `matchRoute` is exact by default, which is what keeps "All
- * deployments" from lighting up on `/d/$name` and keeps the Projects entry,
- * which points at the list, from lighting up on a project's own screen. Each
- * project entry opts into `fuzzy` so it stays lit on its screen and its editor
- * without either spelling the other out.
+ * tooltip. `matchRoute` is exact by default, which is what keeps Deployments
+ * from lighting up on `/d/$name` and keeps the Projects entry, which points at
+ * the list, from lighting up on a project's own screen. Each project entry opts
+ * into `fuzzy` so it stays lit on its screen and its editor without either
+ * spelling the other out.
  */
 function Navigation() {
   const matchRoute = useMatchRoute()
@@ -124,8 +125,19 @@ function Navigation() {
           <SidebarMenuItem>
             <SidebarMenuButton
               isActive={matchRoute({ to: '/' }) !== false}
-              tooltip="Projects"
+              tooltip="Deployments"
               render={<Link to="/" onClick={closeOnNavigate} />}
+            >
+              <LayoutGridIcon />
+              <span>Deployments</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              isActive={matchRoute({ to: '/projects' }) !== false}
+              tooltip="Projects"
+              render={<Link to="/projects" onClick={closeOnNavigate} />}
             >
               <FolderGit2Icon />
               <span>Projects</span>
@@ -167,28 +179,6 @@ function Navigation() {
                 </SidebarMenuSubButton>
               </SidebarMenuSubItem>
             </SidebarMenuSub>
-          </SidebarMenuItem>
-
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              isActive={matchRoute({ to: '/deployments' }) !== false}
-              tooltip="All deployments"
-              render={<Link to="/deployments" onClick={closeOnNavigate} />}
-            >
-              <LayoutGridIcon />
-              <span>All deployments</span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              isActive={matchRoute({ to: '/new' }) !== false}
-              tooltip="New deployment"
-              render={<Link to="/new" onClick={closeOnNavigate} />}
-            >
-              <PlusIcon />
-              <span>New deployment</span>
-            </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarGroupContent>

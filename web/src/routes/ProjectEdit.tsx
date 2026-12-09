@@ -85,7 +85,7 @@ function LoadFailure({
         <p className="mt-2 text-sm text-muted-foreground">
           It may have been removed, or the name may be misspelled.
         </p>
-        <Link to="/" className={buttonVariants({ className: 'mt-6' })}>
+        <Link to="/projects" className={buttonVariants({ className: 'mt-6' })}>
           Back to projects
         </Link>
       </div>

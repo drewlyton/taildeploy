@@ -1,4 +1,4 @@
-import { Link, createRoute, redirect } from '@tanstack/react-router'
+import { Link, createRoute } from '@tanstack/react-router'
 import { SettingsIcon } from 'lucide-react'
 import { rootRoute } from './__root'
 import { errorMessage } from '../api/client'
@@ -10,7 +10,7 @@ import { Card, CardAction, CardHeader, CardTitle } from '../components/ui/card'
 import { Skeleton } from '../components/ui/skeleton'
 
 /*
- * The projects list, and the home screen (`/`). See docs/06-ui.md.
+ * The projects list, at `/projects`. See docs/06-ui.md.
  *
  * A project is the top-level primitive a deployment is created from. The card
  * is deliberately spare: a name and one way out, **Configure**, into
@@ -142,21 +142,8 @@ export function Projects() {
   )
 }
 
-export const indexRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/',
-  component: Projects,
-})
-
-/**
- * `/projects` was the list's URL before it became the home route. The project
- * screens still live beneath it (`/projects/new`, `/projects/$name`), so the
- * bare path redirects to the list rather than answering 404.
- */
-export const projectsRedirectRoute = createRoute({
+export const projectsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/projects',
-  beforeLoad: () => {
-    throw redirect({ to: '/' })
-  },
+  component: Projects,
 })
