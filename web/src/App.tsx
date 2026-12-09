@@ -85,12 +85,19 @@ export function AppLayout() {
 
 /**
  * The destinations: **Deployments** (the home screen, `/`) first, then
- * **Projects** (`/projects`) with one entry per project beneath it and an **Add
- * project** entry at the foot of that list. There is no **New deployment**
- * entry: creating one is the Deployments screen's own primary button. The
- * project list is read from `/api/projects`, the same query the create form's
- * picker uses, so a project added or removed anywhere is reflected here without
- * a second source.
+ * **Projects** (`/projects`) with one entry per project beneath it, then **Add
+ * project** (`/projects/new`). There is no **New deployment** entry: creating
+ * one is the Deployments screen's own primary button. The project list is read
+ * from `/api/projects`, the same query the create form's picker uses, so a
+ * project added or removed anywhere is reflected here without a second source.
+ *
+ * **Add project** is a top-level item rather than one more project entry. A
+ * `SidebarMenuSub` indents its buttons so their text lines up with the parent's
+ * text; an icon in that row would land a list's inset further right than the
+ * Projects icon instead of under it. As a plain `SidebarMenuButton` beside the
+ * Projects item, the plus takes the Projects icon's column and the label the
+ * label column by construction, with no offset to keep in sync -- and it stays
+ * reachable when the sidebar collapses to icons, where the sub list is hidden.
  *
  * `isActive` comes from the router rather than the link's own `activeProps`,
  * because the shadcn button needs to know it is active for its styling and its
@@ -142,10 +149,9 @@ function Navigation() {
               <FolderGit2Icon />
               <span>Projects</span>
             </SidebarMenuButton>
-            {/* One entry per project, then the way to add one. The whole sub
-                list is hidden when the sidebar is collapsed to icons
-                (`SidebarMenuSub` is), so the Projects icon is the only thing
-                there -- which is why it carries the tooltip. */}
+            {/* One entry per project. The whole sub list is hidden when the
+                sidebar is collapsed to icons (`SidebarMenuSub` is), so the
+                Projects icon there carries the affordance for the list. */}
             <SidebarMenuSub>
               {projectNames.map((name) => (
                 <SidebarMenuSubItem key={name}>
@@ -169,16 +175,23 @@ function Navigation() {
                   </SidebarMenuSubButton>
                 </SidebarMenuSubItem>
               ))}
-              <SidebarMenuSubItem>
-                <SidebarMenuSubButton
-                  isActive={matchRoute({ to: '/projects/new' }) !== false}
-                  render={<Link to="/projects/new" onClick={closeOnNavigate} />}
-                >
-                  <PlusIcon />
-                  <span>Add project</span>
-                </SidebarMenuSubButton>
-              </SidebarMenuSubItem>
             </SidebarMenuSub>
+          </SidebarMenuItem>
+
+          {/* Its own top-level item, not one more sub entry: as a plain
+              `SidebarMenuButton` the plus lands in the Projects icon's column
+              and the label in the label column, lining up with the rows above
+              with nothing to offset. It also stays reachable when the sidebar
+              is collapsed to icons, where the project list above is hidden. */}
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              isActive={matchRoute({ to: '/projects/new' }) !== false}
+              tooltip="Add project"
+              render={<Link to="/projects/new" onClick={closeOnNavigate} />}
+            >
+              <PlusIcon />
+              <span>Add project</span>
+            </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarGroupContent>
