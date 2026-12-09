@@ -832,12 +832,14 @@ the port block, the build-then-swap path, and the record as the source of truth
 are untouched, which is the architecture's own test that this belongs above the
 port.
 
-**Cost.** A state file and an API surface that break with it. A deployment record
-written before the rename carries `repo` and no `project`, so it is re-driven
-only after a one-line `sed` on `deployment.json` or a recreate — and the node
-reaping window (~1h) means a recreate may get a new URL. The subdirectory gap is
-real for a target whose app needs a working directory: until `path` lands, that
-target wraps its run command in `sh -c`.
+**Cost.** A state file and an API surface that break with it. There is no
+compatibility read: a `repos.json` in the state directory fails startup and every
+CLI verb with the one fix (delete the state directory and recreate), and a
+deployment record with no `project` is recorded stopped rather than re-driven
+into `builds//<commit>`. A silent half-working instance is worse than a loud
+reset, and reset is accepted — the state directory is disposable. The
+subdirectory gap is real for a target whose app needs a working directory: until
+`path` lands, that target wraps its run command in `sh -c`.
 
 **Supersedes** the naming in "Host config in TOML; projects in projects.json":
 its split of host settings from project data, and its atomic store, stand. It

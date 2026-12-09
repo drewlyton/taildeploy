@@ -196,22 +196,22 @@ read, no `repos.json` fallback.
 
 `repos.json` is renamed by hand (`mv`); it is the same shape.
 
-### The cost of no migration
+### Pre-rename state is refused, not migrated
 
-A deployment record written before this carries `repo` and no `project`. With no
-legacy read, its project name reads empty. Its `repo_url` still drives redeploy
-and poll, but its release and log paths are keyed by the project name, so those
-deployments cannot be re-driven until the field is renamed. Two honest options,
-in order:
+The break is clean and loud. There is no compatibility read anywhere:
 
-1. Hand-edit each `<state>/deployments/<name>/deployment.json` to rename the
-   key. One `sed`, no URL change.
-2. Delete and recreate the deployment. The node is not logged out immediately,
-   so a recreation in the reaping window may get a new URL (see 00-status,
-   "Deletion is not prompt").
+- A `repos.json` in the state directory is a hard error from `projects.Open`, so
+  `serve` and every CLI verb fail with the one fix — delete the state directory
+  and recreate. The alternative, silently ignoring the file, presents an empty
+  project list while the old deployment records stay.
+- A deployment record with no `project` (written before the rename, when the
+  field was `repo`) cannot be re-driven: its release and log paths are keyed by
+  the project name, so `projectFor` refuses it and recovery records it stopped
+  rather than building into `builds//<commit>`.
 
-This is accepted: pre-1.0 the state directory is disposable. It is stated here
-so it is not a surprise, and in `00-status.md` when the stage lands.
+Resetting is accepted: the state directory is disposable, and recreating a
+deployment may get a new URL inside the node-reaping window (~1h, see
+00-status).
 
 ## 8. Staged implementation
 

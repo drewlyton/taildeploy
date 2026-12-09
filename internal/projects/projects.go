@@ -108,8 +108,9 @@ type Store struct {
 }
 
 const (
-	fileName = "projects.json"
-	lockName = ".lock"
+	fileName       = "projects.json"
+	legacyFileName = "repos.json"
+	lockName       = ".lock"
 )
 
 // fileJSON is the on-disk shape. The wrapper makes the file self-describing and
@@ -121,9 +122,18 @@ type fileJSON struct {
 // Open opens (creating the directory if necessary) a project list rooted at dir,
 // the daemon's state directory. It reads the file to fail early on a malformed
 // one; a missing file is an empty list, not an error.
+//
+// A legacy repos.json in the directory is a hard error, not an ignored file.
+// Pre-rename state is not migrated — there is no compatibility read — so a stale
+// file would otherwise present an empty project list while the old deployment
+// records stayed: a silent half-working instance. Fail loudly with the one fix,
+// as config.Load does for an unknown key.
 func Open(dir string) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, fmt.Errorf("projects: create %s: %w", dir, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, legacyFileName)); err == nil {
+		return nil, fmt.Errorf("projects: %s present: this is pre-rename state and is not migrated; delete the state directory and recreate", legacyFileName)
 	}
 	s := &Store{dir: dir}
 	if _, err := s.read(); err != nil {

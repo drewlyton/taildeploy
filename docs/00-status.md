@@ -44,9 +44,11 @@ override is refused when it is written. See [09-decisions.md](09-decisions.md)
 and a create request name a `project`. Flat by design: one project is one
 deployable target, so a monorepo is several projects sharing one source. A
 project also carries the deployment's lifecycle defaults (ephemeral, temporary,
-`ttl_days`). The rename is hard — no compatibility shims. Nothing below the port
-changed. See [11-projects.md](11-projects.md) and the [09-decisions.md](09-decisions.md)
-entry of the same name.
+`ttl_days`). The rename is hard — no compatibility shims — and pre-rename state
+is refused rather than migrated: a legacy `repos.json` fails startup and the CLI,
+and a record with no project is recorded stopped, so reset the state directory.
+Nothing below the port changed. See [11-projects.md](11-projects.md) and the
+[09-decisions.md](09-decisions.md) entry of the same name.
 
 **Phase 3 — reconciler, done.** The daemon polls every tracked deployment on
 `poll_interval` (`git ls-remote`, build-then-swap, never taking down a working

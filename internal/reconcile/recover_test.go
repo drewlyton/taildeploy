@@ -289,6 +289,39 @@ func TestRecoverUnknownProjectStops(t *testing.T) {
 	}
 }
 
+// TestRecoverRefusesPreRenameRecord pins the clean break: a record written
+// before the Projects rename carries no project name (it named a "repo", a field
+// this version does not read), and its release and log paths are keyed by the
+// project name. Recovery must record it stopped, not silently re-drive it into
+// builds//<commit>.
+func TestRecoverRefusesPreRenameRecord(t *testing.T) {
+	ctx := context.Background()
+	stateDir := t.TempDir()
+	cfg := &config.Config{StateDir: stateDir}
+	u := newFakeUnits()
+	defer u.closeAll()
+	o, st, _ := newTestOrchestrator(t, cfg, u, &fakeNodes{active: true})
+
+	rec := trackedRecord("app-main", "deadbeef", store.StateLive)
+	rec.Project = "" // pre-rename: the field was "repo"
+	rec.RepoURL = "https://example.invalid/app.git"
+	seedRecord(t, st, rec)
+
+	if err := o.Recover(ctx); err != nil {
+		t.Fatalf("Recover: %v", err)
+	}
+	if len(u.runAppCalls) != 0 {
+		t.Errorf("RunApp called %d times, want 0", len(u.runAppCalls))
+	}
+	got, err := st.Get("app-main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != store.StateStopped {
+		t.Errorf("state = %q, want %q (a pre-rename record cannot be re-driven)", got.State, store.StateStopped)
+	}
+}
+
 // TestRecoverUsesRecordedRepoURLWhenProjectRemoved pins the durable half of the
 // config/project split: a record that carries its clone URL is re-driven even
 // though the project is no longer in projects.json. Before RepoURL was persisted this

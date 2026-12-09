@@ -165,7 +165,14 @@ type upRequest struct {
 // projectFor returns the project a record belongs to. The record's own URL wins, so
 // a project removed from projects.json can still be built and redeployed; projects.json
 // is consulted only for a record that predates the persisted URL.
+//
+// A record with no project name is pre-rename state: it named a "repo", a field
+// this version does not read. Its release and log paths are keyed by the project
+// name, so it is refused rather than silently built into builds//<commit>.
 func (o *Orchestrator) projectFor(d store.Deployment) (projects.Project, bool) {
+	if d.Project == "" {
+		return projects.Project{}, false
+	}
 	if d.RepoURL != "" {
 		return projects.Project{Name: d.Project, URL: d.RepoURL}, true
 	}

@@ -3,6 +3,8 @@ package projects
 import (
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -50,5 +52,19 @@ func TestProjectLifecycleDefaults(t *testing.T) {
 		if _, ok := raw[k]; ok {
 			t.Errorf("an unset %q was written: %s", k, data)
 		}
+	}
+}
+
+// TestOpenRefusesLegacyState pins the no-migration break: a pre-rename
+// repos.json is a hard error, not an ignored file, so a stale state directory
+// cannot present an empty project list while old deployment records stay
+// behind. There is no compatibility read to fall back to.
+func TestOpenRefusesLegacyState(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "repos.json"), []byte(`{"repos":[]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(dir); err == nil {
+		t.Fatal("Open with a legacy repos.json = nil, want an error")
 	}
 }

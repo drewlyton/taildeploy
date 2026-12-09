@@ -101,6 +101,11 @@ serialized by a process mutex plus an advisory lock on `<state_dir>/.lock`, so
 the CLI and a running daemon cannot lose an update. There is no database; it is
 a JSON file.
 
+State written by a pre-rename version is **refused**, not read: a `repos.json`
+left in the state directory makes `projects.Open` fail and name the one fix
+delete the state directory and recreate. There is no compatibility read, so a
+stale file must not silently present an empty project list over old records.
+
 The `project` command manages it:
 
 ```
