@@ -916,9 +916,9 @@ non-temporary `live` record whose application unit is not active. `stopped` and
 not started, so a preview never outlives a boot.
 
 **Cost.** If the daemon is not enabled at boot, nothing comes back; that is the
-same one-time operator step as `Linger=yes`, and `taildeploy service install`
-plus a preflight check make it explicit. Between boot and the daemon's recovery
-the deployments are briefly down; recovery is seconds.
+same one-time operator step as `Linger=yes`, made explicit by `taildeploy
+service install`. Between boot and the daemon's recovery the deployments are
+briefly down; recovery is seconds.
 
 **Supersedes** "Transient units for previews, persistent for services" for the
 reboot *mechanism*: services are recovered by the daemon, not by their own

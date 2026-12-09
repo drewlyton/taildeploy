@@ -120,7 +120,7 @@ revival").
 | `internal/web` + `web/` | The embedded SPA, served at the daemon; the Vite dev server is reverse-proxied under `-tags dev`. The screens are wired to the live API: list, create, detail (TanStack Router + Tailwind + shadcn/ui). |
 | `internal/api` | The JSON and SSE contract in [05-api.md](05-api.md), plus async create/redeploy/resume, identity gating, and lock-free log streaming. |
 | `internal/events` | The one best-effort SSE fan-out hub; slow subscribers dropped, never blocking. |
-| `internal/jobs` | The per-name serialized job runner behind async create/redeploy. |
+| `internal/jobs` | The per-name serialized job runner behind async create/redeploy/resume. |
 | the daemon's own node | `taildeploy serve` starts its own node through `internal/nodes`, reads its URL once, serves API + UI, and shuts down gracefully leaving deployments running. |
 | `hack/e2e/run-api.sh` | The curl-driven Phase 2 harness: every endpoint, live state watching over SSE, log streaming, and deployments surviving the daemon. |
 | `hack/e2e/run-poll.sh` | The Phase 3 harness: a poll swap that keeps the URL, a failed build that leaves the release up, and a mid-build kill that recovery converges. |
