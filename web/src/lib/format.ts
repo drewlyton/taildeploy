@@ -96,6 +96,29 @@ export function stripScheme(url: string): string {
   return url.replace(/^https?:\/\//, '')
 }
 
+/**
+ * The concise `<owner>/<repo>` a source URL points at, for a surface with no
+ * room for the whole clone URL: the last two path segments, with any scheme,
+ * credentials, and trailing `.git` removed. Both forms the project form accepts
+ * are handled -- an https URL and the scp-like `git@host:owner/repo`. A source
+ * with fewer than two path segments (a bare host, unusual but legal) falls back
+ * to whatever is left rather than inventing an owner.
+ */
+export function shortSource(url: string): string {
+  let rest = url.trim()
+  if (rest === '') return ''
+  // Drop the scheme when one is spelled out (https://, ssh://, git://, ...).
+  rest = rest.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '')
+  // A scp-like URL "user@host:path" uses the colon as its first separator;
+  // normalize it to a slash so both forms parse the same way.
+  rest = rest.replace(/^[^/@]+@([^/:]+):/, '$1/')
+  // Drop credentials left on a scheme form ("ssh://git@host/owner/repo").
+  rest = rest.replace(/^[^/@]*@/, '')
+  rest = rest.replace(/\.git$/i, '')
+  const segments = rest.split('/').filter((s) => s !== '')
+  return (segments.length > 2 ? segments.slice(-2) : segments).join('/')
+}
+
 /** A compact relative age, stable enough that polling does not twitch it. */
 export function age(iso: string): string {
   if (iso === '') return '—'
