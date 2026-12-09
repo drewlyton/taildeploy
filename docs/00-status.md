@@ -95,6 +95,15 @@ never hides input, and the section is forced open while an inner field is
 invalid, so Deploy is never disabled with its reason hidden. See
 [06-ui.md](06-ui.md).
 
+**Action feedback is now a toast.** A user action that succeeds — create a
+site, redeploy, restart, resume, stop, delete — raises a Base UI Toast, added
+from the base-nova registry with `npx shadcn@latest add toast -y -o` and
+rendered once in `main.tsx`, above the router, so the confirmation survives the
+navigation create and delete perform. Toasts are success-only: a failed action
+keeps its persistent destructive `Alert`, and the URL field's Copy keeps its
+inline "Copied" label. See [09-decisions.md](09-decisions.md) ("Confirmation
+toasts are Base UI's Toast, above the router") and [06-ui.md](06-ui.md).
+
 **The first real tailnet run — done, including the rebuilt UI.** With a real
 auth key and a real node, three deployments of one internal repository were
 driven entirely from the browser: create (repo, searchable ref, argv commands,

@@ -11,6 +11,7 @@ import { StateBadge } from '../components/StateBadge'
 import { UrlField } from '../components/UrlField'
 import { LogPane } from '../components/LogPane'
 import { ConfirmDialog } from '../components/ConfirmDialog'
+import { toast } from '../components/ui/toast'
 import { Button } from '../components/ui/button'
 import {
   Card,
@@ -51,11 +52,61 @@ export function DeploymentDetail() {
     void queryClient.invalidateQueries({ queryKey: ['deployment', name] })
   }
 
-  const redeploy = useMutation({ mutationFn: () => api.redeploy(name), onSuccess: invalidate })
-  const resume = useMutation({ mutationFn: () => api.resume(name), onSuccess: invalidate })
-  const restart = useMutation({ mutationFn: () => api.restart(name), onSuccess: invalidate })
-  const stop = useMutation({ mutationFn: () => api.stop(name), onSuccess: invalidate })
-  const remove = useMutation({ mutationFn: () => api.remove(name), onSuccess: invalidate })
+  const redeploy = useMutation({
+    mutationFn: () => api.redeploy(name),
+    onSuccess: () => {
+      invalidate()
+      toast.add({
+        title: 'Redeploying',
+        description: `Rebuilding ${name} from its current ref.`,
+        type: 'success',
+      })
+    },
+  })
+  const resume = useMutation({
+    mutationFn: () => api.resume(name),
+    onSuccess: () => {
+      invalidate()
+      toast.add({
+        title: 'Resuming',
+        description: `Bringing ${name} back at the same URL.`,
+        type: 'success',
+      })
+    },
+  })
+  const restart = useMutation({
+    mutationFn: () => api.restart(name),
+    onSuccess: () => {
+      invalidate()
+      toast.add({
+        title: 'Restarting',
+        description: `Restarting the application for ${name}.`,
+        type: 'success',
+      })
+    },
+  })
+  const stop = useMutation({
+    mutationFn: () => api.stop(name),
+    onSuccess: () => {
+      invalidate()
+      toast.add({
+        title: 'Stopped',
+        description: `${name} is down. It can be resumed at the same URL.`,
+        type: 'success',
+      })
+    },
+  })
+  const remove = useMutation({
+    mutationFn: () => api.remove(name),
+    onSuccess: () => {
+      invalidate()
+      toast.add({
+        title: 'Deleted',
+        description: `${name} and its node are gone.`,
+        type: 'success',
+      })
+    },
+  })
 
   if (query.isPending) return <LoadingDetail />
 

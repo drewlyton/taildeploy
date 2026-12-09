@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
 import { router } from './router'
+import { Toaster } from './components/ui/toast'
 import './styles.css'
 
 const queryClient = new QueryClient({
@@ -23,7 +24,13 @@ if (container === null) {
 createRoot(container).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
+      {/* Toaster sits above the router, not inside a route: deleting or
+          creating a site navigates as it succeeds, and the confirmation has to
+          survive that navigation. Mounted once here, it outlives the route that
+          raised the toast. */}
+      <Toaster>
+        <RouterProvider router={router} />
+      </Toaster>
     </QueryClientProvider>
   </StrictMode>,
 )

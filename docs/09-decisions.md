@@ -148,10 +148,10 @@ is a diff against the generated file rather than a rewrite of a component we
 own — the hand-written palette and the layout above the components are
 unchanged.
 
-**Not changed.** The subset is still the app's components only (Button, Badge,
-Card, Input, Label, Checkbox, Dialog, Select, Alert); no sidebar, toast, form,
-or data-table is pulled in. `go build ./...` and `go test ./...` still need no
-Node.
+**Not changed.** The subset is still the app's components only; no form and no
+data-table is pulled in (`sidebar` and `toast` are the two registry components
+added since, each with its own entry). `go build ./...` and `go test ./...`
+still need no Node.
 
 ---
 
@@ -222,6 +222,42 @@ tailnet ACL does not provide.
 `AppLayout`, above every route; the page content keeps the same readable
 `max-w-6xl` container; and `go build ./...` / `go test ./...` still need no Node,
 because the sidebar is frontend-only.
+
+---
+
+## Confirmation toasts are Base UI's Toast, above the router
+
+**Decision.** A user-initiated action that succeeds raises a toast: create a
+site, redeploy, restart, resume, stop, and delete. The component is the
+base-nova registry's `toast` (`npx shadcn@latest add toast -y -o` from `web/`),
+which is Base UI's Toast (`@base-ui/react/toast`) and ships a module-level
+`toast` manager plus a `Toaster` that renders the provider, portal, and
+viewport. One `Toaster` is rendered in `main.tsx`, inside the
+`QueryClientProvider` and **above** `RouterProvider`. Toasts are success-only.
+
+**Why Base UI's Toast rather than sonner.** base-nova ships the Base UI one, so
+it comes from the same registry and the same primitives layer as every other
+component, is added by the CLI with its imports rewritten, and adds no
+dependency. sonner would be a second toast library and a second styling system
+beside the registry's, for the same behaviour.
+
+**Why above the router.** Create navigates to the new site's detail screen on
+success and delete navigates back to the list. A `Toaster` inside a route would
+unmount with that route mid-toast; mounting it once above `RouterProvider`
+means the confirmation outlives the navigation that raises it.
+
+**Why success-only, with two exceptions.** A toast confirms something the user
+did, so it belongs to a user action and to success; a load, a poll, and an SSE
+event raise nothing. Two things deliberately do *not* get a toast, and are
+recorded in [06-ui.md](06-ui.md) so they are not "fixed" later: a failure
+already renders a destructive `Alert` that persists and carries the server's
+message (a toast would say less and vanish sooner), and the URL field's Copy
+button already flips its own label to "Copied" in place (a toast restating it
+at the same moment is noise).
+
+**Cost.** One more registry component and one more root-level provider. The
+frontend dependency count is unchanged — Base UI was already the primitives
+layer — and nothing in the Go build or test path is touched.
 
 ---
 

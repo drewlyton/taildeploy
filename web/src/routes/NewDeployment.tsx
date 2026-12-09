@@ -10,6 +10,7 @@ import type { CreateDeployment, Run } from '../api/types'
 import { argv, deriveName, nameError, ttlDays } from '../lib/format'
 import { cn } from '../lib/utils'
 import { RefCombobox } from '../components/RefCombobox'
+import { toast } from '../components/ui/toast'
 import { Alert, AlertDescription, AlertTitle } from '../components/ui/alert'
 import { Button } from '../components/ui/button'
 import {
@@ -195,6 +196,11 @@ export function NewDeployment() {
     // the list so the new row is there when the user comes back.
     onSuccess: (deployment) => {
       void queryClient.invalidateQueries({ queryKey: ['deployments'] })
+      toast.add({
+        title: 'Deploying',
+        description: `Building ${deployment.name}.`,
+        type: 'success',
+      })
       void navigate({ to: '/d/$name', params: { name: deployment.name } })
     },
   })
