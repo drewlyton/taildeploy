@@ -342,7 +342,17 @@ export function NewDeployment() {
           {/* Only the repository is required, and every field inside this
               section has a server-side fallback. It is forced open while an
               inner field is invalid so a disabled Deploy never hides why. */}
-          <Collapsible open={sectionOpen} onOpenChange={setCustomOpen}>
+          <Collapsible
+            open={sectionOpen}
+            onOpenChange={(next) => {
+              // While a field inside is invalid the section is pinned open (see
+              // `sectionOpen`). Ignore the request rather than recording it: a
+              // blocked close that still set `customOpen` would make the
+              // section snap shut the instant the field was fixed, taking the
+              // field the user is editing with it.
+              if (next || !customInvalid) setCustomOpen(next)
+            }}
+          >
             <CollapsibleTrigger
               render={
                 <Button

@@ -101,8 +101,9 @@ repository is required and every revealed field has a server-side fallback, so
 repo + branch + Deploy is a complete request. The closed trigger still shows
 the name the site will get — the URL label — and counts the non-default values
 inside, so collapsing hides neither the label nor a value the user set; the
-section is forced open while an inner field is invalid, so Deploy is never
-disabled with its reason hidden. See [06-ui.md](06-ui.md).
+section is forced open while an inner field is invalid, and a close request is
+ignored while that is true, so Deploy is never disabled with its reason hidden
+and the section never snaps shut as the field is fixed. See [06-ui.md](06-ui.md).
 
 **Action feedback is now a toast.** A user action that succeeds — create a
 site, redeploy, restart, resume, stop, delete — raises a Base UI Toast, added
