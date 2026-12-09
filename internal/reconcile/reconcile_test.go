@@ -85,6 +85,12 @@ func (f *fakeNodes) Active(ctx context.Context, s nodes.Spec) (bool, error) {
 	return f.active, nil
 }
 
+// Tags returns the same tags Up was scripted to report, so a test that reuses
+// an active node sees the applied tags a running node would.
+func (f *fakeNodes) Tags(ctx context.Context, s nodes.Spec) ([]string, error) {
+	return f.tags, nil
+}
+
 // fakeUnits is the units.Manager seam. RunApp starts a real loopback listener
 // on PORT0 so the (real) units.Probe has something to connect to, which is how
 // the readiness step is exercised without systemd.
@@ -1103,7 +1109,7 @@ func TestUpReusesPersistedURL(t *testing.T) {
 	defer u.closeAll()
 	first := "https://app-main.tail1234.ts.net"
 	second := "https://app-main.tail5678.ts.net"
-	n := &fakeNodes{urls: []string{first, second}}
+	n := &fakeNodes{urls: []string{first, second}, tags: []string{"tag:dev-preview"}}
 	o, st, _ := newTestOrchestrator(t, cfg, u, n, processRepo(repoURL))
 
 	d1, err := o.Up(ctx, "app", "main", "")
@@ -1130,8 +1136,45 @@ func TestUpReusesPersistedURL(t *testing.T) {
 	if len(u.runAppCalls) != 2 {
 		t.Errorf("RunApp called %d times, want 2", len(u.runAppCalls))
 	}
+	// No tag is configured, so the record keeps the tag the node applied —
+	// from Up on the first, and read back from the running node on the second.
+	if d1.Tag != "tag:dev-preview" {
+		t.Errorf("first Up tag = %q, want the node's applied tag", d1.Tag)
+	}
+	if d2.Tag != "tag:dev-preview" {
+		t.Errorf("second Up tag = %q, want the reused node's applied tag", d2.Tag)
+	}
+	// A reused release keeps the build time recorded when it was built, rather
+	// than being left zero or reset to the swap time.
+	if d1.BuiltAt.IsZero() {
+		t.Error("first Up BuiltAt is zero, want the release's build time")
+	}
+	if !d2.BuiltAt.Equal(d1.BuiltAt) {
+		t.Errorf("second Up BuiltAt = %v, want %v (a reused release keeps its build time)", d2.BuiltAt, d1.BuiltAt)
+	}
 	if rec, err := st.Get("app-main"); err != nil || rec.State != store.StateLive {
 		t.Errorf("record = %+v, err = %v, want live", rec, err)
+	}
+}
+
+func TestRecordTag(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		configured string
+		applied    []string
+		fallback   string
+		want       string
+	}{
+		{"configured wins", "tag:configured", []string{"tag:applied"}, "tag:old", "tag:configured"},
+		{"applied when unconfigured", "", []string{"tag:a", "tag:b"}, "tag:old", "tag:a,tag:b"},
+		{"fallback when neither is known", "", nil, "tag:old", "tag:old"},
+		{"empty when nothing is known", "", nil, "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := recordTag(tc.configured, tc.applied, tc.fallback); got != tc.want {
+				t.Errorf("recordTag(%q, %v, %q) = %q, want %q", tc.configured, tc.applied, tc.fallback, got, tc.want)
+			}
+		})
 	}
 }
 

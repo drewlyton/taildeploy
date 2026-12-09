@@ -45,6 +45,12 @@ type Manager interface {
 	Up(ctx context.Context, s Spec) (Ready, error)
 	Down(ctx context.Context, s Spec) error
 	Active(ctx context.Context, s Spec) (bool, error)
+	// Tags reads the tags the node reported in its current invocation's
+	// journal. It is for a node that is already running (Up returns the tags
+	// for one it has just started). The read is invocation-scoped, so it never
+	// returns a previous run's tags, and a node that has not logged a ready
+	// line in this invocation yields none.
+	Tags(ctx context.Context, s Spec) ([]string, error)
 }
 
 const (
@@ -127,6 +133,18 @@ func (m *manager) Active(ctx context.Context, s Spec) (bool, error) {
 	return m.units.Active(ctx, s.nodeSpec().UnitName())
 }
 
+// Tags reads the tags the node reported in its current invocation's journal.
+// It is the read for a node that is already serving: a node started by Up has
+// its tags returned there, but one this call reused only has them in its
+// journal.
+func (m *manager) Tags(ctx context.Context, s Spec) ([]string, error) {
+	lines, err := m.units.Journal(ctx, s.nodeSpec().UnitName(), journalLines)
+	if err != nil {
+		return nil, err
+	}
+	return ParseTags(lines), nil
+}
+
 // ParseReady extracts the URL and applied tags from journal lines. The line
 // beginning "ready: " carries the URL; the line beginning "tags: " carries the
 // tags, split on commas and whitespace. Every other line is ignored. It
@@ -141,16 +159,28 @@ func ParseReady(lines []string) (Ready, error) {
 				r.URL = u
 				found = true
 			}
-			continue
-		}
-		if tags, ok := strings.CutPrefix(line, "tags: "); ok {
-			r.Tags = splitTags(tags)
 		}
 	}
 	if !found {
 		return Ready{}, ErrNotReady
 	}
+	r.Tags = ParseTags(lines)
 	return r, nil
+}
+
+// ParseTags returns the tags from a node's journal lines, or nil when there is
+// no tags line. It is ParseReady's tags half, for a node that is already
+// running and so has no new ready line to wait for.
+func ParseTags(lines []string) []string {
+	for _, line := range lines {
+		if tags, ok := strings.CutPrefix(line, "tags: "); ok {
+			if split := splitTags(tags); len(split) > 0 {
+				return split
+			}
+			return nil
+		}
+	}
+	return nil
 }
 
 // splitTags splits a tags line on commas and whitespace: "a,b c" -> [a b c].

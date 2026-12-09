@@ -213,7 +213,6 @@ func (o *Orchestrator) up(ctx context.Context, repo repos.Repo, ref, name string
 	// <buildsDir>/<repo>/<commit>/build.log (created or truncated), which the
 	// API tails. When an existing .built marker is reused the file is left
 	// untouched.
-	builtNow := false
 	marker := build.Exists(o.buildsDir, repo.Name, commit)
 	if !marker || forceBuild {
 		o.logf("reconcile: %s: building %s@%s", name, repo.Name, commit)
@@ -235,7 +234,15 @@ func (o *Orchestrator) up(ctx context.Context, repo repos.Repo, ref, name string
 			return store.Deployment{}, o.markFailed(ctx, name, repo, ref, commit, nil, existing != nil, buildErr)
 		}
 		built = actual
-		builtNow = true
+	}
+
+	// The release's build time, read from its meta.json rather than taken from
+	// the clock: this call may have built it, or may have reused a release an
+	// earlier deployment built. Reading it keeps a reused release's timestamp
+	// honest instead of resetting it on every swap.
+	builtAt := time.Now()
+	if meta, ok := build.MetaFor(o.buildsDir, repo.Name, built); ok && !meta.FinishedAt.IsZero() {
+		builtAt = meta.FinishedAt
 	}
 
 	// Step 5: allocate or reuse the stable port block.
@@ -256,9 +263,16 @@ func (o *Orchestrator) up(ctx context.Context, repo repos.Repo, ref, name string
 	spec := o.nodeSpec(name, block[0], ephemeral)
 	url := ""
 	nodeStarted := false
+	// appliedTags are the tags the node reported: from Up when this call
+	// started it, or read back from the running node's journal when it was
+	// reused. They are what the record keeps when no tag is configured.
+	var appliedTags []string
 	if existing != nil && existing.URL != "" {
 		if active, aerr := o.nodes.Active(ctx, spec); aerr == nil && active {
 			url = existing.URL
+			if tags, terr := o.nodes.Tags(ctx, spec); terr == nil {
+				appliedTags = tags
+			}
 			o.logf("reconcile: %s: reusing active node URL %s", name, url)
 		}
 	}
@@ -276,6 +290,7 @@ func (o *Orchestrator) up(ctx context.Context, repo repos.Repo, ref, name string
 			return store.Deployment{}, o.fail(ctx, name, spec, nodeStarted, repo, ref, built, block, existing != nil, err)
 		}
 		url = ready.URL
+		appliedTags = ready.Tags
 	}
 
 	// Step 7: write starting. On a fresh deployment there is no record, so it
@@ -300,7 +315,7 @@ func (o *Orchestrator) up(ctx context.Context, repo repos.Repo, ref, name string
 		cur.Ephemeral = ephemeral
 		cur.URL = url
 		cur.Ports = block
-		cur.Tag = o.cfg.Tag
+		cur.Tag = recordTag(o.cfg.Tag, appliedTags, cur.Tag)
 		cur.Error = ""
 		cur.UpdatedAt = now
 		return nil
@@ -374,9 +389,7 @@ func (o *Orchestrator) up(ctx context.Context, repo repos.Repo, ref, name string
 		cur.State = store.StateLive
 		cur.Error = ""
 		cur.UpdatedAt = liveNow
-		if builtNow {
-			cur.BuiltAt = liveNow
-		}
+		cur.BuiltAt = builtAt
 		return nil
 	})
 	if err != nil {
@@ -385,6 +398,23 @@ func (o *Orchestrator) up(ctx context.Context, repo repos.Repo, ref, name string
 	o.emit(live)
 	o.logf("reconcile: %s: live at %s", name, live.URL)
 	return live, nil
+}
+
+// recordTag is the tag a deployment record keeps. A configured tag is the
+// operator's declared intent and CheckTag has already proved the node carries
+// it. With none configured, the tags the node actually reported are kept, so a
+// key that carries a tag is shown honestly rather than as an empty field
+// (docs/00, "the record stores the configured tag"). fallback is the record's
+// current value, preserved when neither is known — a reused node the read could
+// not reach, or a failure before the node started.
+func recordTag(configured string, applied []string, fallback string) string {
+	if configured != "" {
+		return configured
+	}
+	if len(applied) > 0 {
+		return strings.Join(applied, ",")
+	}
+	return fallback
 }
 
 // Down stops the application unit then the node unit and writes stopped. The
@@ -956,7 +986,7 @@ func (o *Orchestrator) markFailed(ctx context.Context, name string, repo repos.R
 		cur.Commit = commit
 		cur.State = store.StateFailed
 		cur.Error = cause.Error()
-		cur.Tag = o.cfg.Tag
+		cur.Tag = recordTag(o.cfg.Tag, nil, cur.Tag)
 		cur.UpdatedAt = now
 		if !hasBuildRun(*cur) {
 			// A fresh record (or one from before build/run were stored): fill in

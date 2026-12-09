@@ -283,3 +283,29 @@ func TestExists(t *testing.T) {
 		t.Error("Exists false after .built written")
 	}
 }
+
+func TestMetaFor(t *testing.T) {
+	setHelper(t, "ok")
+	ctx := context.Background()
+	buildsDir, root, dir := newRoot(t, "app", "abc123")
+	spec := Spec{Root: root, Dir: dir, Ref: "main", Command: []string{os.Args[0]}}
+
+	if _, ok := MetaFor(buildsDir, "app", "abc123"); ok {
+		t.Fatal("MetaFor reported a meta for a build that was never run")
+	}
+
+	res, err := Run(ctx, buildsDir, "app", "abc123", spec, false)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	meta, ok := MetaFor(buildsDir, "app", "abc123")
+	if !ok {
+		t.Fatal("MetaFor reported no meta for a completed build")
+	}
+	if !meta.FinishedAt.Equal(res.Meta.FinishedAt) {
+		t.Errorf("MetaFor FinishedAt = %v, want %v", meta.FinishedAt, res.Meta.FinishedAt)
+	}
+	if _, ok := MetaFor(buildsDir, "app", "other"); ok {
+		t.Error("MetaFor reported a meta for a commit that was never built")
+	}
+}

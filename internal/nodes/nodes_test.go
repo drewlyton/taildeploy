@@ -143,6 +143,25 @@ func TestParseReady(t *testing.T) {
 	}
 }
 
+func TestParseTags(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		lines []string
+		want  []string
+	}{
+		{"comma and space", []string{"ready: https://n.ts.net", "tags:  tag:a, tag:b"}, []string{"tag:a", "tag:b"}},
+		{"single", []string{"tags:  tag:dev-preview"}, []string{"tag:dev-preview"}},
+		{"no tags line", []string{"ready: https://n.ts.net"}, nil},
+		{"empty tags line", []string{"tags: "}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := ParseTags(tc.lines); !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("ParseTags(%v) = %v, want %v", tc.lines, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestCheckTag(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
@@ -290,5 +309,20 @@ func TestActiveProxies(t *testing.T) {
 	}
 	if !reflect.DeepEqual(f.activeCalls, []string{"taildeploy-myapp-node"}) {
 		t.Errorf("Active queried for %v, want taildeploy-myapp-node", f.activeCalls)
+	}
+}
+
+func TestTagsReadsRunningNode(t *testing.T) {
+	f := &fakeUnits{journalLines: []string{"ready: https://n.ts.net", "tags:  tag:dev-preview"}}
+	m := New(f, time.Second)
+	tags, err := m.Tags(context.Background(), Spec{Deployment: "myapp", Name: "n", Port: 1, StateDir: "/s", AuthKeyFile: "/k"})
+	if err != nil {
+		t.Fatalf("Tags: %v", err)
+	}
+	if !reflect.DeepEqual(tags, []string{"tag:dev-preview"}) {
+		t.Errorf("Tags = %v, want [tag:dev-preview]", tags)
+	}
+	if !reflect.DeepEqual(f.journalCalls, []string{"taildeploy-myapp-node"}) {
+		t.Errorf("Journal queried for %v, want taildeploy-myapp-node", f.journalCalls)
 	}
 }

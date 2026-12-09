@@ -129,7 +129,8 @@ func (f *fakeNodes) Down(ctx context.Context, s nodes.Spec) error {
 	f.downCalls++
 	return nil
 }
-func (f *fakeNodes) Active(context.Context, nodes.Spec) (bool, error) { return false, nil }
+func (f *fakeNodes) Active(context.Context, nodes.Spec) (bool, error)   { return false, nil }
+func (f *fakeNodes) Tags(context.Context, nodes.Spec) ([]string, error) { return nil, nil }
 
 // syncBuffer is a mutex-guarded buffer so the Logf hook can be read after a
 // request that logged from another goroutine (the async build dispatch).

@@ -137,6 +137,24 @@ func Exists(buildsDir, repo, commit string) bool {
 	return err == nil
 }
 
+// MetaFor returns the meta of a completed release at
+// <buildsDir>/<repo>/<commit>. ok is false when there is no .built marker, or
+// the marker has no readable meta (a completed build whose meta was lost still
+// runs; only its timestamp is unknown). Callers use it to learn when an
+// already-built release was built, which Run only reports for a release it had
+// to run commands for.
+func MetaFor(buildsDir, repo, commit string) (Meta, bool) {
+	root := filepath.Join(buildsDir, repo, commit)
+	if _, err := os.Stat(filepath.Join(root, markerName)); err != nil {
+		return Meta{}, false
+	}
+	meta, err := readMeta(filepath.Join(root, metaName))
+	if err != nil {
+		return Meta{}, false
+	}
+	return meta, true
+}
+
 // runCommand runs argv in dir, streaming combined stdout/stderr to sink. A
 // non-zero exit returns an error that includes the tail of the combined
 // output.
