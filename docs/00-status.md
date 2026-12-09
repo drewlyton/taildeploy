@@ -30,6 +30,15 @@ survives the repo being removed. `config.Load` now rejects unknown keys. See
 [09-decisions.md](09-decisions.md) ("Host config in TOML; repositories in
 repos.json").
 
+The repo list then gained an API write surface — `POST`/`PUT`/`DELETE
+/api/repos` and `GET /api/repos/{repo}` — so a repository and its build/run
+overrides are added and edited from the UI instead of only the CLI and the
+file. It writes through the same atomic, lockfile-serialized `internal/repos`
+store, and a repo write is validated with the create path's rules, so an
+unrunnable override is refused when it is written. See
+[09-decisions.md](09-decisions.md) ("Repositories are managed over the API, not
+only the CLI and the file").
+
 **Phase 3 — reconciler, done.** The daemon polls every tracked deployment on
 `poll_interval` (`git ls-remote`, build-then-swap, never taking down a working
 release for a failed build), recovers on `serve` start (a `live` deployment
@@ -116,7 +125,7 @@ temporary deployment expires...", "Reboot: an enabled daemon recovers...").
 | Architecture validated end to end | `hack/spike/`, numbers in [10-spikes.md](10-spikes.md). |
 | `internal/naming` | Written and tested. 4893 real branch names, zero collisions. |
 | `internal/config` | TOML **host** settings, defaults, strict parsing (unknown keys rejected), validation. |
-| `internal/repos` | The repository list: `<state_dir>/repos.json`, atomic writes under a lockfile, add/get/list/remove. |
+| `internal/repos` | The repository list: `<state_dir>/repos.json`, atomic writes under a lockfile, add/update/get/list/remove. |
 | `internal/spec` | The shared `Build`/`Run` value types and the one merge (`MergeBuild`/`MergeRun`) that layers them (leaf). |
 | `internal/store` | Deployment records (including repo URL, build/run/ephemeral, temporary/ttl_days/expires_at), atomic writes, terminal-state authority. |
 | `internal/deploy` | The one creation receiver: request → resolved branch/name/ports → `building` record. |
@@ -130,7 +139,7 @@ temporary deployment expires...", "Reboot: an enabled daemon recovers...").
 | `cmd/tailsite` | `build`, `up`, `down`, `resume`, `ls`, `open`, `repo` (`add`/`ls`/`rm`), `service` (`install`/`uninstall`), and `serve` (the daemon on its own node), with a Linger/tssp preflight. |
 | `hack/e2e/` | The fixture repo and the driver. Verified: a real node, reached from a second device. Offline mode (stub node) exercises the whole path against real systemd. |
 | `internal/web` + `web/` | The embedded SPA, served at the daemon; the Vite dev server is reverse-proxied under `-tags dev`. The screens are wired to the live API: list, create, detail (TanStack Router + Tailwind + shadcn/ui), including the temporary/expiry toggle and the resume/redeploy/restart/stop/delete actions. |
-| `internal/api` | The JSON and SSE contract in [05-api.md](05-api.md), plus async create/redeploy/resume, identity gating, and lock-free log streaming. |
+| `internal/api` | The JSON and SSE contract in [05-api.md](05-api.md), plus async create/redeploy/resume, repo management (`POST`/`PUT`/`DELETE /repos`, `GET /repos/{repo}`), identity gating, and lock-free log streaming. |
 | `internal/events` | The one best-effort SSE fan-out hub; slow subscribers dropped, never blocking. |
 | `internal/jobs` | The per-name serialized job runner behind async create/redeploy/resume. |
 | the daemon's own node | `tailsite serve` starts its own node through `internal/nodes`, reads its URL once, serves API + UI, and shuts down gracefully leaving deployments running. |

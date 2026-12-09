@@ -610,6 +610,42 @@ creation request; the record carries build and run" and in
 
 ---
 
+## Repositories are managed over the API, not only the CLI and the file
+
+**Decision.** The daemon gains a write surface for `<state_dir>/repos.json`:
+`POST /api/repos`, `GET /api/repos/{repo}`, `PUT /api/repos/{repo}`, and
+`DELETE /api/repos/{repo}`, alongside the existing `GET /api/repos` (names) and
+`GET /api/repos/{repo}/refs`. `GET /api/repos` keeps its shape — an array of
+names — because the create form's picker needs nothing else; the single-entry
+read is what a management screen edits. `PUT` is a whole-entry replacement, not
+a merge: an omitted `build`/`run` clears that override, so the object a client
+read back round-trips. A write validates the entry (name, URL) and its declared
+`run` with the create path's rules (`deploy.ValidateRunOverrides`), so a repo
+that could never produce a runnable deployment is a `422` when it is written
+rather than at every create. The store gains `Update` and a `repos.ErrInvalid`
+sentinel. The CLI is unchanged: `repo add|ls|rm` still exists, and per-repo
+overrides are no longer only a hand-edit of the JSON.
+
+**Why.** The list is mutable while the daemon runs, and the UI is the surface an
+operator is already in. Requiring a shell on the host to add a repository, or a
+hand-edit of the daemon's own data file to set a build command, leaves the two
+common operations outside the interface. The API is the same mutation surface,
+under the same tailnet-ACL authorization as every other endpoint, and it writes
+through the store's existing atomic, lockfile-serialized path, so the CLI and
+the daemon still cannot lose an update.
+
+**Cost.** A second writer of `repos.json`, sharing one store with the CLI. The
+list stays names-only, so a management screen makes one request per displayed
+entry — acceptable for an operator-curated allowlist, and it leaves the create
+picker's contract unchanged. A URL is not fetched on write, so a typo is
+accepted and surfaces at the next refs or create rather than at the write.
+
+**Supersedes** the file-and-CLI-only half of "Host config in TOML; repositories
+in repos.json": that decision's split of host settings from repo data stands, as
+does its atomic store.
+
+---
+
 ## One creation request; the record carries build and run
 
 **Decision.** Deployment creation has exactly one receiver,

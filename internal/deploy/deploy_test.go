@@ -366,6 +366,49 @@ func TestValidateCommand(t *testing.T) {
 	}
 }
 
+// TestValidateRunOverrides pins the repo-write check: a repo that declares no
+// run block, or an empty command, is valid because it inherits the host
+// default, while a declared relative command or an env entry systemd cannot
+// carry is refused with the same sentinel a create uses. It is what lets the
+// API reject an unrunnable repo when it is written rather than at every create.
+func TestValidateRunOverrides(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		run     *spec.Run
+		wantErr error
+	}{
+		{"nil override inherits the default", nil, nil},
+		{"empty override inherits the default", &spec.Run{}, nil},
+		{"a valid command", &spec.Run{Command: []string{"go", "run", "."}, Ports: 1}, nil},
+		{"a release placeholder", &spec.Run{Command: []string{"${RELEASE}/app"}}, nil},
+		{
+			"relative command", &spec.Run{Command: []string{"../app"}},
+			ErrRelativeCommand,
+		},
+		{
+			"illegal env key", &spec.Run{Command: []string{"go"}, Env: map[string]string{"1BAD": "x"}},
+			ErrInvalidEnv,
+		},
+		{
+			"env value with a control character", &spec.Run{Env: map[string]string{"A": "x\x00y"}},
+			ErrInvalidEnv,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := ValidateRunOverrides(tc.run)
+			if tc.wantErr == nil {
+				if err != nil {
+					t.Fatalf("ValidateRunOverrides(%+v) = %v, want nil", tc.run, err)
+				}
+				return
+			}
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("ValidateRunOverrides(%+v) = %v, want %v", tc.run, err, tc.wantErr)
+			}
+		})
+	}
+}
+
 // TestCreateLayersEnv pins that declared env is merged key by key across the
 // three layers — the request wins, then the repo's repos.json run.env, then the
 // host default — and is persisted in the record, so a redeploy reproduces it.

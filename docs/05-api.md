@@ -12,6 +12,10 @@ Base path `/api`. All responses are `application/json` unless noted.
 |---|---|---|
 | `GET` | `/api/me` | Who the caller is, if identity injection is on |
 | `GET` | `/api/repos` | The repo names in `repos.json` |
+| `POST` | `/api/repos` | Add a repo to `repos.json` |
+| `GET` | `/api/repos/{repo}` | One repo entry, with its build/run overrides |
+| `PUT` | `/api/repos/{repo}` | Replace a repo entry |
+| `DELETE` | `/api/repos/{repo}` | Remove a repo entry |
 | `GET` | `/api/repos/{repo}/refs` | Remote head names and the default branch for a repo |
 | `GET` | `/api/deployments` | All deployments |
 | `POST` | `/api/deployments` | Create one. **Returns immediately.** |
@@ -156,9 +160,13 @@ deployment is never silently restarted. An unknown name is `404`.
 ## Listing repos
 
 `GET /api/repos` returns `{"repos": [...]}`: the names in
-`<state_dir>/repos.json`, in file order. That file is daemon data (managed with
-`tailsite repo add|ls|rm`), not the TOML config. See
-[04-config.md](04-config.md).
+`<state_dir>/repos.json`, in file order. That file is daemon data, not the TOML
+config. It is managed with `tailsite repo add|ls|rm` and with the write
+endpoints below. See [04-config.md](04-config.md).
+
+The list is names only: the create form's picker needs nothing else, and
+keeping it that way leaves that contract unchanged. A management screen reads
+one entry with `GET /api/repos/{repo}`.
 
 ## Listing refs
 
@@ -181,6 +189,72 @@ construction.
 
 An unknown repo is `404`. A remote read (ls-remote) or HEAD read failure is `500`; the message is
 the fixed `internal error` and never names a URL or a path.
+
+## Managing repositories
+
+The repository list is daemon data, not the TOML config: `<state_dir>/repos.json`
+holds the allowlist a create resolves against plus the per-repo build/run
+overrides. It is written by the CLI (`tailsite repo add|ls|rm`) and by the
+endpoints below, which are the surface a UI manages it with. Every write is
+atomic and takes the same advisory lock the CLI takes, so a running daemon and a
+`repo` command cannot lose an update, and the next create sees a new entry
+without a restart.
+
+The entry shape on the wire:
+
+```json
+{
+  "name": "dashboard",
+  "url": "git@github.com:example/dashboard.git",
+  "build": {"command": ["npm", "ci"]},
+  "run": {"command": ["npm", "start"], "ports": 1, "health": "/", "env": {"APP_ENV": "staging"}}
+}
+```
+
+`build` and `run` are omitted when the repo declares no override, so a client can
+tell "no override" from "an override with an empty command". A field left out
+of a block falls back to the host `[defaults.*]`, exactly as a repo entry with no
+override does.
+
+### `POST /api/repos`
+
+Add one entry. `name` and `url` are required; `build` and `run` are optional
+overrides. Answers `201` with the entry.
+
+- A duplicate `name` is a `409`.
+- A missing or unusable `name`, a missing `url`, or a `run` systemd could not
+  carry — a relative first argument, an illegal `run.env` key or value — is a
+  `422`. These are the create path's rules applied at write time, so a repo that
+  could never produce a runnable deployment is refused here rather than failing
+  every create for it.
+- The URL is **not fetched**. A write does not depend on the remote being
+  reachable; an unreachable remote fails later, at refs or create.
+
+### `GET /api/repos/{repo}`
+
+One entry, including its overrides. An unknown name is `404`. `GET /api/repos`
+stays a list of names; a management screen reads the entries it displays with
+this endpoint.
+
+### `PUT /api/repos/{repo}`
+
+Replace the entry, preserving its position in the list. It is a whole-entry
+write: an omitted `build` or `run` clears that override, so the object a client
+read back with `GET` round-trips. A `name` in the body must be absent or equal to
+the path — an edit cannot rename — and is a `422` otherwise. An unknown name is a
+`404`, a missing `url` is a `422`. Answers `200` with the entry.
+
+### `DELETE /api/repos/{repo}`
+
+Remove the entry and answer `204`. An unknown name is `404`, matching
+`DELETE /api/deployments/{name}`. It does not consult deployments: every
+deployment record carries the repo URL it was created with, so a live deployment
+keeps being polled and redeployed after its repo is removed. Only re-driving a
+record that predates the repo URL needs the entry, and such a record is honestly
+recorded stopped.
+
+Mutations are logged with the caller's login when identity injection is on, as
+the deployment mutations are.
 
 ## Resuming a stopped deployment
 

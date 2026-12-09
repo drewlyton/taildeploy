@@ -235,6 +235,26 @@ func (s *Service) Create(ctx context.Context, req Request) (store.Deployment, er
 	return rec, nil
 }
 
+// ValidateRunOverrides checks the run block a repo entry in repos.json
+// declares, with the same rules a create applies to the effective scripts: a
+// relative first argument and an env entry systemd cannot carry are both
+// refused. It lets the API refuse a repo that could never produce a runnable
+// deployment when the entry is written, instead of making every create for it
+// a 422. A nil override is valid (the repo inherits the host default), as is an
+// empty command, so only a declared value is checked.
+func ValidateRunOverrides(run *spec.Run) error {
+	if run == nil {
+		return nil
+	}
+	if err := validateCommand(run.Command); err != nil {
+		return err
+	}
+	if err := units.ValidateEnv(run.Env); err != nil {
+		return fmt.Errorf("%w: %v", ErrInvalidEnv, err)
+	}
+	return nil
+}
+
 // validateCommand refuses a run.command whose first argument is a relative
 // path. systemd resolves ExecStart's first token as an absolute path or a bare
 // name on PATH and never against WorkingDirectory, so "../devcontrol" fails at
