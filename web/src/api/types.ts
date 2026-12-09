@@ -95,6 +95,25 @@ export interface Project {
   ttl_days?: number
 }
 
+/** The body of a project write: POST /api/projects, and PUT
+ * /api/projects/{project}. It carries the same entry as `Project`, but its
+ * optional fields mean the opposite of `CreateDeployment`'s. A create request's
+ * omitted field falls back; a project write is a whole-entry replacement, so an
+ * omitted `build`, `run`, `ephemeral`, `temporary`, or `ttl_days` **clears** the
+ * project's override — a client editing an entry sends back every field it
+ * read. For the lifecycle fields, clearing means "inherit the constant"
+ * (`ephemeral` true, `temporary` false, `ttl_days` 7 when temporary), so it
+ * stays distinct from an explicit `false`. */
+export interface ProjectWrite {
+  name: string
+  url: string
+  build?: Build
+  run?: Run
+  ephemeral?: boolean
+  temporary?: boolean
+  ttl_days?: number
+}
+
 export interface Me {
   login: string
   name: string

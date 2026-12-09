@@ -4,6 +4,7 @@ import type {
   Deployment,
   Me,
   Project,
+  ProjectWrite,
   RefsResponse,
 } from './types'
 
@@ -74,6 +75,31 @@ export const api = {
 
   /** One project entry, including the lifecycle defaults a create inherits. */
   project: (name: string) => request<Project>(`/api/projects/${enc(name)}`),
+
+  /** Add a project. A duplicate name is a 409 and an entry that could never run
+   * is a 422; the URL is not fetched, so an unreachable remote is accepted here
+   * and fails later, at refs or create. */
+  createProject: (body: ProjectWrite) =>
+    request<Project>('/api/projects', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  /** Replace a project entry, whole. The path is the entry's identity and the
+   * body's `name` must equal it — the API refuses a mismatch with a 422,
+   * because an edit cannot rename — so the caller passes the same name in both.
+   * An omitted override is cleared, not kept: what is sent is what the entry
+   * becomes. */
+  updateProject: (name: string, body: ProjectWrite) =>
+    request<Project>(`/api/projects/${enc(name)}`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+
+  /** Remove a project entry. The API answers 204 with no body, so this resolves
+   * undefined. A deployment made from the project is not touched. */
+  removeProject: (name: string) =>
+    request<void>(`/api/projects/${enc(name)}`, { method: 'DELETE' }),
 
   /** A project's remote heads, plus its default branch when the daemon reports
    * one. The API sends "" when the remote has no HEAD branch, which is "not
