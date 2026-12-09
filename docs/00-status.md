@@ -245,10 +245,11 @@ link, the not-found screens, the delete-success navigation — point at
 | `internal/fsutil` | The one atomic file write and the writable-dir check the state stores share. |
 | `internal/ports` | A stable contiguous block per deployment, persisted. |
 | `internal/git` | Exact ref resolution (ls-remote) and a depth-1 fetch of the one ref a build needs. |
-| `internal/build` | Build to a release, atomic `.built` marker. |
+| `internal/build` | Build to a release, atomic `.built` marker, scratch inside the release root. `List` enumerates releases for the collector. |
+| `internal/gc` | Reference-only release garbage collection: a release is deleted only when no record and no build in flight refers to it. Pure `Plan` plus a `Sweep` that renames into `trash/` before removing. |
 | `internal/units` | Transient systemd control, the readiness probe, and listener discovery. |
 | `internal/nodes` | Node lifecycle; reads the URL and the applied tags from the journal. |
-| `internal/reconcile` | The one "make it live" path: build, node, app, probe, live. Plus the poll loop (`Converge`), the TTL reaper (`StopExpired`), crash recovery (`Recover`), the explicit revival (`BeginResume`/`Resume`), and the per-name `Loop`. |
+| `internal/reconcile` | The one "make it live" path: build, node, app, probe, live. Plus the poll loop (`Converge`), the TTL reaper (`StopExpired`), crash recovery (`Recover`), the explicit revival (`BeginResume`/`Resume`), the per-name `Loop`, and the release sweep (`SweepReleases`) run at startup and on `gc.interval`. |
 | `cmd/taildeploy` | `build`, `up`, `down`, `resume`, `ls`, `open`, `project` (`add`/`ls`/`rm`), `service` (`install`/`uninstall`), and `serve` (the daemon on its own node), with a Linger/tssp preflight. |
 | `hack/e2e/` | The fixture project and the driver. Verified: a real node, reached from a second device. Offline mode (stub node) exercises the whole path against real systemd. |
 | `internal/web` + `web/` | The embedded SPA, served at the daemon; the Vite dev server is reverse-proxied under `-tags dev`. The screens are wired to the live API: all deployments (project filter + `fuse.js` search by name/branch), create, detail (TanStack Router + Tailwind + shadcn/ui, base-nova over Base UI), including the temporary/expiry toggle and the resume/redeploy/restart/stop/delete actions, plus the projects management screen (list, create, edit) with tri-state lifecycle defaults and a per-project deployments screen with a Configure button. |
@@ -298,6 +299,9 @@ allocated local port. See Phase 5 in [01-plan.md](01-plan.md).
   say that you did.
 - **Deletion is not prompt.** A stopped node is not logged out, so control holds
   its name for roughly an hour.
+- **Release GC has no CLI.** The collector runs at daemon startup and every
+  `gc.interval`; there is no `taildeploy gc` to sweep or preview a sweep by
+  hand. The sweep logs one line per run.
 - **The build takes minutes per commit** and nothing optimises it. Deliberate;
   see [09-decisions.md](09-decisions.md).
 - **`PATH` is captured from the daemon's environment.** Correct for the CLI;

@@ -1314,3 +1314,98 @@ briefly down; recovery is seconds.
 reboot *mechanism*: services are recovered by the daemon, not by their own
 enabled unit files. A temporary unit is still transient.
 
+---
+
+## A release is reclaimed by reachability, not by age
+
+**Decision.** A build writes `<state_dir>/builds/<project>/<commit>`, and a
+garbage collector (`internal/gc`) deletes one only when it is unreachable: no
+deployment record names it and no build is producing it. A release with no
+`.built` marker is always collectable — a failed or interrupted build is never
+reused — and a complete one is collectable only when nothing refers to it.
+There is no age or count policy. The sweep runs once at startup and then every
+`gc.interval`, holds the global build lock, and renames a release into
+`<state_dir>/trash/` before removing it.
+
+**Why.** Releases are the only unbounded thing taildeploy writes: a monorepo
+release is hundreds of megabytes and one is kept per commit ever built. Left
+alone they filled the host's root filesystem, and a build died with `no space
+left on device`. Age would reap a release an operator still means to use, and a
+count would too; reachability is the property that actually matters — a record
+exists exactly when a deployment can be started again, so keeping its release
+while the record exists makes a resume or a redeploy a restart, not a rebuild.
+Reference-only also falls out of the model: there is nothing else a release
+could be for.
+
+**Cost.** A record that is never deleted pins its release forever. That is the
+point — `Delete` is the operator's way to release one — so a stopped or expired
+temporary deployment's release stays until the record is deleted.
+
+**Not changed.** `data/` and `nodes/` are never collected, and a build-before-swap
+failure still leaves the running release alone.
+
+---
+
+## The record keeps the release it is pointed at
+
+**Decision.** `store.Deployment` gains `release`: the build-on-disk key
+(`<buildsDir>/<project>/<release>`, the same value `${RELEASE}` expands to). It
+is set when a build succeeds and preserved when a later build fails. A record
+written before the field existed has it empty, and the collector falls back to
+`commit`.
+
+**Why.** `commit` is the commit a converge is *trying* to build, not the one
+that is running: build-before-swap leaves the previous release up when a new
+commit fails to build, and `markFailed` moves `commit` forward to the failing
+commit anyway. A collector reading `commit` alone would therefore see the
+release that is actually running as unreferenced and delete it. `release` is
+what makes the record's account of "what is up" honest across a failed build —
+exactly the case that motivated the collector.
+
+**Cost.** One field, and a `setStarting` that must set it. `commit` keeps its
+own meaning (the fetched commit), so the UI and the ref-moving check are
+unchanged.
+
+---
+
+## A build's scratch is inside the release root
+
+**Decision.** `build.Run` runs the build command with `TMPDIR` and `GOTMPDIR`
+set to `<releaseRoot>/.tmp`, and removes that directory when it returns.
+
+**Why.** Go's build tool removes its own `$WORK` on a normal exit, but a build
+killed by a daemon restart (SIGKILL) does not run that cleanup: on one host
+four orphaned `/tmp/go-build*` directories had accumulated to several gigabytes
+and helped fill the root filesystem. Nothing can safely reclaim `/tmp`, because
+it is shared; a scratch dir inside the release root is reclaimed with the
+release by the collector, and a killed build's leftovers can never outlive
+their own release.
+
+**Cost.** A build needs write space under the state directory for its scratch —
+the same filesystem the release is on, which is where the built output lands
+anyway. `GOCACHE` is deliberately left shared: the go command age-trims it, and
+isolating it would double the cache on a host that also builds by hand.
+
+**Not changed.** A build still streams to `build.log` and writes `meta.json`
+then `.built` last.
+
+---
+
+## A build checks free space before it starts
+
+**Decision.** Before running a build, `up` requires `gc.min_free` free on the
+state filesystem, sweeping unreferenced releases once if it is short; if it is
+still short the build fails with `insufficient disk`, recorded like any other
+build failure. `GET /api/health` reports `disk_free_bytes` for the same
+filesystem.
+
+**Why.** The incident's build failure was a compiler error partway through a
+multi-minute monorepo compile, surfacing as `exit status 1` with the single
+ENOSPC line buried in the output tail. Catching it up front makes it a named
+failure with the numbers in it, and sweeping first means reclaimable space is
+used before a build is refused.
+
+**Cost.** A build can be refused when the filesystem is genuinely short;
+`gc.min_free = 0` disables the check, and a filesystem whose free space cannot
+be measured is allowed through rather than blocking every build.
+

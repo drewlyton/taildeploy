@@ -110,6 +110,37 @@ importantly, expiry **stops, never deletes**: the record, the URL, and the port
 block survive, exactly as an explicit stop leaves them, and `Resume` brings the
 deployment back with the same URL.
 
+## Release garbage collection
+
+Builds leave a release directory per project and commit, and nothing else
+removes one, so a long-lived daemon accumulates them. A separate sweep — not
+the poll loop, because it is box-wide rather than per deployment — reclaims
+them. It runs once at startup, *before* recovery, to clear what a build killed
+by the previous shutdown leaked, and then every `gc.interval`.
+
+A release is deleted only when it is unreachable: no deployment record names it
+and no build is producing it. A record names its release through `release` (the
+build-on-disk key) as well as `commit`; `release` is set when a build succeeds
+and kept when a later build fails, so a deployment still running the previous
+release after a failed build keeps it. A release with no `.built` marker is
+always collectable — an interrupted or failed build is never reused and is
+redone on demand — so a record naming one does not pin it. There is no age
+policy: a stopped or failed deployment keeps its release for as long as its
+record exists, so a resume or a redeploy reuses it rather than rebuilding.
+
+The sweep holds the global build lock, so no build starts or finishes under it;
+a release built but not yet written to its record is protected by the in-flight
+reservation, which spans the window between the build writing `.built` and
+`setStarting` recording it. Deletion renames the release into
+`<state_dir>/trash/` before removing it, so an interrupted delete leaves the
+release whole and the next sweep finishes it.
+
+Before a build starts it must see at least `gc.min_free` free on the state
+filesystem; below that the sweep runs once and, if space is still short, the
+build fails with `insufficient disk`, recorded on the deployment like any other
+build failure. A full disk is then a legible failure at the start of a build
+rather than a compiler dying with `no space left on device` partway through one.
+
 ## Recovery
 
 On `serve` start, before the daemon accepts traffic, recovery walks every
