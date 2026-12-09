@@ -19,7 +19,11 @@ type NodeSpec struct {
 }
 
 // UnitName is the systemd unit name for the node.
-func (s NodeSpec) UnitName() string { return "taildeploy-" + s.Deployment + "-node" }
+func (s NodeSpec) UnitName() string { return NodeUnitName(s.Deployment) }
+
+// NodeUnitName is the systemd unit name for a deployment's node. It lets a
+// caller that holds only the deployment name ask without building a NodeSpec.
+func NodeUnitName(deployment string) string { return "taildeploy-" + deployment + "-node" }
 
 // AppSpec is everything needed to start the application unit. Env holds the
 // values exported to the process: the process-derived PORT0.., PORT, DATA,
@@ -35,7 +39,11 @@ type AppSpec struct {
 }
 
 // UnitName is the systemd unit name for the application.
-func (s AppSpec) UnitName() string { return "taildeploy-" + s.Deployment + "-app" }
+func (s AppSpec) UnitName() string { return AppUnitName(s.Deployment) }
+
+// AppUnitName is the systemd unit name for a deployment's application. It lets
+// a caller that holds only the deployment name ask without building an AppSpec.
+func AppUnitName(deployment string) string { return "taildeploy-" + deployment + "-app" }
 
 // Manager shells out to systemd on behalf of the rest of the daemon. It is
 // the seam that keeps internal/nodes and internal/reconcile testable without

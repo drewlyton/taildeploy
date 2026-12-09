@@ -32,7 +32,7 @@ func pollable(d store.Deployment) bool {
 // definition of a deployment that is "actually active": the release is
 // running under systemd right now. A deployment with no unit reports false.
 func (o *Orchestrator) AppActive(ctx context.Context, name string) (bool, error) {
-	return o.units.Active(ctx, units.AppSpec{Deployment: name}.UnitName())
+	return o.units.Active(ctx, units.AppUnitName(name))
 }
 
 // Converge brings a tracked deployment to its ref's current commit through the

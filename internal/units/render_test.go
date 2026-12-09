@@ -14,6 +14,13 @@ func TestUnitName(t *testing.T) {
 	if app != "taildeploy-myapp-app" {
 		t.Errorf("app UnitName() = %q, want %q", app, "taildeploy-myapp-app")
 	}
+	// The package-level helpers must agree with the spec methods.
+	if got := NodeUnitName("myapp"); got != node {
+		t.Errorf("NodeUnitName() = %q, want %q", got, node)
+	}
+	if got := AppUnitName("myapp"); got != app {
+		t.Errorf("AppUnitName() = %q, want %q", got, app)
+	}
 }
 
 func TestExpandArgs(t *testing.T) {

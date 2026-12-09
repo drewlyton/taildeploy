@@ -371,7 +371,7 @@ func (o *Orchestrator) up(ctx context.Context, repo repos.Repo, ref, name string
 	// polling out the timeout would report only the connection-refused symptom.
 	// Capture the unit's journal before fail() tears it down — that is the one
 	// moment its cause is guaranteed to be readable — and record that instead.
-	appUnit := units.AppSpec{Deployment: name}.UnitName()
+	appUnit := units.AppUnitName(name)
 	probeErr := units.ProbeWhile(ctx, block[0], effRun.Health, o.readinessTimeout, func(pctx context.Context) (bool, error) {
 		return o.units.Active(pctx, appUnit)
 	})
@@ -424,7 +424,7 @@ func (o *Orchestrator) Down(ctx context.Context, name string) error {
 		return nil
 	}
 
-	if err := o.units.Stop(ctx, units.AppSpec{Deployment: name}.UnitName()); err != nil {
+	if err := o.units.Stop(ctx, units.AppUnitName(name)); err != nil {
 		return fmt.Errorf("reconcile: stop app for %q: %w", name, err)
 	}
 	if err := o.nodes.Down(ctx, nodes.Spec{Deployment: name, Name: name}); err != nil {
@@ -464,7 +464,7 @@ func (o *Orchestrator) Restart(ctx context.Context, name string) (store.Deployme
 	if rec.State != store.StateLive {
 		return store.Deployment{}, fmt.Errorf("reconcile: restart %q: state %q is not %q", name, rec.State, store.StateLive)
 	}
-	unit := units.AppSpec{Deployment: name}.UnitName()
+	unit := units.AppUnitName(name)
 	if err := o.units.Restart(ctx, unit); err != nil {
 		return store.Deployment{}, fmt.Errorf("reconcile: restart app for %q: %w", name, err)
 	}
@@ -497,7 +497,7 @@ func (o *Orchestrator) Redeploy(ctx context.Context, name string) (store.Deploym
 // port block, and removes the node state directory (best-effort). Builds are
 // kept. The API publishes the "removed" event; reconcile does not.
 func (o *Orchestrator) Delete(ctx context.Context, name string) error {
-	if err := o.units.Stop(ctx, units.AppSpec{Deployment: name}.UnitName()); err != nil {
+	if err := o.units.Stop(ctx, units.AppUnitName(name)); err != nil {
 		o.logf("reconcile: delete %q: stop app: %v", name, err)
 	}
 	if err := o.nodes.Down(ctx, nodes.Spec{Deployment: name, Name: name}); err != nil {
@@ -641,7 +641,7 @@ func (o *Orchestrator) runApp(ctx context.Context, repo repos.Repo, run spec.Run
 
 // stopApp stops the application unit, best-effort (stopping is idempotent).
 func (o *Orchestrator) stopApp(ctx context.Context, name string) {
-	_ = o.units.Stop(ctx, units.AppSpec{Deployment: name}.UnitName())
+	_ = o.units.Stop(ctx, units.AppUnitName(name))
 }
 
 // appStartupFailure turns "the application unit stopped during startup" into a

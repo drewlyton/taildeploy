@@ -84,7 +84,7 @@ func (a *API) handleLogs(w http.ResponseWriter, r *http.Request) {
 // Journal and must stay invocation-scoped (docs/00, "Journal reads are
 // invocation-scoped").
 func (a *API) streamAppLogs(w http.ResponseWriter, r *http.Request, name string, tail int, follow bool) {
-	appUnit := units.AppSpec{Deployment: name}.UnitName()
+	appUnit := units.AppUnitName(name)
 	if !follow {
 		lines, err := a.appLogLines(r.Context(), appUnit, tail)
 		if err != nil {
