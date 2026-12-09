@@ -41,9 +41,10 @@ internal/naming/      repo + branch -> node name                      [done]
 internal/git/         remote ref resolution; shallow fetch of one ref
 internal/build/       build command -> release, atomic marker
 internal/ports/       a stable contiguous block per deployment
-internal/units/       systemd unit generation and control; injectable
+internal/fsutil/      the one atomic file write and writable-dir check
+internal/units/       transient systemd unit control, readiness probe, listener discovery; injectable
 internal/nodes/       node lifecycle and journal reading
-internal/spec/        the shared Build/Run value types (leaf, no deps)
+internal/spec/        the shared Build/Run value types and their merge (leaf, no deps)
 internal/store/       deployment records
 internal/deploy/      the one creation receiver: request -> building record
 internal/reconcile/   desired commit vs live, on a poll

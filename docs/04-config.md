@@ -210,10 +210,12 @@ the file below.
   wins at runtime — which is the intent for secrets.
 - **Names** must match `[A-Za-z_][A-Za-z0-9_]*`. Anything else is a `422` at
   creation.
-- **Values** are escaped for the unit: `"` and `\` are backslash-escaped, and
-  `%` is doubled because systemd expands specifiers in `Environment=`. A value
-  containing a control character — a newline in particular — is refused at
-  creation, because a unit line cannot carry one.
+- **Values** are passed to the unit literally, as one
+  `systemd-run --setenv=NAME=value` argument: systemd-run performs no specifier
+  expansion and needs no quoting, so a value containing `"`, `\`, or `%`
+  reaches the process unchanged. A value containing a control character — a
+  newline in particular — is refused at creation, because systemd rejects
+  non-printable environment values.
 - Declared `env` is merged key by key across the layers, like every other field:
   the request wins over `repos.json`, which wins over the host default.
 
@@ -221,7 +223,7 @@ the file below.
 
 Secrets never appear in config, never appear in `ExecStart`, and never appear in
 a unit file. (Declared `env` above is the opposite case by design: it is
-configuration, and it is written into the unit.)
+configuration, and it is passed to the unit as a plain `--setenv` value.)
 
 - A deployment's env file is `<state_dir>/deployments/<name>/env`: a `0600` file
   of `KEY=value` lines, passed to the unit with `EnvironmentFile=-<path>`. There

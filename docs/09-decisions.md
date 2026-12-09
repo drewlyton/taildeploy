@@ -702,27 +702,27 @@ the reconciler's own principle.
 
 ---
 
-## A converge never revives a stop; revival is explicit
+## A converge never revives a stop; there is no revival path in v1
 
 **Decision.** `Up` — the entry both creation paths dispatch after writing a
 `building` record — never brings a `stopped` record back, and neither do
-`Redeploy`, the poll, or recovery. The explicit down-then-up path is
-`Orchestrator.Revive`, which reuses the record's port block and node state so
-the URL is unchanged (docs/11 invariant 6).
+`Redeploy`, the poll, or recovery. There is no command that revives a stopped
+deployment: `deploy.Create` refuses an existing name, and `Redeploy` refuses a
+`stopped` record. A stopped deployment is deleted and recreated.
 
 **Why.** `deploy.Create` refuses an existing name, so a create always writes
 `building` before it dispatches. If the record is `stopped` by the time the
 dispatched `up` reads it, a stop landed after the create and must win — a
 concurrent stop is never reversed by an in-flight build (docs/07 invariant 2).
-An explicit revival is a different thing: a fresh user action taken after the
-stop. No command reaches `Revive` yet (creation refuses an existing name and
-redeploy refuses `stopped`); it exists so the behaviour docs/11 requires is real
-and tested rather than implied.
+That guard is unconditional in `up`'s step-7 write, so no caller can accidentally
+revive a stop.
 
-**Cost.** A stopped deployment cannot be brought back without deleting and
-recreating it (a new URL). That is a pre-existing consequence of creation
-refusing an existing name; `Revive` is the seam a future `resume` command would
-call.
+**Cost.** A stopped deployment keeps its record, its port block, and its node
+state, so reviving one would reuse its URL — but nothing does it yet. A future
+`resume` command is the seam that would call the same path. An earlier revision
+carried an unreachable `Orchestrator.Revive` for exactly this; it was removed
+rather than kept as an unreached public method, and a `resume` command re-adds
+it against a real need.
 
 ---
 

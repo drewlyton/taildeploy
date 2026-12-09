@@ -49,22 +49,35 @@ and a detail screen with the URL (copy/open), the actions, and streaming build
 and application logs. The stack decision is recorded in
 [09-decisions.md](09-decisions.md); [06-ui.md](06-ui.md) describes what was built.
 
+**Cleanup — dead code and drift removed.** An audit removed the speculative
+surfaces that had accumulated: the unbuilt persistent-systemd-unit renderer in
+`internal/units` (reachable only from its own tests), the unreached
+`Orchestrator.Revive`, `ports.Allocator.Assigned`, and the frontend's unused
+component exports. It also collapsed real duplication — four atomic-write
+copies and two writable-dir probes into `internal/fsutil`, four build/run merge
+layers into `spec.MergeBuild`/`MergeRun`, two name validators into
+`naming.ValidateName`, and two orchestrator wirings into one. `internal/git`'s
+`Mirror` type became `Remote` (it no longer mirrors anything), and the two
+superseded phase design docs (`docs/11`, `docs/12`) were deleted. Nothing
+observable changed; `deadcode` and `staticcheck` are clean.
+
 ## Done
 
 | Thing | State |
 |---|---|
-| Specification and work plan | `docs/01`–`docs/12`. Settled (Phase 2 contract in [12-phase2-design.md](12-phase2-design.md)). |
+| Specification and work plan | `docs/00`–`docs/10`. Settled. |
 | Architecture validated end to end | `hack/spike/`, numbers in [10-spikes.md](10-spikes.md). |
 | `internal/naming` | Written and tested. 4893 real branch names, zero collisions. |
 | `internal/config` | TOML **host** settings, defaults, strict parsing (unknown keys rejected), validation. |
 | `internal/repos` | The repository list: `<state_dir>/repos.json`, atomic writes under a lockfile, add/get/list/remove. |
-| `internal/spec` | The shared `Build`/`Run` value types (leaf), including a deployment's declared non-secret `env` and the key-by-key merge the layers use. |
+| `internal/spec` | The shared `Build`/`Run` value types and the one merge (`MergeBuild`/`MergeRun`) that layers them (leaf). |
 | `internal/store` | Deployment records (including repo URL, build/run/ephemeral), atomic writes, terminal-state authority. |
 | `internal/deploy` | The one creation receiver: request → resolved branch/name/ports → `building` record. |
+| `internal/fsutil` | The one atomic file write and the writable-dir check the state stores share. |
 | `internal/ports` | A stable contiguous block per deployment, persisted. |
 | `internal/git` | Exact ref resolution (ls-remote) and a depth-1 fetch of the one ref a build needs. |
 | `internal/build` | Build to a release, atomic `.built` marker. |
-| `internal/units` | Unit templates (with systemd `Environment=` escaping), transient systemd control, readiness probe. |
+| `internal/units` | Transient systemd control, the readiness probe, and listener discovery. |
 | `internal/nodes` | Node lifecycle; reads the URL and the applied tags from the journal. |
 | `internal/reconcile` | The one "make it live" path: build, node, app, probe, live. Plus the poll loop (`Converge`), crash recovery (`Recover`), and the per-name `Loop`. |
 | `cmd/taildeploy` | `build`, `up`, `down`, `ls`, `open`, `repo` (`add`/`ls`/`rm`), and `serve` (the daemon on its own node), with a Linger/tssp preflight. |

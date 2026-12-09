@@ -51,7 +51,9 @@ One binary, three surfaces:
 
 1. `taildeploy serve` — the daemon. Reads config, reconciles, serves the API and
    the UI.
-2. `taildeploy up|ls|logs|open|restart|down <name>` — a CLI over the same API.
+2. `taildeploy build|up|down|ls|open|repo|serve` — the CLI. `up`, `down`, and
+   `open` drive the same code path the API uses (`internal/deploy` and
+   `internal/reconcile`), not the API itself.
 3. A React application at the daemon's own node: pick a repo and a branch, set
    the build/start commands and ephemeral flag, click Deploy, watch it reach
    live, click the URL.
@@ -136,16 +138,20 @@ text in [07-reconciler.md](07-reconciler.md).
 cmd/taildeploy/       CLI and daemon entry point
 internal/config/      TOML host settings and build/run defaults
 internal/repos/       the repository list (repos.json): add, get, list, remove
-internal/spec/        shared Build/Run value types
+internal/spec/        shared Build/Run value types and their merge
 internal/naming/      repo + branch -> node name
 internal/git/         ref resolution; depth-1 fetch of one ref into a work tree
 internal/build/       build command -> release, atomic marker
 internal/ports/       a stable contiguous block per deployment
-internal/units/       systemd unit generation and control; injectable
+internal/fsutil/      the one atomic file write and writable-dir check
+internal/units/       transient systemd unit control, readiness probe, listener discovery; injectable
 internal/nodes/       node lifecycle and journal reading
 internal/store/       deployment records (build/run/ephemeral included)
+internal/lockfile/    the advisory file lock the state stores share
 internal/deploy/      the one creation receiver (request -> building record)
 internal/reconcile/   desired commit vs live, on a poll
+internal/events/      the best-effort SSE fan-out hub
+internal/jobs/        the per-name serialized job runner
 internal/api/         HTTP JSON + SSE
 internal/web/         embedded SPA, plus the dev proxy
 web/                  the React application

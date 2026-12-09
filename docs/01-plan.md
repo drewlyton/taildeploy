@@ -33,7 +33,7 @@ The whole architectural bet. One `process` deployment, end to end, from a CLI.
 
 | Task | Package | Notes |
 |---|---|---|
-| Unit generation and control | `internal/units` | Write unit files, `systemd-run` transient units, start/stop, `is-active`. Behind an injectable interface. |
+| Transient unit control | `internal/units` | `systemd-run` transient units, start/stop, `is-active`, readiness probe, listener discovery. Behind an injectable interface. |
 | Node lifecycle | `internal/nodes` | Start the node unit, read `ready:` and `tags:` from the journal once, persist the URL, expose status. |
 | Orchestration | `cmd/taildeploy` | The startup order in [03-runtime.md](03-runtime.md): allocate, node, read URL, app, probe, live. |
 | Port probing | `internal/units` | TCP accept on port 0, or the health path if configured, with a timeout. |

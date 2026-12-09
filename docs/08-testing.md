@@ -9,11 +9,12 @@ verified without a tailnet and without systemd.** Protect that.
 |---|---|
 | `internal/naming` | Table tests. Truncation at 63 characters, two long refs sharing a prefix staying distinct, mixed case, dots, underscores, slashes, empty input. Includes a corpus scan behind an environment variable — see below. |
 | `internal/config` | Parsing, defaults, strict unknown-key rejection, every config validation error in [04-config.md](04-config.md). |
-| `internal/spec` | The shared `Build`/`Run` value types. No logic to test; they are the vocabulary the config, store, and reconciler share. |
+| `internal/spec` | The shared `Build`/`Run` value types and the merge that layers them (`MergeBuild`/`MergeRun`/`MergeEnv`). |
 | `internal/deploy` | The creation receiver: branch defaulting, name derivation (repo alone on the default branch, `<repo>-<branch>` otherwise), request-over-repo-fallback merge, ephemeral default, every rejection, and that a rejected request writes no record and allocates no port block. |
 | `internal/ports` | Allocation, reuse by name across restarts, exhaustion, release, and that a block never moves for an existing deployment. |
 | `internal/store` | Atomic writes, terminal-state authority, re-read-before-write, concurrent access under `-race`, and that `build`/`run`/`ephemeral` round-trip. |
 | `internal/build` | Marker behaviour: an interrupted build is not reused; a completed one is. |
+| `internal/fsutil` | The atomic write (content round-trips, no temp file left behind) and the writable-dir check. |
 | `internal/reconcile` | Every invariant in [07-reconciler.md](07-reconciler.md), with fakes. Especially: a failed build leaves the running release alone, a queued older commit is superseded, and the record's build/run win over the config fallback. |
 
 The corpus scan is worth keeping and extending:
@@ -57,8 +58,8 @@ runtime assumptions changed underneath you:
 - the application binds its port block without collisions
 
 It doubles as the executable specification for the command lines in
-`internal/units`. **When you change a unit template, change the harness too**,
-or the two will drift and the harness will stop being evidence.
+`internal/units`. **When you change a unit's command line, change the harness
+too**, or the two will drift and the harness will stop being evidence.
 
 ## Needs a real tailnet
 

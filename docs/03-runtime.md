@@ -13,7 +13,7 @@ Measured on a stock box; see [10-spikes.md](10-spikes.md).
 | Log capture, rotation, tailing | journald; `journalctl -u <unit> -f` |
 | Restart on failure | `Restart=on-failure` — verified restarting a failing process every second |
 | Lifetime independent of the daemon | units live in `app.slice`, not the daemon's scope |
-| Survival across logout and reboot | `Linger=yes` plus persistent unit files |
+| Survival across logout and reboot | `Linger=yes` plus persistent unit files (Phase 6; v1 transient units survive logout, not reboot) |
 
 `Linger=yes` is a **prerequisite, not a default.** Without it, user units die at
 logout and do not start at boot. The daemon must verify it at startup and refuse
@@ -26,6 +26,12 @@ application, stop.
 ## The node unit
 
 One per deployment, created once, never restarted by a rebuild.
+
+Units are transient: `internal/units` creates each with
+`systemd-run --user --unit=<name> --collect` and its flags (`--setenv=`,
+`--property=`, `--working-directory=`), never by writing a unit file. The blocks
+below show the properties of the resulting unit; the transient-vs-persistent
+distinction is spelled out at the end of this document.
 
 ```
 [Unit]
@@ -72,7 +78,7 @@ Type=simple
 WorkingDirectory=<CHECKOUT_DIR>
 EnvironmentFile=-<ENV_FILE>
 Environment="DATA=<STATE_DIR>/deployments/<NAME>/data"
-Environment="<DECLARED_ENV>=<escaped value>"
+Environment="<DECLARED_ENV>=<value>"
 ExecStart=<argv, fully expanded>
 
 MemoryMax=<memory_max>
@@ -92,12 +98,11 @@ generating the unit, writing literal values into `ExecStart`. This means:
 - `systemctl show` displays exactly what runs
 - the substituted values are ports, paths, and the public URL — never secrets
 
-Escape arguments per systemd's quoting rules when writing the unit file. Each
-`Environment=` assignment is wrapped in double quotes and its value escaped:
-`"` and `\` with a backslash, `%` doubled (because `Environment=` performs
-specifier expansion). A value containing a control character is refused rather
-than written, because systemd rejects non-printable values and a unit line
-cannot carry a newline.
+Each `run.env` entry is passed as one `systemd-run --setenv=NAME=value`
+argument, so the value is used literally: systemd-run performs no specifier
+expansion and needs no quoting, and a value containing `"`, `\`, or `%` reaches
+the process unchanged. A value containing a control character is refused before
+the build, because systemd rejects non-printable environment values.
 
 **Precedence.** The process-derived variables are written first, a declared
 `run.env` entry wins over one of the same name, and systemd applies
@@ -157,7 +162,11 @@ tags control actually applied).
 
 ## Transient versus persistent units
 
-| | Preview | Service |
+v1 has only the first column: every unit is a transient `systemd-run` unit, so
+a deployment does not survive a reboot. The second column is the Phase 6 plan
+(secrets, persistent services) and is not built.
+
+| | Preview (v1) | Service (planned, not built) |
 |---|---|---|
 | Created with | `systemd-run --user` | unit file + `systemctl --user enable --now` |
 | Survives reboot | no | yes |
