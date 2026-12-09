@@ -39,6 +39,12 @@ unrunnable override is refused when it is written. See
 [09-decisions.md](09-decisions.md) ("Repositories are managed over the API, not
 only the CLI and the file").
 
+**Not started: Projects as the primitive.** A refactor is designed that renames
+the top-level primitive from a *repo* to a **project** — one deployable target
+over a source, so a monorepo is several projects sharing one source — and gives
+a project the deployment's lifecycle defaults (ephemeral, temporary, ttl_days).
+Nothing below the port changes. See [11-projects.md](11-projects.md).
+
 **Phase 3 — reconciler, done.** The daemon polls every tracked deployment on
 `poll_interval` (`git ls-remote`, build-then-swap, never taking down a working
 release for a failed build), recovers on `serve` start (a `live` deployment
