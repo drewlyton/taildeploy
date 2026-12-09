@@ -22,6 +22,7 @@ import {
   CardTitle,
 } from './ui/card'
 import { Input } from './ui/input'
+import { Textarea } from './ui/textarea'
 import { Label } from './ui/label'
 import {
   Select,
@@ -50,14 +51,14 @@ function fromTri(value: boolean | undefined): Tri {
 }
 
 /**
- * A command field: the single line the user edits, and the argv it means.
+ * A command field: the text the user edits, and the argv it means.
  *
- * The line is not a round trip for a command whose argument itself carries
+ * The text is not a round trip for a command whose argument itself carries
  * whitespace — `["/bin/sh","-c","cd web && npm ci"]` is the documented escape
- * hatch for a package in a monorepo, and re-splitting the line would silently
- * turn it into four arguments. So the argv the entry was loaded with is kept
- * verbatim and used for as long as the line is untouched; the line's argv rule
- * applies only once the user edits it, which is what the field's hint says.
+ * hatch for a package in a monorepo, and re-splitting it would silently turn it
+ * into four arguments. So the argv the entry was loaded with is kept verbatim
+ * and used for as long as the field is untouched; the text's argv rule applies
+ * only once the user edits it, which is what the field's hint says.
  *
  * `spaced` is the part the preserve rule cannot save the user from: the loaded
  * command has an argument that itself contains whitespace, so the moment the
@@ -362,7 +363,7 @@ export function ProjectForm(props: Props) {
 
           <div className="flex flex-col gap-2">
             <Label htmlFor="project-build-before">Build before (optional)</Label>
-            <Input
+            <Textarea
               id="project-build-before"
               className="font-mono"
               placeholder="npm ci"
@@ -390,7 +391,7 @@ export function ProjectForm(props: Props) {
 
           <div className="flex flex-col gap-2">
             <Label htmlFor="project-build-command">Build command (optional)</Label>
-            <Input
+            <Textarea
               id="project-build-command"
               className="font-mono"
               placeholder="npm run build"
@@ -413,7 +414,7 @@ export function ProjectForm(props: Props) {
 
           <div className="flex flex-col gap-2">
             <Label htmlFor="project-start-command">Start command (optional)</Label>
-            <Input
+            <Textarea
               id="project-start-command"
               className="font-mono"
               placeholder="npm start"
@@ -658,9 +659,9 @@ function LifecycleField({
 /**
  * What a command field says when the entry it loaded carries an argument that
  * itself contains whitespace — `["/bin/sh","-c","… && …"]` is the documented
- * escape hatch for a package in a monorepo, and the one-line editor cannot
- * express it. While the line is untouched the loaded argv is used verbatim, so
- * the note is a caution; once it is edited the line's rule applies and the
+ * escape hatch for a package in a monorepo, and the text-area editor cannot
+ * express it. While the field is untouched the loaded argv is used verbatim, so
+ * the note is a caution; once it is edited the text's rule applies and the
  * argument is gone, so the note becomes the error it is. Neither blocks the
  * save: rewriting a command on purpose is allowed.
  */
@@ -675,12 +676,12 @@ function ArgvCaveat({ id, field }: { id: string; field: ReturnType<typeof useArg
       {field.untouched ? (
         <>
           This command has an argument containing spaces, and is stored as one
-          argument. It is kept exactly as it is; editing this line splits it on
+          argument. It is kept exactly as it is; editing this field splits it on
           spaces, and that argument would not survive.
         </>
       ) : (
         <>
-          This line will be saved split on spaces, so the argument that
+          This field will be saved split on spaces, so the argument that
           contained spaces is gone. Paste the original command back, or edit
           the project over the API.
         </>

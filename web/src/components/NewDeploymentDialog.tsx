@@ -29,6 +29,7 @@ import {
   DialogTitle,
 } from './ui/dialog'
 import { Input } from './ui/input'
+import { Textarea } from './ui/textarea'
 import { Label } from './ui/label'
 import {
   Select,
@@ -402,7 +403,7 @@ function NewDeploymentForm({
         <CollapsibleContent className="flex flex-col gap-5 px-4 pt-4">
           <div className="flex flex-col gap-2">
             <Label htmlFor="build">Build command (optional)</Label>
-            <Input
+            <Textarea
               id="build"
               className="font-mono"
               placeholder={buildPlaceholder}
@@ -421,7 +422,7 @@ function NewDeploymentForm({
 
           <div className="flex flex-col gap-2">
             <Label htmlFor="start">Start command (optional)</Label>
-            <Input
+            <Textarea
               id="start"
               className="font-mono"
               placeholder={startPlaceholder}
