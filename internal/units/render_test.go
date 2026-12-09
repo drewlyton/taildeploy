@@ -148,46 +148,10 @@ func TestSystemdAppArgs(t *testing.T) {
 	}
 }
 
-// TestEscapeEnvironmentValue pins exactly what is escaped and what is refused.
-func TestEscapeEnvironmentValue(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		value   string
-		want    string
-		wantErr bool
-	}{
-		{"plain", "staging", "staging", false},
-		{"empty", "", "", false},
-		{"spaces", "two words", "two words", false},
-		{"double quote", `say "hi"`, `say \"hi\"`, false},
-		{"backslash", `a\b`, `a\\b`, false},
-		{"percent is doubled", "100%", "100%%", false},
-		{"literal dollar is left alone", "$HOME", "$HOME", false},
-		{"newline is refused", "a\nb", "", true},
-		{"carriage return is refused", "a\rb", "", true},
-		{"tab is refused", "a\tb", "", true},
-		{"nul is refused", "a\x00b", "", true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got, err := EscapeEnvironmentValue(tc.value)
-			if tc.wantErr {
-				if err == nil {
-					t.Fatalf("EscapeEnvironmentValue(%q) = %q, want error", tc.value, got)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("EscapeEnvironmentValue(%q): %v", tc.value, err)
-			}
-			if got != tc.want {
-				t.Errorf("EscapeEnvironmentValue(%q) = %q, want %q", tc.value, got, tc.want)
-			}
-		})
-	}
-}
-
-// TestValidateEnv pins the key rule ([A-Za-z_][A-Za-z0-9_]*) and that a value a
-// unit line cannot carry is rejected.
+// TestValidateEnv pins the key rule ([A-Za-z_][A-Za-z0-9_]*) and that a value
+// systemd cannot carry is rejected. Values that merely contain quotes, a
+// backslash, or a percent are accepted: they are passed to systemd-run as a
+// single --setenv argument, which performs no expansion and needs no escaping.
 func TestValidateEnv(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -197,12 +161,15 @@ func TestValidateEnv(t *testing.T) {
 		{"empty", nil, false},
 		{"simple", map[string]string{"APP_ENV": "staging"}, false},
 		{"underscore and digits", map[string]string{"_A1": "x"}, false},
+		{"quote backslash and percent are accepted", map[string]string{"OK": `say "hi" \\ 100%`}, false},
 		{"leading digit", map[string]string{"1BAD": "x"}, true},
 		{"dash", map[string]string{"BAD-KEY": "x"}, true},
 		{"dot", map[string]string{"bad.key": "x"}, true},
 		{"space", map[string]string{"BAD KEY": "x"}, true},
 		{"empty key", map[string]string{"": "x"}, true},
 		{"newline in value", map[string]string{"OK": "a\nb"}, true},
+		{"tab in value", map[string]string{"OK": "a\tb"}, true},
+		{"del in value", map[string]string{"OK": "a\x7fb"}, true},
 		{"legal key before an illegal one still fails", map[string]string{"AAA": "x", "zz-z": "y"}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

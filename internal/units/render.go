@@ -4,68 +4,48 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
-	"strings"
 )
 
 // argVar matches a ${NAME} placeholder in a command argument.
 var argVar = regexp.MustCompile(`\$\{([^}]*)\}`)
 
-// envKey is a legal systemd Environment= variable name: a letter or underscore
+// envKey is a legal systemd environment variable name: a letter or underscore
 // followed by letters, digits, or underscores. systemd itself refuses anything
 // else ("Variable names cannot be empty or start with a digit"), and a name it
 // refuses is a unit that never loads, so the rule is checked here rather than
 // left to systemd.
 var envKey = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-// ValidEnvKey reports whether key can be a systemd Environment= variable name.
+// ValidEnvKey reports whether key can be a systemd environment variable name.
 func ValidEnvKey(key string) bool { return envKey.MatchString(key) }
 
-// EscapeEnvironmentValue escapes v so it can be written as the value of a
-// systemd Environment= assignment, per systemd.syntax(7) and systemd.exec(5):
+// ValidateEnv rejects the first environment entry systemd could not carry: a
+// key that is not a legal variable name, or a value with a control character.
+// Keys are visited in lexical order so the error is deterministic. It lets a
+// create fail with a 422 before a build instead of leaving a unit that systemd
+// refuses to load.
 //
-//   - `"` and `\` are escaped with a backslash;
-//   - `%` is doubled, because Environment= performs specifier expansion, so a
-//     bare `%` would be consumed as (or fail to resolve as) a specifier;
-//   - a control character (newline, carriage return, tab, DEL, ...) is refused:
-//     systemd rejects non-printable characters in Environment=, and a newline
-//     has no representation inside a unit file line at all.
-//
-// The caller wraps the result in double quotes; a value carrying whitespace is
-// only a single assignment inside quotes.
-func EscapeEnvironmentValue(v string) (string, error) {
-	for i := 0; i < len(v); i++ {
-		if v[i] < 0x20 || v[i] == 0x7f {
-			return "", fmt.Errorf("control character 0x%02x cannot appear in an Environment= value (systemd rejects non-printable values, and a newline cannot be written in a unit line at all)", v[i])
-		}
-	}
-	var b strings.Builder
-	b.Grow(len(v) + 2)
-	for i := 0; i < len(v); i++ {
-		switch v[i] {
-		case '"', '\\':
-			b.WriteByte('\\')
-			b.WriteByte(v[i])
-		case '%':
-			b.WriteString("%%")
-		default:
-			b.WriteByte(v[i])
-		}
-	}
-	return b.String(), nil
-}
-
-// ValidateEnv rejects the first environment entry an Environment= line could
-// not carry: a key that is not a legal variable name, or a value with a control
-// character. Keys are visited in lexical order so the error is deterministic.
-// It lets a create fail with a 422 before a build instead of leaving a unit
-// that systemd refuses to load.
+// A value is passed to systemd-run as a single --setenv=NAME=value argument,
+// which performs no specifier expansion and needs no escaping; only a
+// non-printable character is refused.
 func ValidateEnv(env map[string]string) error {
 	for _, k := range sortedKeys(env) {
 		if !ValidEnvKey(k) {
 			return fmt.Errorf("%q is not a legal environment variable name ([A-Za-z_][A-Za-z0-9_]*)", k)
 		}
-		if _, err := EscapeEnvironmentValue(env[k]); err != nil {
+		if err := validateEnvValue(env[k]); err != nil {
 			return fmt.Errorf("value for %q: %w", k, err)
+		}
+	}
+	return nil
+}
+
+// validateEnvValue refuses a value systemd will not accept as an environment
+// value: it rejects non-printable characters.
+func validateEnvValue(v string) error {
+	for i := 0; i < len(v); i++ {
+		if v[i] < 0x20 || v[i] == 0x7f {
+			return fmt.Errorf("control character 0x%02x cannot appear in an environment value (systemd rejects non-printable values)", v[i])
 		}
 	}
 	return nil

@@ -69,10 +69,9 @@ func (m *systemdManager) RunApp(ctx context.Context, s AppSpec) error {
 // and the EnvironmentFile. It is pure so tests can pin it.
 //
 // Each variable is one `--setenv=NAME=value` argv element, so the value needs
-// no unit-file quoting and is passed exactly as declared: systemd-run does not
-// perform specifier expansion on this property (measured), so a value holding
-// `%` arrives literally — the same string the persistent template's `%%`
-// escaping produces. EnvFile is passed as
+// no quoting and is passed exactly as declared: systemd-run does not perform
+// specifier expansion on this property (measured), so a value holding `%`
+// arrives literally. EnvFile is passed as
 // `EnvironmentFile=-<path>`: the leading dash means a missing file is not fatal,
 // so a deployment with no secrets needs no file. Secrets are only ever read
 // this way — never substituted into an argument, because anything in the argv

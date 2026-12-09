@@ -39,14 +39,14 @@ interface EnvRow {
   value: string
 }
 
-/** A legal systemd `Environment=` variable name. Mirrors units.ValidEnvKey, the
+/** A legal systemd environment variable name. Mirrors units.ValidEnvKey, the
  * regexp the API's 422 for run.env is built on. */
 const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/
 
-/** A control character: a byte below 0x20, or DEL. Mirrors
- * units.EscapeEnvironmentValue, which refuses these because systemd will not
- * carry them in Environment=. JS code units above 0x7f are left alone, which
- * is what the byte-wise Go check does to non-ASCII UTF-8 too. */
+/** A control character: a byte below 0x20, or DEL. Mirrors units.ValidateEnv,
+ * which refuses these because systemd will not carry them in an environment
+ * value. JS code units above 0x7f are left alone, which is what the byte-wise
+ * Go check does to non-ASCII UTF-8 too. */
 const ENV_CONTROL_CHAR = /[\u0000-\u001f\u007f]/
 
 /**
