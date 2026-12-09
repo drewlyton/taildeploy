@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 )
 
@@ -17,10 +18,13 @@ type command struct {
 	repo       string
 	ref        string
 	dir        string // build <dir>
-	name       string // up --name / down <name> / open <name>
+	name       string // up --name / down|open|resume <name>
+	temporary  bool   // up --temporary
+	days       int    // up --days N (0 means the default)
 	repoSub    string // repo add|ls|rm
 	repoName   string // repo add|rm
 	repoURL    string // repo add
+	serviceSub string // service install|uninstall
 }
 
 // configPathFrom resolves the config path: the -config flag (already applied
@@ -81,19 +85,38 @@ func parseArgs(args []string, getenv func(string) string) (*command, error) {
 				cmd.name = strings.TrimPrefix(a, "--name=")
 			case strings.HasPrefix(a, "-name="):
 				cmd.name = strings.TrimPrefix(a, "-name=")
+			case a == "--temporary" || a == "-temporary":
+				cmd.temporary = true
+			case a == "--days" || a == "-days":
+				if i+1 >= len(rest) {
+					return nil, errors.New("up: --days requires a value")
+				}
+				n, err := strconv.Atoi(rest[i+1])
+				if err != nil {
+					return nil, fmt.Errorf("up: --days %q is not a number", rest[i+1])
+				}
+				cmd.days = n
+				i++
+			case strings.HasPrefix(a, "--days=") || strings.HasPrefix(a, "-days="):
+				v := strings.TrimPrefix(strings.TrimPrefix(a, "--days="), "-days=")
+				n, err := strconv.Atoi(v)
+				if err != nil {
+					return nil, fmt.Errorf("up: --days %q is not a number", v)
+				}
+				cmd.days = n
 			default:
 				pos = append(pos, a)
 			}
 		}
 		if len(pos) < 1 || len(pos) > 2 {
-			return nil, errors.New("up: want <repo> [branch] [--name N]")
+			return nil, errors.New("up: want <repo> [branch] [--name N] [--temporary] [--days N]")
 		}
 		cmd.repo = pos[0]
 		if len(pos) == 2 {
 			cmd.ref = pos[1]
 		}
 
-	case "down", "open":
+	case "down", "open", "resume":
 		if len(rest) != 1 {
 			return nil, fmt.Errorf("%s: want <name>", cmd.verb)
 		}
@@ -127,6 +150,18 @@ func parseArgs(args []string, getenv func(string) string) (*command, error) {
 			}
 		default:
 			return nil, fmt.Errorf("repo: unknown subcommand %q", cmd.repoSub)
+		}
+
+	case "service":
+		if len(rest) == 0 {
+			return nil, errors.New("service: want install|uninstall")
+		}
+		cmd.serviceSub = rest[0]
+		if cmd.serviceSub != "install" && cmd.serviceSub != "uninstall" {
+			return nil, fmt.Errorf("service: unknown subcommand %q", cmd.serviceSub)
+		}
+		if len(rest) != 1 {
+			return nil, fmt.Errorf("service %s: takes no arguments", cmd.serviceSub)
 		}
 
 	default:

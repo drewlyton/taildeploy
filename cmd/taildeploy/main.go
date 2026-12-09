@@ -30,14 +30,22 @@ const usageText = `usage: taildeploy [-config path] <command> [args]
 
 commands:
   build <repo> <ref> <dir>    fetch and build a release at <dir>; print its path
-  up <repo> [branch] [--name N]  build and deploy; print the public URL
+  up <repo> [branch] [--name N] [--temporary] [--days N]
+                              build and deploy; print the public URL
   down <name>                 stop a deployment; its node name is kept
+  resume <name>               bring a stopped deployment back up (same URL)
   ls                          list deployments (NAME STATE URL)
   open <name>                 print a deployment's stored URL
   repo add <name> <url>       add a repository to <state_dir>/repos.json
   repo ls                     list repositories (NAME URL)
   repo rm <name>              remove a repository
+  service install             write and enable the daemon's systemd user unit
+  service uninstall           stop, disable, and remove that unit
   serve                       run the daemon: API + UI on its own node
+
+A deployment is temporary with --temporary; --days sets its lifetime (default
+7). A temporary deployment is stopped when it expires and is not brought back
+after a reboot. Only a non-temporary deployment is recovered on boot.
 
 The config path is taken from -config, else $TAILDEPLOY_CONFIG, else
 ./taildeploy.toml. The config holds host settings only; repositories live in
@@ -69,12 +77,16 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return runUp(cmd, stdout)
 	case "down":
 		return runDown(cmd, stdout)
+	case "resume":
+		return runResume(cmd, stdout)
 	case "ls":
 		return runLs(cmd, stdout)
 	case "open":
 		return runOpen(cmd, stdout)
 	case "repo":
 		return runRepo(cmd, stdout)
+	case "service":
+		return runService(cmd, stdout)
 	case "serve":
 		return runServe(cmd, stdout, stderr)
 	default:
@@ -190,14 +202,40 @@ func runUp(cmd *command, stdout io.Writer) error {
 		return err
 	}
 	rec, err := deploy.New(cfg, rs, st, pa, time.Now).Create(ctx, deploy.Request{
-		Repo:   cmd.repo,
-		Branch: cmd.ref,
-		Name:   cmd.name,
+		Repo:      cmd.repo,
+		Branch:    cmd.ref,
+		Name:      cmd.name,
+		Temporary: cmd.temporary,
+		TTLDays:   cmd.days,
 	})
 	if err != nil {
 		return err
 	}
 	d, err := newOrchestrator(cfg, rs, st, pa).Up(ctx, rec.Repo, rec.Ref, rec.Name)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(stdout, d.URL)
+	return nil
+}
+
+// runResume brings a stopped deployment back up (the deliberate revival the
+// TTL needs, and the counterpart to down). It reuses the record, the port
+// block, and the node state, so the URL is unchanged.
+func runResume(cmd *command, stdout io.Writer) error {
+	ctx := context.Background()
+	cfg, err := loadConfig(cmd.configPath)
+	if err != nil {
+		return err
+	}
+	if err := defaultPreflight().verify(cfg); err != nil {
+		return err
+	}
+	st, pa, rs, err := openState(cfg)
+	if err != nil {
+		return err
+	}
+	d, err := newOrchestrator(cfg, rs, st, pa).Resume(ctx, cmd.name)
 	if err != nil {
 		return err
 	}
