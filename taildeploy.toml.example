@@ -16,13 +16,20 @@ tag           = "tag:preview"
 poll_interval = "30s"
 
 # ---------------------------------------------------------------------------
-# Host-wide run scalars every project inherits. There is deliberately no host
+# Every deployment reserves the same contiguous block of ports, starting at
+# PORT0 — the one the node fronts. A user never states a count: the block is
+# host-wide and sized here. Set it large enough for the application that opens
+# the most listeners; the default is 16.
+port_block = 16
+
+# ---------------------------------------------------------------------------
+# Host-wide run defaults every project inherits. There is deliberately no host
 # build or run *command*: a script belongs to the project, declared in
 # <state_dir>/projects.json. `[defaults.build]` and `[defaults.run] command` are
 # unknown keys and fail startup.
 
-[defaults.run]
-ports = 1
+# [defaults.run]
+# health = "/healthz"   # optional host-wide readiness path
 
 # ---------------------------------------------------------------------------
 # A repository is added with the CLI, or by editing <state_dir>/repos.json:

@@ -396,7 +396,7 @@ func processProject(url string) projects.Project {
 	return projects.Project{
 		Name: "app",
 		URL:  url,
-		Run:  &spec.Run{Command: []string{"true"}, Ports: 1},
+		Run:  &spec.Run{Command: []string{"true"}},
 	}
 }
 
@@ -411,7 +411,7 @@ func addProject(t *testing.T, at *apiTest, r projects.Project) {
 // addProjectNamed adds a deployable project under an explicit name.
 func addProjectNamed(t *testing.T, at *apiTest, name, url string) {
 	t.Helper()
-	addProject(t, at, projects.Project{Name: name, URL: url, Run: &spec.Run{Command: []string{"true"}, Ports: 1}})
+	addProject(t, at, projects.Project{Name: name, URL: url, Run: &spec.Run{Command: []string{"true"}}})
 }
 
 // liveProcessRecord is a ready-to-seed live deployment record.

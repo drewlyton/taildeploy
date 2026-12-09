@@ -30,15 +30,9 @@ var MinPort = 20000
 // block of n is maxPort - n + 1.
 const maxPort = 65535
 
-var (
-	// ErrNoPorts reports that no suitable block exists between MinPort and
-	// the port-number limit.
-	ErrNoPorts = errors.New("ports: no free port block")
-
-	// ErrBlockChanged reports that a name already has a block of a different
-	// size. The existing block is left untouched.
-	ErrBlockChanged = errors.New("ports: block size changed")
-)
+// ErrNoPorts reports that no suitable block exists between MinPort and the
+// port-number limit.
+var ErrNoPorts = errors.New("ports: no free port block")
 
 // Allocator hands out blocks from a per-state-dir port database.
 type Allocator struct {
@@ -60,11 +54,15 @@ func Open(stateDir string) (*Allocator, error) {
 	return a, nil
 }
 
-// Block returns the stable contiguous block of n ports for name, allocating and
-// persisting it when the name is new. A later call, in this or another process,
-// returns the identical block. If the name already exists with a different
-// length, Block returns ErrBlockChanged and leaves the database unchanged. n
-// must be at least 1.
+// Block returns the stable contiguous block for name, allocating and persisting
+// a block of n ports when the name is new. A later call, in this or another
+// process, returns the identical block. n must be at least 1.
+//
+// The size is honoured only when a block is first allocated: an existing block is
+// returned whatever its length. Resizing it could move PORT0 — the port the node
+// fronts — and re-pointing the node means restarting it and losing the stable
+// URL, so an existing block is never rewritten. That is also what lets the host's
+// port_block change without disturbing live deployments.
 func (a *Allocator) Block(name string, n int) ([]int, error) {
 	if n < 1 {
 		return nil, fmt.Errorf("ports: block %q of %d ports: size must be at least 1", name, n)
@@ -82,9 +80,6 @@ func (a *Allocator) Block(name string, n int) ([]int, error) {
 	}
 
 	if existing, ok := db[name]; ok {
-		if len(existing) != n {
-			return nil, ErrBlockChanged
-		}
 		return copyPorts(existing), nil
 	}
 

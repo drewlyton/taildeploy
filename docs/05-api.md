@@ -38,7 +38,7 @@ Base path `/api`. All responses are `application/json` unless noted.
   "ref": "main",
   "commit": "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0",
   "build": {"command": ["npm", "ci"]},
-  "run": {"command": ["npm", "start"], "ports": 1, "health": "/", "env": {"APP_ENV": "staging"}},
+  "run": {"command": ["npm", "start"], "health": "/", "env": {"APP_ENV": "staging"}},
   "ephemeral": true,
   "temporary": false,
   "ttl_days": 0,
@@ -57,8 +57,8 @@ Base path `/api`. All responses are `application/json` unless noted.
 
 - `build` and `run` are the effective scripts for this deployment: the create
   request's, falling back to the project's in `projects.json`. There is no host
-  command default — `[defaults.run]` supplies only the port count and health
-  path. They are persisted in the record, and a redeploy reads them
+  command default — `[defaults.run]` supplies only the health path. They are
+  persisted in the record, and a redeploy reads them
   back — the record, not the config, is what runs. Both commands are argv
   arrays, never shell strings. The release is the kept checkout; there is no
   separate artifact path, but `run.command` may name the release root with
@@ -102,7 +102,7 @@ POST /api/deployments
   "temporary": true,
   "ttl_days": 7,
   "build": {"command": ["npm", "ci"]},
-  "run":   {"command": ["npm", "start"], "ports": 1, "health": "/", "env": {"APP_ENV": "staging"}}
+  "run":   {"command": ["npm", "start"], "health": "/", "env": {"APP_ENV": "staging"}}
 }
 ```
 
@@ -213,7 +213,7 @@ The entry shape on the wire:
   "name": "dashboard",
   "url": "git@github.com:example/dashboard.git",
   "build": {"command": ["npm", "ci"]},
-  "run": {"command": ["npm", "start"], "ports": 1, "health": "/", "env": {"APP_ENV": "staging"}}
+  "run": {"command": ["npm", "start"], "health": "/", "env": {"APP_ENV": "staging"}}
 }
 ```
 

@@ -53,9 +53,10 @@ tag           = "tag:preview"
 poll_interval = "30s"
 state_dir     = %q
 auth_key_file = %q
+port_block    = 8
 
 [defaults.run]
-ports = 1
+health = "/healthz"
 `, stateDir, key)
 
 	c := mustLoad(t, doc)
@@ -77,9 +78,13 @@ ports = 1
 		t.Errorf("scalar defaults = %q %q %d", c.MemoryMax, c.CPUQuota, c.TasksMax)
 	}
 
-	// Defaults: only the host-wide run scalars; commands belong to the project.
-	if c.Defaults.Run.Ports != 1 {
-		t.Errorf("defaults run ports = %d", c.Defaults.Run.Ports)
+	// Defaults: the host-wide run health path and the fixed port block; commands
+	// belong to the project.
+	if c.Defaults.Run.Health != "/healthz" {
+		t.Errorf("defaults run health = %q", c.Defaults.Run.Health)
+	}
+	if c.PortBlock != 8 {
+		t.Errorf("PortBlock = %d, want 8", c.PortBlock)
 	}
 }
 
@@ -114,8 +119,11 @@ auth_key_file = %q
 	if c.Identity {
 		t.Error("Identity = true, want default false")
 	}
-	if c.Defaults.Run.Ports != 1 {
-		t.Errorf("Defaults.Run.Ports = %d, want default 1", c.Defaults.Run.Ports)
+	if c.PortBlock != DefaultPortBlock {
+		t.Errorf("PortBlock = %d, want default %d", c.PortBlock, DefaultPortBlock)
+	}
+	if c.PortBlockSize() != DefaultPortBlock {
+		t.Errorf("PortBlockSize = %d, want default %d", c.PortBlockSize(), DefaultPortBlock)
 	}
 }
 
@@ -145,6 +153,11 @@ func TestLoadRejectsUnknownKeys(t *testing.T) {
 			"command has no host default",
 			fmt.Sprintf("state_dir = %q\nauth_key_file = %q\n\n[defaults.run]\ncommand = [\"npm\", \"ci\"]\n", stateDir, key),
 			"command",
+		},
+		{
+			"port count has no host default",
+			fmt.Sprintf("state_dir = %q\nauth_key_file = %q\n\n[defaults.run]\nports = 1\n", stateDir, key),
+			"ports",
 		},
 		{
 			"unknown top-level key",

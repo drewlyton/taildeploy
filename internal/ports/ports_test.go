@@ -104,7 +104,11 @@ func TestBlockPersistsAcrossReopen(t *testing.T) {
 	}
 }
 
-func TestBlockChangedSizeReturnsErrBlockChanged(t *testing.T) {
+// TestExistingBlockSurvivesARequestedSizeChange pins that the requested size is
+// honoured only on the first allocation. Resizing an existing block could move
+// PORT0, which the node is pinned to, so a later call with a different size
+// returns the original block and rewrites nothing.
+func TestExistingBlockSurvivesARequestedSizeChange(t *testing.T) {
 	a := openAllocator(t)
 	first, err := a.Block("app", 3)
 	if err != nil {
@@ -112,18 +116,15 @@ func TestBlockChangedSizeReturnsErrBlockChanged(t *testing.T) {
 	}
 	before := readPortsFile(t, a)
 
-	_, err = a.Block("app", 4)
-	if !errors.Is(err, ErrBlockChanged) {
-		t.Fatalf("err = %v, want ErrBlockChanged", err)
+	got, err := a.Block("app", 4)
+	if err != nil {
+		t.Fatalf("Block(app, 4) = %v, want the existing block", err)
+	}
+	if !reflect.DeepEqual(got, first) {
+		t.Fatalf("Block(app, 4) = %v, want the existing %v", got, first)
 	}
 	if after := readPortsFile(t, a); !reflect.DeepEqual(before, after) {
-		t.Fatal("ports.json changed after ErrBlockChanged")
-	}
-
-	// The original block is untouched.
-	got, ok := a.Snapshot()["app"]
-	if !ok || !reflect.DeepEqual(got, first) {
-		t.Fatalf("Snapshot()[app] = %v, %v; want %v, true", got, ok, first)
+		t.Fatal("ports.json changed when an existing block was requested with a new size")
 	}
 }
 

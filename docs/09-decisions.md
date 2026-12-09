@@ -1364,9 +1364,48 @@ and `[defaults.build]` / `[defaults.run] command` are startup errors rather than
 silently ignored, so a host that still carries them must drop them. `taildeploy
 project add <name> <url>` sets no run command, so an entry it adds is stored but
 cannot be deployed until a run command is written through the API or the file.
-`run.ports` and `run.health` stay host-level, because one value can suit every
-project.
+`run.health` stays host-level, because one value can suit every project; the port
+count was host-level here too and then became a fixed host block — see "The port
+block is a fixed host size, not a per-project count" below.
 
 **Supersedes** "Host config in TOML; projects in projects.json" only in that
 `[defaults.*]` no longer carries a command. The file split and the ownership of
 each file are unchanged.
+
+---
+
+## The port block is a fixed host size, not a per-project count
+
+**Decision.** Every deployment reserves the same contiguous block of `port_block`
+ports (default 16). `run.ports` is gone from `spec.Run`, from a project entry, and
+from a create request: a user never states a count.
+
+**Why.** Knowing how many ports an application opens is not a deploy-platform
+concept, and it is hard to get right — the wrong number silently under-allocates
+and pushes extra listeners outside the block. The count is a property of the
+*reservation*, not of the release: the node is pinned to `PORT0` for the
+deployment's life, and the rest is headroom for whatever else the application
+binds. So the size is one host-wide setting — the operator picks a number that
+fits the largest application on the host — and `PORT0`…`PORTn-1` are always
+available to the process.
+
+**Cost.** A deployment reserves ports it may not use. At 16 that is ~2,800
+deployments in `20000–65535`, far beyond what a tailnet host holds. An application
+that genuinely needs more must raise the host setting; the escape hatch is the
+operator's, not every user's.
+
+**Never inferred from `run.command`.** Counting `${PORTn}` placeholders would
+under-allocate: the `corp` project names only 7 of the 12 ports it uses, because
+the rest are opened by the process or a child it spawns. `run.command` is argv,
+not a shell string, and a placeholder is expanded *after* allocation, so the argv
+cannot be the source of the size.
+
+**Existing blocks are not resized.** `ports.Block` honours the requested size only
+on the first allocation and returns an existing block whatever its length.
+Rewriting it could move `PORT0`, which is exactly what the stable-URL property
+forbids; it is also what lets `port_block` change without disturbing live
+deployments.
+
+**Related.** It narrows "The node is never restarted by a rebuild" from a
+per-deployment count to a host constant, and it is the last piece of the port
+allocation a project must not carry.

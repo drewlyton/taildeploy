@@ -96,8 +96,7 @@ auth_key_file = "/etc/taildeploy/authkey" # reusable key, mode 0600
 tag           = "tag:preview"           # ACL tag applied to deployment nodes
 poll_interval = "30s"
 
-[defaults.run]
-ports = 1                               # host-wide run scalars; no build or run command
+port_block = 16                         # loopback ports every deployment reserves
 ```
 
 The config path is `-config <path>`, else `$TAILDEPLOY_CONFIG`, else
@@ -115,9 +114,10 @@ taildeploy project rm dashboard
 ```
 
 A project's `build` and `run` are what a create resolves against, and a create
-request can override either. The host's `[defaults.run]` supplies only the port
-count and health path — there is no host build or run command. Neither file
-declares deployments; every deployment is created on demand.
+request can override either. The host's `[defaults.run]` supplies only the health
+path, and `port_block` sizes the port block every deployment reserves; there is
+no host build or run command. Neither file declares deployments; every
+deployment is created on demand.
 
 ## Use it
 

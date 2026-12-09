@@ -63,8 +63,9 @@ One binary, three surfaces:
 A deployment is an optional build, a run command on an allocated port block,
 and a node fronting port 0 of that block. A create request carries its own
 build/run, falling back to the project's in `projects.json` (there is no host
-command default; `[defaults.run]` supplies only the port count and health path);
-the effective values and the project URL are persisted in the record and a
+command default; `[defaults.run]` supplies only the health path, and the port
+block is host-wide); the effective values and the project URL are persisted in
+the record and a
 redeploy reads them back. The create must resolve to a non-empty `run.command`,
 and the API refuses to write a project without one, or it is rejected. There is
 no `kind` field: `static` and `external` are out of v1.

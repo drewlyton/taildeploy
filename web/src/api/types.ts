@@ -9,10 +9,11 @@ export interface Build {
   before?: string[]
 }
 
-/** How a release runs. `command` is argv, never a shell string. */
+/** How a release runs. `command` is argv, never a shell string. How many ports
+ * a deployment reserves is not here: every deployment is given the host's fixed
+ * block, so there is no count to declare. */
 export interface Run {
   command?: string[]
-  ports?: number
   health?: string
   /** Non-secret environment written into the application unit as
    * `Environment=`, merged key by key with the project's declared env (the request

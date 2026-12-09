@@ -115,12 +115,9 @@ func (s *Service) Create(ctx context.Context, req Request) (store.Deployment, er
 
 	// Merge the request's scripts over the project's: the request wins, then the
 	// project. There is no host command default — [defaults.run] supplies only
-	// the port count and health path.
+	// the health path.
 	build := spec.MergeBuild(project.EffectiveBuild(), req.Build)
 	run := spec.MergeRun(project.EffectiveRun(s.cfg.Defaults.Run), req.Run)
-	if run.Ports == 0 {
-		run.Ports = 1
-	}
 
 	// A deployment is a process behind a node: without a run command there is
 	// nothing to start, and there is no host default to fall back to. The API
@@ -177,7 +174,9 @@ func (s *Service) Create(ctx context.Context, req Request) (store.Deployment, er
 	}
 	commit := resolved.SHA
 
-	block, err := s.ports.Block(name, run.Ports)
+	// Every deployment reserves the host's fixed port block; the size is not a
+	// request field.
+	block, err := s.ports.Block(name, s.cfg.PortBlockSize())
 	if err != nil {
 		return store.Deployment{}, err
 	}

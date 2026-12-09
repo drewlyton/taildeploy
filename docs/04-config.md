@@ -3,8 +3,8 @@
 Two files, two owners.
 
 - **`taildeploy.toml`** is host and operator configuration: where state lives,
-  what the daemon listens on, how it registers nodes, and the host-wide run
-  scalars (port count, health path) every project inherits. It carries no build
+  what the daemon listens on, how it registers nodes, the host-wide run health
+  path, and the fixed port block every deployment reserves. It carries no build
   or run *command*. It is read once at startup.
 - **`<state_dir>/projects.json`** is the project list: the names, clone URLs,
   and per-project build and run a create request resolves against. It is
@@ -30,6 +30,7 @@ the project allowlist and the host run scalars a request may override.
 | `cpu_quota` | `100%` | Default `CPUQuota`. |
 | `tasks_max` | `256` | Default `TasksMax`. |
 | `http_port` | none | API port. Defaults to the port in `listen`. |
+| `port_block` | `16` | Consecutive loopback ports every deployment reserves. |
 
 Parsing is **strict**: an unknown key is a fatal error naming the key, so a
 leftover `[[project]]` table (projects live in `projects.json` now) or a removed
@@ -41,16 +42,30 @@ parse taildeploy.toml: unknown key(s): project, project.name, project.url
 
 ### `[defaults.run]`
 
-The host-wide run scalars a project inherits. There is deliberately **no host
+The host-wide run health path a project inherits. There is deliberately **no host
 build or run command**: a script is project-specific, so one host default could
 not be right for two projects. `[defaults.build]` and `[defaults.run] command`
 are unknown keys and fail startup.
 
 ```toml
 [defaults.run]
-ports  = 1   # how many consecutive ports to allocate
 health = ""  # optional HTTP path used for readiness
 ```
+
+### `port_block`
+
+How many consecutive loopback ports every deployment reserves. The default is
+**16**. The block starts at `PORT0`, the port the node fronts, and the rest is
+headroom for an application that opens more than one listener.
+
+```toml
+port_block = 16
+```
+
+A user never states a count: the block is the same for every deployment. When
+`port_block` changes, an existing deployment keeps the block it already has —
+resizing it could move `PORT0`, which the node is pinned to (see
+[02-architecture.md](02-architecture.md)).
 
 A project declares its own build and run in `projects.json`; a create request may
 override either. `command` is always an **argv array**, never a shell string. If
@@ -75,7 +90,6 @@ build/run overrides live. One JSON object with a `projects` array:
       "build": { "command": ["go", "build", "-o", "../kv", "./cmd/kv"] },
       "run": {
         "command": ["${RELEASE}/kv", "--data=${DATA}", "--http=localhost:${PORT0}"],
-        "ports": 1,
         "health": "/healthz",
         "env": { "APP_ENV": "staging" }
       }
@@ -132,7 +146,7 @@ the next:
 
 1. **scripts:** the request's `build`/`run` (an omitted field falls through),
    then the project's `build`/`run` from `projects.json`. The host supplies only
-   run scalars — `[defaults.run] ports` and `health` — never a command.
+   the run health path — `[defaults.run] health` — never a command.
 2. **lifecycle:** the request, then the project, then the constants — ephemeral
    true, temporary false, and seven days when temporary. The request's zero
    values mean "not set", so a project declares a temporary-preview or a
@@ -201,8 +215,9 @@ existing deployment keeps working untouched.
 
 ## Ports
 
-A deployment with `run.ports = n` gets a block of `n` consecutive free ports,
-allocated once and reused by every release.
+Every deployment gets a block of `port_block` consecutive free ports (16 by
+default), allocated once and reused by every release. The count is host-wide, not
+a project or request field — see `port_block` above.
 
 - Exported as `PORT0` … `PORTn-1`, plus `PORT` as an alias for `PORT0`.
 - Reserved in `<state_dir>/ports.json` so a restart reuses the same block.
@@ -212,8 +227,7 @@ allocated once and reused by every release.
 
 Some applications bind internal listeners to the wildcard address rather than
 loopback. That puts those ports on the host's network. Nothing in v1 prevents
-it; the mitigations are firewalling or, later, a container tier. Be aware of it
-when choosing a block.
+it; the mitigations are firewalling or, later, a container tier.
 
 ## Declared `env` (non-secret configuration)
 
@@ -280,8 +294,10 @@ auth_key_file = "/etc/taildeploy/authkey"
 tag           = "tag:preview"
 poll_interval = "30s"
 
+port_block = 16
+
 [defaults.run]
-ports = 1
+health = "/healthz"
 ```
 
 `/var/lib/taildeploy/projects.json` (or via the CLI):
@@ -300,7 +316,6 @@ ports = 1
       "build": { "command": ["go", "build", "-o", "../kv", "./cmd/kv"] },
       "run": {
         "command": ["${RELEASE}/kv", "--http=localhost:${PORT0}", "--url=${PUBLIC_URL}"],
-        "ports": 1,
         "health": "/healthz",
         "env": { "APP_ENV": "staging" }
       }

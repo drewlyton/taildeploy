@@ -47,7 +47,7 @@ func TestCreateLifecycleResolution(t *testing.T) {
 			project.Name = "app"
 			project.URL = newSourceRepo(t)
 			if project.Run == nil {
-				project.Run = &spec.Run{Command: []string{"true"}, Ports: 1}
+				project.Run = &spec.Run{Command: []string{"true"}}
 			}
 			tc := newService(t, []projects.Project{project})
 

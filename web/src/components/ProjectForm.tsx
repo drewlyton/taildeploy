@@ -114,16 +114,6 @@ function ttlDaysError(value: string): string | undefined {
   return undefined
 }
 
-/** Why the API would refuse this `run.ports`, or undefined when it would not.
- * Empty omits the override; zero means "inherit the default", not an error. */
-function portsError(value: string): string | undefined {
-  const s = value.trim()
-  if (s === '') return undefined
-  if (s.startsWith('-')) return 'Ports cannot be negative.'
-  if (!/^[0-9]+$/.test(s)) return 'Enter a whole number of ports, zero or more.'
-  return undefined
-}
-
 type Props = { mode: 'create' } | { mode: 'edit'; initial: Project }
 
 /**
@@ -153,9 +143,6 @@ export function ProjectForm(props: Props) {
   const buildBefore = useArgv(initial?.build?.before)
   const buildCommand = useArgv(initial?.build?.command)
   const startCommand = useArgv(initial?.run?.command)
-  const [portsInput, setPortsInput] = useState(
-    initial?.run?.ports ? String(initial.run.ports) : '',
-  )
   const [health, setHealth] = useState(initial?.run?.health ?? '')
   const [envRows, setEnvRows] = useState<EnvRow[]>(() => rowsFromEnv(initial?.run?.env))
   const [ephemeral, setEphemeral] = useState<Tri>(fromTri(initial?.ephemeral))
@@ -170,8 +157,8 @@ export function ProjectForm(props: Props) {
   // still keeps Save disabled (see `invalid` below), so nothing is silently
   // submitted without them.
   const [touched, setTouched] = useState<
-    Record<'name' | 'url' | 'start' | 'ports' | 'ttl', boolean>
-  >({ name: false, url: false, start: false, ports: false, ttl: false })
+    Record<'name' | 'url' | 'start' | 'ttl', boolean>
+  >({ name: false, url: false, start: false, ttl: false })
   const touch = (field: keyof typeof touched) =>
     setTouched((t) => (t[field] ? t : { ...t, [field]: true }))
 
@@ -210,7 +197,6 @@ export function ProjectForm(props: Props) {
     startCommand.value === undefined
       ? 'A start command is required.'
       : runCommandError(startCommand.value)
-  const portsErr = portsError(portsInput)
   // The lifetime is read only when the project says it is temporary; the
   // constant for temporary is off, so "inherit" never shows the field. An
   // "always on" project may leave it empty, which means the constant 7.
@@ -222,14 +208,12 @@ export function ProjectForm(props: Props) {
   const shownNameErr = touched.name ? nameErr : undefined
   const shownUrlErr = touched.url ? urlErr : undefined
   const shownStartErr = touched.start ? startErr : undefined
-  const shownPortsErr = touched.ports ? portsErr : undefined
   const shownTtlErr = touched.ttl ? ttlErr : undefined
 
   const invalid =
     nameErr !== undefined ||
     urlErr !== undefined ||
     startErr !== undefined ||
-    portsErr !== undefined ||
     ttlErr !== undefined ||
     envInvalid
 
@@ -292,8 +276,6 @@ export function ProjectForm(props: Props) {
 
     const run: Run = {}
     if (startCommand.value !== undefined) run.command = startCommand.value
-    const ports = portsInput.trim() === '' ? undefined : Number(portsInput.trim())
-    if (ports !== undefined) run.ports = ports
     // Sent verbatim: the server stores whatever a project declares, and
     // trimming here would rewrite an entry the user did not change.
     if (health !== '') run.health = health
@@ -301,7 +283,6 @@ export function ProjectForm(props: Props) {
     if (env !== undefined) run.env = env
     if (
       run.command !== undefined ||
-      run.ports !== undefined ||
       run.health !== undefined ||
       run.env !== undefined
     ) {
@@ -480,34 +461,6 @@ export function ProjectForm(props: Props) {
               <FieldError id="start-error">{shownStartErr}</FieldError>
             )}
             <ArgvCaveat id="start-caveat" field={startCommand} />
-          </div>
-
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="project-ports">Ports (optional)</Label>
-            <Input
-              id="project-ports"
-              type="number"
-              min={0}
-              step={1}
-              inputMode="numeric"
-              className="w-32"
-              value={portsInput}
-              onChange={(e) => {
-                touch('ports')
-                setPortsInput(e.target.value)
-              }}
-              aria-invalid={shownPortsErr !== undefined}
-              aria-describedby={
-                shownPortsErr !== undefined ? 'ports-hint ports-error' : 'ports-hint'
-              }
-            />
-            <p id="ports-hint" className="text-sm text-muted-foreground">
-              A whole number of ports the deployment needs, zero or more. Left
-              empty (or zero), the host default is used.
-            </p>
-            {shownPortsErr !== undefined && (
-              <FieldError id="ports-error">{shownPortsErr}</FieldError>
-            )}
           </div>
 
           <div className="flex flex-col gap-2">

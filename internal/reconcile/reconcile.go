@@ -287,8 +287,9 @@ func (o *Orchestrator) up(ctx context.Context, project projects.Project, ref, na
 		builtAt = meta.FinishedAt
 	}
 
-	// Step 5: allocate or reuse the stable port block.
-	block, err := o.ports.Block(name, effRun.Ports)
+	// Step 5: allocate or reuse the stable port block. The size is the host's
+	// fixed block, not a project or request field.
+	block, err := o.ports.Block(name, o.cfg.PortBlockSize())
 	if err != nil {
 		return store.Deployment{}, err
 	}

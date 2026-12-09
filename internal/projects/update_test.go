@@ -23,7 +23,7 @@ func TestStoreUpdateReplacesInPlace(t *testing.T) {
 	updated := Project{
 		Name: "first",
 		URL:  "https://example.invalid/first-v2.git",
-		Run:  &spec.Run{Command: []string{"${RELEASE}/app"}, Ports: 2},
+		Run:  &spec.Run{Command: []string{"${RELEASE}/app"}},
 	}
 	if err := s.Update(updated); err != nil {
 		t.Fatalf("Update: %v", err)
@@ -39,7 +39,7 @@ func TestStoreUpdateReplacesInPlace(t *testing.T) {
 		t.Fatalf("List = %+v, want [first second] in file order", list)
 	}
 	got, ok := s.Get("first")
-	if !ok || got.URL != updated.URL || got.Run == nil || got.Run.Ports != 2 {
+	if !ok || got.URL != updated.URL || got.Run == nil || len(got.Run.Command) == 0 || got.Run.Command[0] != "${RELEASE}/app" {
 		t.Fatalf("Get(first) = %+v %v, want the replaced entry", got, ok)
 	}
 

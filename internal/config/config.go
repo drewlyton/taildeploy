@@ -1,9 +1,10 @@
 // Package config loads and validates the taildeploy TOML configuration.
 //
 // The TOML file is host and operator configuration only: where state lives,
-// what the daemon listens on, how it registers nodes, and the host-wide run
-// scalars (ports, health) every project inherits. A build or run *command* has
-// no host default: it belongs to the project. The project list — the names, clone
+// what the daemon listens on, how it registers nodes, the host-wide run health
+// path, and the fixed port block every deployment reserves. A build or run
+// *command* has no host default: it belongs to the project. The project list —
+// the names, clone
 // URLs, and per-project overrides a create request resolves against — is daemon
 // data, not config, and lives in <state_dir>/projects.json (internal/projects).
 //
@@ -26,11 +27,17 @@ import (
 	"github.com/drewlyton/taildeploy/internal/spec"
 )
 
-// Run describes how a release runs. It is an alias for spec.Run. Ports is how
-// many consecutive ports to allocate; the first is PORT0 and the node fronts
-// it. Health is an optional readiness path. There is no host default for
-// Command: a project declares its own run script.
+// Run describes how a release runs. It is an alias for spec.Run. Health is an
+// optional readiness path. There is no host default for Command: a project
+// declares its own run script, and the port count is the host's fixed
+// PortBlock, not part of Run.
 type Run = spec.Run
+
+// DefaultPortBlock is how many consecutive ports every deployment reserves when
+// `port_block` is unset: a contiguous block starting at PORT0, the port the node
+// fronts. The rest is headroom for an application that opens more than one
+// listener, so a user never has to count ports.
+const DefaultPortBlock = 16
 
 // Config is a fully parsed and validated configuration.
 type Config struct {
@@ -47,9 +54,13 @@ type Config struct {
 	CPUQuota     string
 	TasksMax     int
 
+	// PortBlock is how many consecutive loopback ports every deployment
+	// reserves. It is host-level, not a project or request field: the block is
+	// the same for every deployment, and the user never states a count.
+	PortBlock int
+
 	// Defaults holds the computed [defaults.run]: the host-wide run scalars
-	// every project inherits, with run.ports=1 already applied. Commands have
-	// no host default.
+	// every project inherits. Commands have no host default.
 	Defaults struct {
 		Run Run
 	}
@@ -71,6 +82,7 @@ type fileConfig struct {
 	MemoryMax    string       `toml:"memory_max"`
 	CPUQuota     string       `toml:"cpu_quota"`
 	TasksMax     int          `toml:"tasks_max"`
+	PortBlock    int          `toml:"port_block"`
 	Defaults     defaultsFile `toml:"defaults"`
 }
 
@@ -81,11 +93,10 @@ type defaultsFile struct {
 	Run runFile `toml:"run"`
 }
 
-// runFile is the `[defaults.run]` table without a command or Env: a host-wide
-// command or env default is not part of the config, so declaring one is
-// rejected as an unknown key.
+// runFile is the `[defaults.run]` table without a command, a port count, or
+// Env: a host-wide command, a per-deployment port count, or an env default is
+// not part of the config, so declaring one is rejected as an unknown key.
 type runFile struct {
-	Ports  int    `toml:"ports"`
 	Health string `toml:"health"`
 }
 
@@ -161,20 +172,34 @@ func Load(path string) (*Config, error) {
 		c.PollInterval = d
 	}
 
-	// Compute the effective host defaults a project inherits: the run scalars
-	// only. The build and run commands live in projects.json and are merged at
-	// creation time, not here. run.Ports defaults to 1 when unset (a zero value
-	// is indistinguishable from absent, and a block cannot be smaller than one
-	// port).
-	c.Defaults.Run = Run{Ports: raw.Defaults.Run.Ports, Health: raw.Defaults.Run.Health}
-	if c.Defaults.Run.Ports == 0 {
-		c.Defaults.Run.Ports = 1
+	// Compute the effective host defaults a project inherits: the run health
+	// path only. The build and run commands live in projects.json and are merged
+	// at creation time, not here.
+	c.Defaults.Run = Run{Health: raw.Defaults.Run.Health}
+
+	// Every deployment reserves the same contiguous port block. Its size is a
+	// host setting, not a project or request one: a user should not have to know
+	// how many ports an application opens.
+	c.PortBlock = raw.PortBlock
+	if c.PortBlock == 0 {
+		c.PortBlock = DefaultPortBlock
 	}
 
 	if err := c.Validate(); err != nil {
 		return nil, err
 	}
 	return c, nil
+}
+
+// PortBlockSize is how many consecutive ports a deployment reserves: the
+// configured port_block, or DefaultPortBlock when it is unset. Load always sets
+// it, so the fallback only matters for a zero-value Config — a test, or a caller
+// that builds one by hand.
+func (c *Config) PortBlockSize() int {
+	if c.PortBlock <= 0 {
+		return DefaultPortBlock
+	}
+	return c.PortBlock
 }
 
 // Validate checks every pure rule in the config reference. It returns the first

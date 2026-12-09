@@ -42,7 +42,7 @@ func TestProjectWrites(t *testing.T) {
 	}
 
 	stored, ok := at.rs.Get("app")
-	if !ok || stored.URL != got.URL || stored.Run == nil || stored.Run.Ports != 1 {
+	if !ok || stored.URL != got.URL || stored.Run == nil || len(stored.Run.Command) == 0 {
 		t.Fatalf("persisted project = %+v %v, want the created entry", stored, ok)
 	}
 
@@ -215,8 +215,7 @@ func TestProjectAddedViaAPIHasRefs(t *testing.T) {
 }
 
 // TestPresentProjectOmitsUnsetOverrides pins the wire shape: name and url always,
-// build and run only when the project declares them, and run.ports present inside
-// a run block (0 means inherit).
+// and build and run only when the project declares them.
 func TestPresentProjectOmitsUnsetOverrides(t *testing.T) {
 	plain := presentProject(projects.Project{Name: "app", URL: "u"})
 	data, err := json.Marshal(plain)
@@ -251,7 +250,7 @@ func TestPresentProjectOmitsUnsetOverrides(t *testing.T) {
 	if err := json.Unmarshal(rawRun["run"], &run); err != nil {
 		t.Fatalf("decode run: %v", err)
 	}
-	if _, ok := run["ports"]; !ok {
-		t.Errorf("run block has no ports key: %s", data)
+	if _, ok := run["command"]; !ok {
+		t.Errorf("run block has no command key: %s", data)
 	}
 }

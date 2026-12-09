@@ -49,7 +49,7 @@ or the build-then-swap path changes.
   "name": "acme-web",
   "url": "git@github.com:example/mono.git",
   "build": {"before": ["npm", "ci"], "command": ["npm", "run", "build"]},
-  "run": {"command": ["npm", "start"], "ports": 1, "health": "/", "env": {"APP_ENV": "staging"}},
+  "run": {"command": ["npm", "start"], "health": "/", "env": {"APP_ENV": "staging"}},
   "ephemeral": true,
   "temporary": false,
   "ttl_days": 0
@@ -60,7 +60,7 @@ or the build-then-swap path changes.
 |---|---|
 | `name` | The identity, the URL label, and the release directory key. Unique. Must be a safe single path segment (no `/`), as today. |
 | `url` | Clone URL. Not unique. Two projects may share it. |
-| `build`, `run` | The project's build and run scripts. `build` is optional (absent means no build step); `run.command` is required for the project to be deployable. There is no host default — the host supplies only run scalars (`[defaults.run] ports` and `health`). |
+| `build`, `run` | The project's build and run scripts. `build` is optional (absent means no build step); `run.command` is required for the project to be deployable. There is no host default: the host supplies only the run health path, and the port block is host-wide (`port_block`). |
 | `ephemeral` | Node ephemerality default. `*bool`: omitted means the constant (`true`). |
 | `temporary`, `ttl_days` | Lifetime defaults. `temporary` is `*bool` (omitted = `false`); `ttl_days` is an int (0 = unset, 7 when temporary, negative is a `422`). |
 
@@ -77,8 +77,8 @@ deployment outlive its project's removal and what makes the project layer a
 Two chains, each `request → project → next`:
 
 1. **Scripts:** request `build`/`run` → project `build`/`run`. No host command
-   layer; `[defaults.run]` contributes only `ports` and `health`, under both.
-   `spec.MergeBuild`/`MergeRun`.
+   layer; `[defaults.run]` contributes only `health`, under both, and the port
+   block is host-wide (`port_block`). `spec.MergeBuild`/`MergeRun`.
 2. **Lifecycle:** request → project → constant.
 
 ## 4. Lifecycle resolution
@@ -262,7 +262,7 @@ project with no request fields that lands `temporary: true, ttl_days: 7` and an
 - Three routes: `/projects` (list), `/projects/new` (create), and
   `/projects/$name` (edit), plus a third sidebar destination.
 - One shared `ProjectForm` for create and edit: `name`, `url`, `build.before`,
-  `build.command`, `run.command`, `run.ports`, `run.health`, `run.env`, and the
+  `build.command`, `run.command`, `run.health`, `run.env`, and the
   lifecycle fields. The name is editable on create only. Commands are argv, and
   validation mirrors the server (`projects.Validate`, `runCommandError`,
   `envRowError`) and no more.

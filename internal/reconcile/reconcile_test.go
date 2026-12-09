@@ -319,7 +319,6 @@ func processProject(url string) projects.Project {
 		URL:  url,
 		Run: &spec.Run{
 			Command: []string{"true"},
-			Ports:   1,
 		},
 	}
 }
@@ -1202,7 +1201,7 @@ func TestUpUsesRecordBuildAndRun(t *testing.T) {
 		Ref:       "main",
 		State:     store.StateBuilding,
 		Build:     spec.Build{Command: []string{"echo", "record-build"}},
-		Run:       spec.Run{Command: []string{"echo", "record-run"}, Ports: 1},
+		Run:       spec.Run{Command: []string{"echo", "record-run"}},
 		Ephemeral: true,
 		CreatedAt: time.Now(),
 		UpdatedAt: time.Now(),
@@ -1256,7 +1255,6 @@ func TestUpExportsReleaseAndSrcPlaceholders(t *testing.T) {
 		State:   store.StateBuilding,
 		Run: spec.Run{
 			Command: []string{"${RELEASE}/devcontrol", "--src=${SRC}", "--data=${DATA}"},
-			Ports:   1,
 		},
 		Ephemeral: true,
 		CreatedAt: time.Now(),
@@ -1316,7 +1314,6 @@ func TestUpDeclaredEnvWinsAndIsACommandPlaceholder(t *testing.T) {
 		State:   store.StateBuilding,
 		Run: spec.Run{
 			Command: []string{"run", "--env=${APP_ENV}", "--url=${PUBLIC_URL}"},
-			Ports:   1,
 			Env: map[string]string{
 				"APP_ENV":    "staging",
 				"PUBLIC_URL": "https://declared.example",

@@ -72,26 +72,26 @@ func TestMergeBuild(t *testing.T) {
 	}
 }
 
-// TestMergeRun pins the run layering: nil Command, zero Ports, and empty
-// Health all inherit, and env merges key by key.
+// TestMergeRun pins the run layering: nil Command and empty Health both
+// inherit, and env merges key by key.
 func TestMergeRun(t *testing.T) {
-	base := Run{Command: []string{"serve"}, Ports: 2, Health: "/h", Env: map[string]string{"A": "1"}}
+	base := Run{Command: []string{"serve"}, Health: "/h", Env: map[string]string{"A": "1"}}
 
 	got := MergeRun(base, Run{})
 	if !reflect.DeepEqual(got, base) {
 		t.Errorf("MergeRun with an empty over = %+v, want the base %+v", got, base)
 	}
 
-	got = MergeRun(base, Run{Command: []string{"make"}, Ports: 3, Health: "/x", Env: map[string]string{"B": "2"}})
-	want := Run{Command: []string{"make"}, Ports: 3, Health: "/x", Env: map[string]string{"A": "1", "B": "2"}}
+	got = MergeRun(base, Run{Command: []string{"make"}, Health: "/x", Env: map[string]string{"B": "2"}})
+	want := Run{Command: []string{"make"}, Health: "/x", Env: map[string]string{"A": "1", "B": "2"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("MergeRun = %+v, want %+v", got, want)
 	}
 
-	// An empty command slice cancels the inherited command; ports and health
-	// fall back when the override leaves them at their zero value.
+	// An empty command slice cancels the inherited command; health falls back
+	// when the override leaves it empty.
 	got = MergeRun(base, Run{Command: []string{}})
-	if len(got.Command) != 0 || got.Ports != 2 || got.Health != "/h" {
-		t.Errorf("MergeRun(empty command) = %+v, want an empty command with the base ports and health", got)
+	if len(got.Command) != 0 || got.Health != "/h" {
+		t.Errorf("MergeRun(empty command) = %+v, want an empty command with the base health", got)
 	}
 }

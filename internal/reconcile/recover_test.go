@@ -58,7 +58,7 @@ func trackedRecord(name, commit string, state store.State) store.Deployment {
 		State:   state,
 		Tracked: true,
 		Build:   spec.Build{},
-		Run:     spec.Run{Command: []string{"true"}, Ports: 1},
+		Run:     spec.Run{Command: []string{"true"}},
 		URL:     "https://app-main.tail1234.ts.net",
 		Ports:   []int{32100},
 	}
@@ -244,7 +244,7 @@ func TestRecoverUsesRecordScripts(t *testing.T) {
 	o, st, u, _, _, commit := recoverFixture(t, project)
 
 	rec := trackedRecord("app-main", commit, store.StateLive)
-	rec.Run = spec.Run{Command: []string{"echo", "record-run"}, Ports: 1}
+	rec.Run = spec.Run{Command: []string{"echo", "record-run"}}
 	seedRecord(t, st, rec)
 
 	if err := o.Recover(ctx); err != nil {

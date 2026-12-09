@@ -251,6 +251,16 @@ deployment dialog so the two cannot drift. See [04-config.md](04-config.md),
 [05-api.md](05-api.md), and [09-decisions.md](09-decisions.md) ("No host build or
 run command: a project declares its own scripts").
 
+**The port count is gone from the project — done.** Every deployment now reserves
+the same `port_block` (default 16) ports. `run.ports` left `spec.Run`, the project
+entry, the create request, and the project form, because a user should not have to
+know how many ports an application opens; `PORT0`…`PORTn-1` are always available
+to the process. The size is a host setting. `ports.Block` honours a requested size
+only on the first allocation, so an existing block is never resized — that is what
+lets `port_block` change without moving `PORT0` and re-pointing a node. See
+[04-config.md](04-config.md) and [09-decisions.md](09-decisions.md) ("The port
+block is a fixed host size, not a per-project count").
+
 ## Done
 
 | Thing | State |
@@ -258,7 +268,7 @@ run command: a project declares its own scripts").
 | Specification and work plan | `docs/00`–`docs/10`. Settled. |
 | Architecture validated end to end | `hack/spike/`, numbers in [10-spikes.md](10-spikes.md). |
 | `internal/naming` | Written and tested. 4893 real branch names, zero collisions. |
-| `internal/config` | TOML **host** settings, host-wide run scalars, strict parsing (unknown keys rejected), validation. |
+| `internal/config` | TOML **host** settings, the run health path, the port block, strict parsing (unknown keys rejected), validation. |
 | `internal/projects` | The project list: `<state_dir>/projects.json`, atomic writes under a lockfile, add/update/get/list/remove. |
 | `internal/spec` | The shared `Build`/`Run` value types and the one merge (`MergeBuild`/`MergeRun`) that layers them (leaf). |
 | `internal/store` | Deployment records (including project URL, build/run/ephemeral, temporary/ttl_days/expires_at), atomic writes, terminal-state authority. |

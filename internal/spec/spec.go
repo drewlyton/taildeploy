@@ -22,12 +22,12 @@ type Build struct {
 }
 
 // Run describes how a release runs. Command is the process, argv, optional.
+// How many ports a deployment reserves is not here: every deployment is given
+// the host's fixed block (config.PortBlock), so the count is not a project or
+// request concern.
 type Run struct {
 	// Command is the process, argv, optional.
 	Command []string `json:"command,omitempty"`
-	// Ports is how many consecutive ports to allocate; the first is PORT0 and
-	// the node fronts it.
-	Ports int `json:"ports"`
 	// Health is an optional readiness path (HTTP GET) used by the probe.
 	Health string `json:"health,omitempty"`
 	// Env is non-secret environment declared in config: passed to the unit as
@@ -53,15 +53,11 @@ func MergeBuild(base, over Build) Build {
 	return base
 }
 
-// MergeRun is MergeBuild for Run: a nil Command inherits, a zero Ports
-// inherits, an empty Health inherits, and env is merged key by key with over
-// winning.
+// MergeRun is MergeBuild for Run: a nil Command inherits, an empty Health
+// inherits, and env is merged key by key with over winning.
 func MergeRun(base, over Run) Run {
 	if over.Command != nil {
 		base.Command = over.Command
-	}
-	if over.Ports != 0 {
-		base.Ports = over.Ports
 	}
 	if over.Health != "" {
 		base.Health = over.Health

@@ -100,7 +100,7 @@ func processProject(url string) projects.Project {
 	return projects.Project{
 		Name: "app",
 		URL:  url,
-		Run:  &spec.Run{Command: []string{"config-run"}, Ports: 1},
+		Run:  &spec.Run{Command: []string{"config-run"}},
 	}
 }
 
@@ -134,8 +134,8 @@ func TestCreateDerivesNameOnDefaultBranch(t *testing.T) {
 	if !rec.Tracked {
 		t.Error("Tracked = false, want true (the branch is always set)")
 	}
-	if len(rec.Ports) != 1 {
-		t.Errorf("Ports = %v, want one pre-allocated port", rec.Ports)
+	if len(rec.Ports) != tc.cfg.PortBlockSize() {
+		t.Errorf("Ports = %v, want a block of %d", rec.Ports, tc.cfg.PortBlockSize())
 	}
 	if rec.Commit == "" {
 		t.Error("Commit empty; the branch must be resolved synchronously")
@@ -194,11 +194,12 @@ func TestCreateRequestOverridesFallback(t *testing.T) {
 	gitAvailable(t)
 	ctx := context.Background()
 	tc := newService(t, []projects.Project{processProject(newSourceRepo(t))})
+	tc.cfg.PortBlock = 2
 
 	rec, err := tc.svc.Create(ctx, Request{
 		Project: "app",
 		Build:   spec.Build{Command: []string{"req-build"}},
-		Run:     spec.Run{Command: []string{"req-run"}, Ports: 2, Health: "/ready"},
+		Run:     spec.Run{Command: []string{"req-run"}, Health: "/ready"},
 	})
 	if err != nil {
 		t.Fatalf("Create: %v", err)
@@ -209,8 +210,8 @@ func TestCreateRequestOverridesFallback(t *testing.T) {
 	if !reflect.DeepEqual(rec.Run.Command, []string{"req-run"}) {
 		t.Errorf("Run.Command = %v, want the request's", rec.Run.Command)
 	}
-	if rec.Run.Ports != 2 || rec.Run.Health != "/ready" {
-		t.Errorf("Run = %+v, want ports 2 health /ready", rec.Run)
+	if rec.Run.Health != "/ready" {
+		t.Errorf("Run.Health = %q, want /ready", rec.Run.Health)
 	}
 	if len(rec.Ports) != 2 {
 		t.Errorf("Ports = %v, want a 2-port block", rec.Ports)
@@ -299,8 +300,8 @@ func TestCreateErrors(t *testing.T) {
 		{"unknown project", []projects.Project{process}, "", Request{Project: "nope"}, ErrUnknownProject},
 		{"name in use", []projects.Project{process}, "app", Request{Project: "app"}, ErrNameInUse},
 		{"no run command", []projects.Project{blank}, "", Request{Project: "blank"}, ErrNoCommand},
-		{"relative first argument", []projects.Project{process}, "", Request{Project: "app", Run: spec.Run{Command: []string{"../devcontrol"}, Ports: 1}}, ErrRelativeCommand},
-		{"illegal env key", []projects.Project{process}, "", Request{Project: "app", Run: spec.Run{Command: []string{"run"}, Ports: 1, Env: map[string]string{"1bad": "x"}}}, ErrInvalidEnv},
+		{"relative first argument", []projects.Project{process}, "", Request{Project: "app", Run: spec.Run{Command: []string{"../devcontrol"}}}, ErrRelativeCommand},
+		{"illegal env key", []projects.Project{process}, "", Request{Project: "app", Run: spec.Run{Command: []string{"run"}, Env: map[string]string{"1bad": "x"}}}, ErrInvalidEnv},
 		{"reserved name", []projects.Project{process}, "", Request{Project: "app", Name: "ui"}, ErrInvalidName},
 		{"unclean name", []projects.Project{process}, "", Request{Project: "app", Name: "Bad Name"}, ErrInvalidName},
 		{"unknown branch", []projects.Project{process}, "", Request{Project: "app", Branch: "does-not-exist"}, git.ErrNoRef},
@@ -379,7 +380,7 @@ func TestValidateRun(t *testing.T) {
 	}{
 		{"no run block", nil, ErrNoCommand},
 		{"empty command", &spec.Run{}, ErrNoCommand},
-		{"a valid command", &spec.Run{Command: []string{"go", "run", "."}, Ports: 1}, nil},
+		{"a valid command", &spec.Run{Command: []string{"go", "run", "."}}, nil},
 		{"a release placeholder", &spec.Run{Command: []string{"${RELEASE}/app"}}, nil},
 		{
 			"relative command", &spec.Run{Command: []string{"../app"}},
@@ -426,7 +427,7 @@ func TestCreateLayersEnv(t *testing.T) {
 		},
 	}
 	tc := newService(t, []projects.Project{project})
-	tc.cfg.Defaults.Run = spec.Run{Ports: 1, Env: map[string]string{"A": "host", "C": "host"}}
+	tc.cfg.Defaults.Run = spec.Run{Env: map[string]string{"A": "host", "C": "host"}}
 
 	rec, err := tc.svc.Create(ctx, Request{Project: "app", Run: spec.Run{Env: map[string]string{"B": "req"}}})
 	if err != nil {
@@ -466,8 +467,8 @@ func TestCreateRejectsOccupiedNameWithoutTouchingPorts(t *testing.T) {
 }
 
 // TestCreateLayersProjectAndRequest pins the two-layer resolution for commands —
-// the request wins, then the project's from projects.json — with the host's run
-// scalars (the port count) under both.
+// the request wins, then the project's from projects.json — with the host's fixed
+// port block under both.
 func TestCreateLayersProjectAndRequest(t *testing.T) {
 	gitAvailable(t)
 	ctx := context.Background()
@@ -480,7 +481,7 @@ func TestCreateLayersProjectAndRequest(t *testing.T) {
 		Run:   &spec.Run{Command: []string{"project-run"}},
 	}
 	tc := newService(t, []projects.Project{project})
-	tc.cfg.Defaults.Run = spec.Run{Ports: 2}
+	tc.cfg.PortBlock = 2
 
 	rec, err := tc.svc.Create(ctx, Request{Project: "app"})
 	if err != nil {
@@ -492,14 +493,14 @@ func TestCreateLayersProjectAndRequest(t *testing.T) {
 	if !reflect.DeepEqual(rec.Run.Command, []string{"project-run"}) {
 		t.Errorf("Run.Command = %v, want the project's", rec.Run.Command)
 	}
-	if rec.Run.Ports != 2 {
-		t.Errorf("Run.Ports = %d, want the host default 2", rec.Run.Ports)
+	if len(rec.Ports) != 2 {
+		t.Errorf("Ports = %v, want the host block of 2", rec.Ports)
 	}
 
 	rec, err = tc.svc.Create(ctx, Request{
 		Project: "app",
 		Name:    "req",
-		Run:     spec.Run{Command: []string{"req-run"}, Ports: 1},
+		Run:     spec.Run{Command: []string{"req-run"}},
 	})
 	if err != nil {
 		t.Fatalf("Create(request override): %v", err)

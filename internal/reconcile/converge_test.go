@@ -139,7 +139,7 @@ func TestConvergeUnknownProjectErrors(t *testing.T) {
 
 	rec := trackedRecord("app-main", "deadbeef", store.StateLive)
 	rec.Project = "gone"
-	rec.Run = spec.Run{Command: []string{"true"}, Ports: 1}
+	rec.Run = spec.Run{Command: []string{"true"}}
 	seedRecord(t, st, rec)
 
 	if _, err := o.Converge(ctx, "app-main"); err == nil {

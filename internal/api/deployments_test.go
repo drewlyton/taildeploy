@@ -70,7 +70,8 @@ func TestCreateDeploymentIsAsync(t *testing.T) {
 
 func TestCreateDeploymentSyncSteps(t *testing.T) {
 	gitAvailable(t)
-	at := newTestAPI(t, nil)
+	// A one-port block, so the "one pre-allocated port" assertion stays exact.
+	at := newTestAPI(t, func(o *Options) { o.Config.PortBlock = 1 })
 	repoURL := newSourceRepo(t, t.TempDir())
 	addProject(t, at, processProject(repoURL))
 	// The build is dispatched but not part of the assertion; stub it out.

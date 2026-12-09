@@ -38,7 +38,7 @@ func TestPutGetRoundTrip(t *testing.T) {
 			Commit:    "deadbeefcafef00d",
 			State:     StateLive,
 			Build:     spec.Build{Command: []string{"npm", "ci"}, Before: []string{"echo", "hi"}},
-			Run:       spec.Run{Command: []string{"node", "server.mjs"}, Ports: 2, Health: "/healthz"},
+			Run:       spec.Run{Command: []string{"node", "server.mjs"}, Health: "/healthz"},
 			Ephemeral: false,
 			URL:       "https://web.example.ts.net",
 			Ports:     []int{20000, 20001},

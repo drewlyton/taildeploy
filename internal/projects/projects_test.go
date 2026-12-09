@@ -39,7 +39,7 @@ func TestStoreAddGetListRemove(t *testing.T) {
 		Name:  "app",
 		URL:   "https://example.invalid/app.git",
 		Build: &spec.Build{Command: []string{"npm", "ci"}},
-		Run:   &spec.Run{Command: []string{"npm", "start"}, Ports: 1, Health: "/healthz"},
+		Run:   &spec.Run{Command: []string{"npm", "start"}, Health: "/healthz"},
 	}
 	site := Project{Name: "site", URL: "https://example.invalid/site.git"}
 
@@ -134,7 +134,7 @@ func TestStorePersistsAndShape(t *testing.T) {
 	if err := s.Add(Project{
 		Name: "app",
 		URL:  "https://example.invalid/app.git",
-		Run:  &spec.Run{Command: []string{"true"}, Ports: 1},
+		Run:  &spec.Run{Command: []string{"true"}},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +176,7 @@ func TestStorePersistsAndShape(t *testing.T) {
 // wins over the host default's, an undeclared default key is inherited, and a
 // project with no run override inherits the default's env untouched.
 func TestEffectiveRunMergesEnv(t *testing.T) {
-	base := spec.Run{Ports: 1, Env: map[string]string{"A": "host", "C": "host"}}
+	base := spec.Run{Env: map[string]string{"A": "host", "C": "host"}}
 
 	project := Project{Name: "app", URL: "u", Run: &spec.Run{
 		Command: []string{"run"},
