@@ -21,6 +21,7 @@
 
 # End-to-end harness state and local overrides (throwaway, generated at run time).
 /hack/e2e/.state/
+/hack/e2e/.state-ttl/
 /hack/e2e/local/
 
 # Editor and OS noise
