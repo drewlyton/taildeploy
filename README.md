@@ -51,7 +51,31 @@ run the daemon at boot, install it as a systemd **user** unit:
 
 ```sh
 tailsite service install     # writes and enables ~/.config/systemd/user/tailsite.service
+systemctl --user start tailsite.service
 ```
+
+`service install` writes and enables the unit but does not start it — if a
+`tailsite serve` is already running from a terminal, starting it here would
+collide on the listen address. With `Linger=yes` the unit also starts at boot.
+
+## Update
+
+`service install` bakes the **absolute path of the binary** it was run from into
+the unit's `ExecStart`, and the daemon serves the UI embedded in that binary.
+Pulling the repository changes nothing until you rebuild, replace that binary,
+and restart the unit:
+
+```sh
+git pull
+make build
+install -m 0755 bin/tailsite /usr/local/bin/tailsite   # the same path you installed to
+systemctl --user restart tailsite.service
+```
+
+Replace the binary at whatever path the unit names (or re-run `tailsite service
+install` from a new location to point the unit at it). Restarting the daemon
+leaves the deployments alone — they are their own units — and it re-drives them
+from their records.
 
 ## Configure
 
