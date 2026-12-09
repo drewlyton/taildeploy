@@ -15,13 +15,13 @@ func TestParseUpTemporaryFlags(t *testing.T) {
 		wantDays int
 		wantErr  bool
 	}{
-		{name: "no flags", args: []string{"up", "repo"}},
-		{name: "temporary", args: []string{"up", "repo", "--temporary"}, wantTmp: true},
-		{name: "temporary with days", args: []string{"up", "repo", "--temporary", "--days", "3"}, wantTmp: true, wantDays: 3},
-		{name: "days equals form", args: []string{"up", "repo", "--temporary", "--days=5"}, wantTmp: true, wantDays: 5},
-		{name: "flags before positionals", args: []string{"up", "--temporary", "--days=2", "repo", "main"}, wantTmp: true, wantDays: 2},
-		{name: "days without a value", args: []string{"up", "repo", "--days"}, wantErr: true},
-		{name: "days not a number", args: []string{"up", "repo", "--days", "x"}, wantErr: true},
+		{name: "no flags", args: []string{"up", "project"}},
+		{name: "temporary", args: []string{"up", "project", "--temporary"}, wantTmp: true},
+		{name: "temporary with days", args: []string{"up", "project", "--temporary", "--days", "3"}, wantTmp: true, wantDays: 3},
+		{name: "days equals form", args: []string{"up", "project", "--temporary", "--days=5"}, wantTmp: true, wantDays: 5},
+		{name: "flags before positionals", args: []string{"up", "--temporary", "--days=2", "project", "main"}, wantTmp: true, wantDays: 2},
+		{name: "days without a value", args: []string{"up", "project", "--days"}, wantErr: true},
+		{name: "days not a number", args: []string{"up", "project", "--days", "x"}, wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

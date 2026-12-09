@@ -18,7 +18,7 @@ import (
 	"github.com/drewlyton/tailsite/internal/config"
 	"github.com/drewlyton/tailsite/internal/nodes"
 	"github.com/drewlyton/tailsite/internal/ports"
-	"github.com/drewlyton/tailsite/internal/repos"
+	"github.com/drewlyton/tailsite/internal/projects"
 	"github.com/drewlyton/tailsite/internal/spec"
 	"github.com/drewlyton/tailsite/internal/store"
 	"github.com/drewlyton/tailsite/internal/units"
@@ -261,33 +261,33 @@ func runGit(t *testing.T, dir string, args ...string) string {
 // "main" and returns its path.
 func newSourceRepo(t *testing.T, parent string) string {
 	t.Helper()
-	repo := filepath.Join(parent, "src")
-	if err := os.MkdirAll(repo, 0o755); err != nil {
+	project := filepath.Join(parent, "src")
+	if err := os.MkdirAll(project, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	runGit(t, repo, "init", "-q")
-	runGit(t, repo, "config", "user.email", "test@example.invalid")
-	runGit(t, repo, "config", "user.name", "test")
-	if err := os.WriteFile(filepath.Join(repo, "app.txt"), []byte("hello\n"), 0o644); err != nil {
+	runGit(t, project, "init", "-q")
+	runGit(t, project, "config", "user.email", "test@example.invalid")
+	runGit(t, project, "config", "user.name", "test")
+	if err := os.WriteFile(filepath.Join(project, "app.txt"), []byte("hello\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	runGit(t, repo, "add", "app.txt")
-	runGit(t, repo, "commit", "-q", "-m", "one")
-	runGit(t, repo, "branch", "-M", "main")
-	return repo
+	runGit(t, project, "add", "app.txt")
+	runGit(t, project, "commit", "-q", "-m", "one")
+	runGit(t, project, "branch", "-M", "main")
+	return project
 }
 
 // --- orchestrator helper ---------------------------------------------------
 
-func newTestOrchestrator(t *testing.T, cfg *config.Config, u *fakeUnits, n *fakeNodes, repoList ...repos.Repo) (*Orchestrator, *store.Store, *ports.Allocator) {
+func newTestOrchestrator(t *testing.T, cfg *config.Config, u *fakeUnits, n *fakeNodes, projectList ...projects.Project) (*Orchestrator, *store.Store, *ports.Allocator) {
 	t.Helper()
-	return newTestOrchestratorOpts(t, cfg, u, n, repoList, nil)
+	return newTestOrchestratorOpts(t, cfg, u, n, projectList, nil)
 }
 
-// newTestOrchestratorOpts is newTestOrchestrator with the repos.json entries to
+// newTestOrchestratorOpts is newTestOrchestrator with the projects.json entries to
 // seed and a hook to adjust Options (for example to wire OnTransition) before
 // New runs.
-func newTestOrchestratorOpts(t *testing.T, cfg *config.Config, u *fakeUnits, n *fakeNodes, repoList []repos.Repo, mutate func(*Options)) (*Orchestrator, *store.Store, *ports.Allocator) {
+func newTestOrchestratorOpts(t *testing.T, cfg *config.Config, u *fakeUnits, n *fakeNodes, projectList []projects.Project, mutate func(*Options)) (*Orchestrator, *store.Store, *ports.Allocator) {
 	t.Helper()
 	st, err := store.Open(filepath.Join(cfg.StateDir, "deployments"))
 	if err != nil {
@@ -297,24 +297,24 @@ func newTestOrchestratorOpts(t *testing.T, cfg *config.Config, u *fakeUnits, n *
 	if err != nil {
 		t.Fatal(err)
 	}
-	rs, err := repos.Open(cfg.StateDir)
+	rs, err := projects.Open(cfg.StateDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, r := range repoList {
+	for _, r := range projectList {
 		if err := rs.Add(r); err != nil {
 			t.Fatal(err)
 		}
 	}
-	opts := Options{Config: cfg, Store: st, Ports: pa, Repos: rs, Units: u, Nodes: n}
+	opts := Options{Config: cfg, Store: st, Ports: pa, Projects: rs, Units: u, Nodes: n}
 	if mutate != nil {
 		mutate(&opts)
 	}
 	return New(opts), st, pa
 }
 
-func processRepo(url string) repos.Repo {
-	return repos.Repo{
+func processProject(url string) projects.Project {
+	return projects.Project{
 		Name: "app",
 		URL:  url,
 		Run: &spec.Run{
@@ -343,11 +343,11 @@ func TestUpConcurrentDownIsNotReversed(t *testing.T) {
 		upReached: make(chan struct{}, 1),
 		upBlock:   make(chan struct{}),
 	}
-	o, st, _ := newTestOrchestrator(t, cfg, u, n, processRepo(repoURL))
+	o, st, _ := newTestOrchestrator(t, cfg, u, n, processProject(repoURL))
 
 	// A live deployment, as a redeploy would find.
 	live := store.Deployment{
-		Name: "app-main", Repo: "app", Ref: "main",
+		Name: "app-main", Project: "app", Ref: "main",
 		State: store.StateLive, URL: "https://app-main.example.ts.net",
 		Ports: []int{32100}, CreatedAt: time.Now(), UpdatedAt: time.Now(),
 	}
@@ -402,12 +402,12 @@ func TestUpConcurrentDownNotRevivedWhenForceRetry(t *testing.T) {
 		upReached: make(chan struct{}, 1),
 		upBlock:   make(chan struct{}),
 	}
-	o, st, _ := newTestOrchestrator(t, cfg, u, n, processRepo(repoURL))
+	o, st, _ := newTestOrchestrator(t, cfg, u, n, processProject(repoURL))
 
 	// A terminal failed record — what a redeploy/retry starts from, and why
 	// reconcile carries force=true into the step-7 write.
 	failed := store.Deployment{
-		Name: "app-main", Repo: "app", Ref: "main",
+		Name: "app-main", Project: "app", Ref: "main",
 		State: store.StateFailed, Error: "previous failure",
 		URL: "https://app-main.example.ts.net", Ports: []int{32100},
 		CreatedAt: time.Now(), UpdatedAt: time.Now(),
@@ -463,11 +463,11 @@ func TestUpDoesNotResurrectAfterDelete(t *testing.T) {
 		upReached: make(chan struct{}, 1),
 		upBlock:   make(chan struct{}),
 	}
-	o, st, _ := newTestOrchestrator(t, cfg, u, n, processRepo(repoURL))
+	o, st, _ := newTestOrchestrator(t, cfg, u, n, processProject(repoURL))
 
 	// The API writes building before dispatch, so up sees an existing record.
 	seed := store.Deployment{
-		Name: "app-main", Repo: "app", Ref: "main",
+		Name: "app-main", Project: "app", Ref: "main",
 		State: store.StateBuilding, URL: "https://app-main.example.ts.net",
 		Ports: []int{32100}, CreatedAt: time.Now(), UpdatedAt: time.Now(),
 	}
@@ -506,7 +506,7 @@ func TestUpDiscardsPartialCheckoutAndRebuilds(t *testing.T) {
 	u := newFakeUnits()
 	defer u.closeAll()
 	n := &fakeNodes{urls: []string{"https://app-main.tail1234.ts.net"}}
-	o, _, _ := newTestOrchestrator(t, cfg, u, n, processRepo(repoURL))
+	o, _, _ := newTestOrchestrator(t, cfg, u, n, processProject(repoURL))
 
 	commit := runGit(t, repoURL, "rev-parse", "HEAD")
 	// A build interrupted before the .built marker: src/ exists and is
@@ -551,7 +551,7 @@ func TestUpDoesNotReviveStoppedRecord(t *testing.T) {
 	u := newFakeUnits()
 	defer u.closeAll()
 	n := &fakeNodes{active: true}
-	o, st, _ := newTestOrchestrator(t, cfg, u, n, processRepo(repoURL))
+	o, st, _ := newTestOrchestrator(t, cfg, u, n, processProject(repoURL))
 
 	commit := runGit(t, repoURL, "rev-parse", "HEAD")
 	seedRecord(t, st, trackedRecord("app-main", commit, store.StateStopped))
@@ -585,7 +585,7 @@ func TestUpBuildFailureLeavesRunningReleaseAlone(t *testing.T) {
 	u := newFakeUnits()
 	defer u.closeAll()
 	n := &fakeNodes{active: true}
-	o, st, _ := newTestOrchestrator(t, cfg, u, n, processRepo(repoURL))
+	o, st, _ := newTestOrchestrator(t, cfg, u, n, processProject(repoURL))
 
 	commit := runGit(t, repoURL, "rev-parse", "HEAD")
 	rec := trackedRecord("app-main", commit, store.StateLive)
@@ -618,14 +618,14 @@ func TestUpBuildFailureLeavesFailedAndStartsNothing(t *testing.T) {
 
 	stateDir := t.TempDir()
 	repoURL := newSourceRepo(t, t.TempDir())
-	repo := processRepo(repoURL)
-	repo.Build = &spec.Build{Command: []string{"false"}} // always fails
+	project := processProject(repoURL)
+	project.Build = &spec.Build{Command: []string{"false"}} // always fails
 
 	cfg := &config.Config{StateDir: stateDir}
 	u := newFakeUnits()
 	defer u.closeAll()
 	n := &fakeNodes{}
-	o, st, _ := newTestOrchestrator(t, cfg, u, n, repo)
+	o, st, _ := newTestOrchestrator(t, cfg, u, n, project)
 
 	if _, err := o.Up(ctx, "app", "main", ""); err == nil {
 		t.Fatal("Up succeeded, want build failure")
@@ -666,7 +666,7 @@ func TestUpShutdownDoesNotWriteFailed(t *testing.T) {
 	u := newFakeUnits()
 	defer u.closeAll()
 	n := &fakeNodes{active: true}
-	o, st, _ := newTestOrchestrator(t, cfg, u, n, processRepo(repoURL))
+	o, st, _ := newTestOrchestrator(t, cfg, u, n, processProject(repoURL))
 
 	commit := runGit(t, repoURL, "rev-parse", "HEAD")
 	rec := trackedRecord("app-main", commit, store.StateLive)
@@ -718,7 +718,7 @@ func TestUpNodeNeverReadyLeavesFailedAndStartsNoApp(t *testing.T) {
 	u := newFakeUnits()
 	defer u.closeAll()
 	n := &fakeNodes{upErr: nodes.ErrNotReady}
-	o, st, _ := newTestOrchestrator(t, cfg, u, n, processRepo(repoURL))
+	o, st, _ := newTestOrchestrator(t, cfg, u, n, processProject(repoURL))
 
 	if _, err := o.Up(ctx, "app", "main", ""); !errors.Is(err, nodes.ErrNotReady) {
 		t.Fatalf("Up err = %v, want ErrNotReady", err)
@@ -765,7 +765,7 @@ func TestUpAppExitsDuringStartupFailsFastWithJournalTail(t *testing.T) {
 		"tailsite-app-main-app.service: Main process exited, code=exited, status=1/FAILURE",
 	}
 	n := &fakeNodes{}
-	o, st, _ := newTestOrchestrator(t, cfg, u, n, processRepo(repoURL))
+	o, st, _ := newTestOrchestrator(t, cfg, u, n, processProject(repoURL))
 	o.readinessTimeout = 5 * time.Second
 
 	start := time.Now()
@@ -816,7 +816,7 @@ func TestUpAppStaysRunningButNeverListensTimesOut(t *testing.T) {
 	defer u.closeAll()
 	u.noListen = true
 	n := &fakeNodes{}
-	o, st, _ := newTestOrchestrator(t, cfg, u, n, processRepo(repoURL))
+	o, st, _ := newTestOrchestrator(t, cfg, u, n, processProject(repoURL))
 	o.readinessTimeout = 200 * time.Millisecond
 
 	_, err := o.Up(ctx, "app", "main", "")
@@ -851,7 +851,7 @@ func TestUpAppBecomesReady(t *testing.T) {
 	u := newFakeUnits()
 	defer u.closeAll()
 	n := &fakeNodes{}
-	o, st, _ := newTestOrchestrator(t, cfg, u, n, processRepo(repoURL))
+	o, st, _ := newTestOrchestrator(t, cfg, u, n, processProject(repoURL))
 	o.readinessTimeout = 2 * time.Second
 
 	rec, err := o.Up(ctx, "app", "main", "")
@@ -1014,7 +1014,7 @@ func TestUpFailsWhenListeningInAnotherDeploymentBlock(t *testing.T) {
 	u := newFakeUnits()
 	defer u.closeAll()
 	n := &fakeNodes{}
-	o, st, pa := newTestOrchestrator(t, cfg, u, n, processRepo(repoURL))
+	o, st, pa := newTestOrchestrator(t, cfg, u, n, processProject(repoURL))
 	o.readinessTimeout = 2 * time.Second
 
 	// Another deployment already owns a port. The app's own block is allocated
@@ -1068,7 +1068,7 @@ func TestUpAllowsEphemeralListenerOutsideBlock(t *testing.T) {
 	defer u.closeAll()
 	n := &fakeNodes{}
 	var logs []string
-	o, st, _ := newTestOrchestratorOpts(t, cfg, u, n, []repos.Repo{processRepo(repoURL)}, func(opts *Options) {
+	o, st, _ := newTestOrchestratorOpts(t, cfg, u, n, []projects.Project{processProject(repoURL)}, func(opts *Options) {
 		opts.Logf = func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }
 	})
 	o.readinessTimeout = 2 * time.Second
@@ -1110,7 +1110,7 @@ func TestUpReusesPersistedURL(t *testing.T) {
 	first := "https://app-main.tail1234.ts.net"
 	second := "https://app-main.tail5678.ts.net"
 	n := &fakeNodes{urls: []string{first, second}, tags: []string{"tag:dev-preview"}}
-	o, st, _ := newTestOrchestrator(t, cfg, u, n, processRepo(repoURL))
+	o, st, _ := newTestOrchestrator(t, cfg, u, n, processProject(repoURL))
 
 	d1, err := o.Up(ctx, "app", "main", "")
 	if err != nil {
@@ -1179,7 +1179,7 @@ func TestRecordTag(t *testing.T) {
 }
 
 // TestUpUsesRecordBuildAndRun pins the unification: once a record carries build
-// and run (written by deploy.Create), the reconciler uses them, not the repo's
+// and run (written by deploy.Create), the reconciler uses them, not the project's
 // configured fallback. Removing the record-wins branch in effective() makes the
 // app run the config's command and fails this test.
 func TestUpUsesRecordBuildAndRun(t *testing.T) {
@@ -1192,13 +1192,13 @@ func TestUpUsesRecordBuildAndRun(t *testing.T) {
 	u := newFakeUnits()
 	defer u.closeAll()
 	n := &fakeNodes{urls: []string{"https://app-main.tail1234.ts.net"}}
-	o, st, _ := newTestOrchestrator(t, cfg, u, n, processRepo(repoURL))
+	o, st, _ := newTestOrchestrator(t, cfg, u, n, processProject(repoURL))
 
 	// A building record as deploy.Create would write it: build/run from the
 	// request, not the config.
 	seed := store.Deployment{
 		Name:      "app-main",
-		Repo:      "app",
+		Project:   "app",
 		Ref:       "main",
 		State:     store.StateBuilding,
 		Build:     spec.Build{Command: []string{"echo", "record-build"}},
@@ -1247,13 +1247,13 @@ func TestUpExportsReleaseAndSrcPlaceholders(t *testing.T) {
 	u := newFakeUnits()
 	defer u.closeAll()
 	n := &fakeNodes{urls: []string{"https://app-main.tail1234.ts.net"}}
-	o, st, _ := newTestOrchestrator(t, cfg, u, n, processRepo(repoURL))
+	o, st, _ := newTestOrchestrator(t, cfg, u, n, processProject(repoURL))
 
 	seed := store.Deployment{
-		Name:  "app-main",
-		Repo:  "app",
-		Ref:   "main",
-		State: store.StateBuilding,
+		Name:    "app-main",
+		Project: "app",
+		Ref:     "main",
+		State:   store.StateBuilding,
 		Run: spec.Run{
 			Command: []string{"${RELEASE}/devcontrol", "--src=${SRC}", "--data=${DATA}"},
 			Ports:   1,
@@ -1307,13 +1307,13 @@ func TestUpDeclaredEnvWinsAndIsACommandPlaceholder(t *testing.T) {
 	u := newFakeUnits()
 	defer u.closeAll()
 	n := &fakeNodes{urls: []string{"https://app-main.tail1234.ts.net"}}
-	o, st, _ := newTestOrchestrator(t, cfg, u, n, processRepo(repoURL))
+	o, st, _ := newTestOrchestrator(t, cfg, u, n, processProject(repoURL))
 
 	seed := store.Deployment{
-		Name:  "app-main",
-		Repo:  "app",
-		Ref:   "main",
-		State: store.StateBuilding,
+		Name:    "app-main",
+		Project: "app",
+		Ref:     "main",
+		State:   store.StateBuilding,
 		Run: spec.Run{
 			Command: []string{"run", "--env=${APP_ENV}", "--url=${PUBLIC_URL}"},
 			Ports:   1,
@@ -1375,7 +1375,7 @@ func TestDownAlreadyStoppedSucceeds(t *testing.T) {
 	u := newFakeUnits()
 	defer u.closeAll()
 	n := &fakeNodes{urls: []string{"https://app-main.tail1234.ts.net"}}
-	o, _, _ := newTestOrchestrator(t, cfg, u, n, processRepo(repoURL))
+	o, _, _ := newTestOrchestrator(t, cfg, u, n, processProject(repoURL))
 
 	if _, err := o.Up(ctx, "app", "main", ""); err != nil {
 		t.Fatalf("Up: %v", err)
@@ -1398,7 +1398,7 @@ func TestStatusReturnsStoredRecord(t *testing.T) {
 	u := newFakeUnits()
 	defer u.closeAll()
 	n := &fakeNodes{urls: []string{"https://app-main.tail1234.ts.net"}}
-	o, _, _ := newTestOrchestrator(t, cfg, u, n, processRepo(repoURL))
+	o, _, _ := newTestOrchestrator(t, cfg, u, n, processProject(repoURL))
 
 	want, err := o.Up(ctx, "app", "main", "")
 	if err != nil {
@@ -1431,7 +1431,7 @@ func TestOnTransitionFiresExactlyOncePerStateWrite(t *testing.T) {
 	n := &fakeNodes{urls: []string{url}}
 
 	var transitions []store.Deployment
-	o, _, _ := newTestOrchestratorOpts(t, cfg, u, n, []repos.Repo{processRepo(repoURL)}, func(o *Options) {
+	o, _, _ := newTestOrchestratorOpts(t, cfg, u, n, []projects.Project{processProject(repoURL)}, func(o *Options) {
 		o.OnTransition = func(d store.Deployment) { transitions = append(transitions, d) }
 	})
 
@@ -1468,15 +1468,15 @@ func TestOnTransitionFiresForFailedBuild(t *testing.T) {
 
 	stateDir := t.TempDir()
 	repoURL := newSourceRepo(t, t.TempDir())
-	repo := processRepo(repoURL)
-	repo.Build = &spec.Build{Command: []string{"false"}}
+	project := processProject(repoURL)
+	project.Build = &spec.Build{Command: []string{"false"}}
 	cfg := &config.Config{StateDir: stateDir}
 	u := newFakeUnits()
 	defer u.closeAll()
 	n := &fakeNodes{}
 
 	var transitions []store.Deployment
-	o, _, _ := newTestOrchestratorOpts(t, cfg, u, n, []repos.Repo{repo}, func(o *Options) {
+	o, _, _ := newTestOrchestratorOpts(t, cfg, u, n, []projects.Project{project}, func(o *Options) {
 		o.OnTransition = func(d store.Deployment) { transitions = append(transitions, d) }
 	})
 
@@ -1506,7 +1506,7 @@ func TestRestart(t *testing.T) {
 		cfg := &config.Config{StateDir: stateDir}
 		u := newFakeUnits()
 		n := &fakeNodes{urls: []string{"https://app-main.tail1234.ts.net"}}
-		o, st, _ := newTestOrchestrator(t, cfg, u, n, processRepo(repoURL))
+		o, st, _ := newTestOrchestrator(t, cfg, u, n, processProject(repoURL))
 		t.Cleanup(u.closeAll)
 		if _, err := o.Up(ctx, "app", "main", ""); err != nil {
 			t.Fatalf("Up: %v", err)
@@ -1595,7 +1595,7 @@ func TestRestart(t *testing.T) {
 		defer u.closeAll()
 		n := &fakeNodes{urls: []string{"https://app-main.tail1234.ts.net"}}
 		var transitions int
-		o, _, _ := newTestOrchestratorOpts(t, cfg, u, n, []repos.Repo{processRepo(repoURL)}, func(o *Options) {
+		o, _, _ := newTestOrchestratorOpts(t, cfg, u, n, []projects.Project{processProject(repoURL)}, func(o *Options) {
 			o.OnTransition = func(store.Deployment) { transitions++ }
 		})
 		if _, err := o.Up(ctx, "app", "main", ""); err != nil {
@@ -1620,17 +1620,17 @@ func TestRedeployForcesRebuildAndReusesURL(t *testing.T) {
 
 	stateDir := t.TempDir()
 	repoURL := newSourceRepo(t, t.TempDir())
-	repo := processRepo(repoURL)
+	project := processProject(repoURL)
 	// One echo per build run, appended to a file in the checkout, so a forced
 	// rebuild is observable even though the commit did not change.
-	repo.Build = &spec.Build{Command: []string{"sh", "-c", "echo build >> build-count.txt"}}
+	project.Build = &spec.Build{Command: []string{"sh", "-c", "echo build >> build-count.txt"}}
 
 	cfg := &config.Config{StateDir: stateDir}
 	u := newFakeUnits()
 	defer u.closeAll()
 	url := "https://app-main.tail1234.ts.net"
 	n := &fakeNodes{urls: []string{url}}
-	o, _, pa := newTestOrchestrator(t, cfg, u, n, repo)
+	o, _, pa := newTestOrchestrator(t, cfg, u, n, project)
 
 	d1, err := o.Up(ctx, "app", "main", "")
 	if err != nil {
@@ -1676,14 +1676,14 @@ func TestRedeployAcceptsBuilding(t *testing.T) {
 
 	stateDir := t.TempDir()
 	repoURL := newSourceRepo(t, t.TempDir())
-	repo := processRepo(repoURL)
-	repo.Build = &spec.Build{Command: []string{"sh", "-c", "echo build >> build-count.txt"}}
+	project := processProject(repoURL)
+	project.Build = &spec.Build{Command: []string{"sh", "-c", "echo build >> build-count.txt"}}
 
 	cfg := &config.Config{StateDir: stateDir}
 	u := newFakeUnits()
 	defer u.closeAll()
 	n := &fakeNodes{urls: []string{"https://app-main.tail1234.ts.net"}}
-	o, st, _ := newTestOrchestrator(t, cfg, u, n, repo)
+	o, st, _ := newTestOrchestrator(t, cfg, u, n, project)
 
 	if _, err := o.Up(ctx, "app", "main", ""); err != nil {
 		t.Fatalf("Up: %v", err)
@@ -1725,12 +1725,12 @@ func TestRedeployRejectsConflictingStates(t *testing.T) {
 		t.Helper()
 		stateDir := t.TempDir()
 		repoURL := newSourceRepo(t, t.TempDir())
-		repo := processRepo(repoURL)
-		repo.Build = &spec.Build{Command: []string{"sh", "-c", "echo build >> build-count.txt"}}
+		project := processProject(repoURL)
+		project.Build = &spec.Build{Command: []string{"sh", "-c", "echo build >> build-count.txt"}}
 		cfg := &config.Config{StateDir: stateDir}
 		u := newFakeUnits()
 		n := &fakeNodes{urls: []string{"https://app-main.tail1234.ts.net"}}
-		o, st, _ := newTestOrchestrator(t, cfg, u, n, repo)
+		o, st, _ := newTestOrchestrator(t, cfg, u, n, project)
 		t.Cleanup(u.closeAll)
 		if _, err := o.Up(ctx, "app", "main", ""); err != nil {
 			t.Fatalf("Up: %v", err)
@@ -1785,7 +1785,7 @@ func TestRedeployRejectsConflictingStates(t *testing.T) {
 		cfg := &config.Config{StateDir: stateDir}
 		u := newFakeUnits()
 		defer u.closeAll()
-		o, _, _ := newTestOrchestrator(t, cfg, u, &fakeNodes{}, processRepo(newSourceRepo(t, t.TempDir())))
+		o, _, _ := newTestOrchestrator(t, cfg, u, &fakeNodes{}, processProject(newSourceRepo(t, t.TempDir())))
 
 		_, err := o.Redeploy(ctx, "never-deployed")
 		if !errors.Is(err, store.ErrNotFound) {
@@ -1807,7 +1807,7 @@ func TestDeleteRemovesRecordPortsAndNodeState(t *testing.T) {
 	u := newFakeUnits()
 	defer u.closeAll()
 	n := &fakeNodes{urls: []string{"https://app-main.tail1234.ts.net"}}
-	o, st, pa := newTestOrchestrator(t, cfg, u, n, processRepo(repoURL))
+	o, st, pa := newTestOrchestrator(t, cfg, u, n, processProject(repoURL))
 
 	d, err := o.Up(ctx, "app", "main", "")
 	if err != nil {
@@ -1849,7 +1849,7 @@ func TestDeleteRemovesRecordPortsAndNodeState(t *testing.T) {
 }
 
 // TestBuildLogWrittenWithCommandOutput pins the build-log contract: a fresh
-// build writes <buildsDir>/<repo>/<commit>/build.log with the command's output,
+// build writes <buildsDir>/<project>/<commit>/build.log with the command's output,
 // and reusing an existing .built marker does not touch that file.
 func TestBuildLogWrittenWithCommandOutput(t *testing.T) {
 	gitAvailable(t)
@@ -1857,13 +1857,13 @@ func TestBuildLogWrittenWithCommandOutput(t *testing.T) {
 
 	stateDir := t.TempDir()
 	repoURL := newSourceRepo(t, t.TempDir())
-	repo := processRepo(repoURL)
-	repo.Build = &spec.Build{Command: []string{"echo", "built-marker-output"}}
+	project := processProject(repoURL)
+	project.Build = &spec.Build{Command: []string{"echo", "built-marker-output"}}
 	cfg := &config.Config{StateDir: stateDir}
 	u := newFakeUnits()
 	defer u.closeAll()
 	n := &fakeNodes{urls: []string{"https://app-main.tail1234.ts.net"}}
-	o, _, _ := newTestOrchestrator(t, cfg, u, n, repo)
+	o, _, _ := newTestOrchestrator(t, cfg, u, n, project)
 
 	d, err := o.Up(ctx, "app", "main", "")
 	if err != nil {

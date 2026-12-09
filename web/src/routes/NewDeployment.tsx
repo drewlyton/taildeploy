@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronDownIcon, LoaderCircleIcon, PlusIcon, XIcon } from 'lucide-react'
 import { rootRoute } from './__root'
 import { api, errorMessage } from '../api/client'
-import { useRefs, useRepos } from '../api/queries'
+import { useRefs, useProjects } from '../api/queries'
 import type { CreateDeployment, Run } from '../api/types'
 import { argv, deriveName, nameError, ttlDays } from '../lib/format'
 import { cn } from '../lib/utils'
@@ -82,7 +82,7 @@ function envRowError(row: EnvRow, rows: EnvRow[]): string | undefined {
 
 /** The request's `run.env`, built from the rows that are fully filled in. Empty
  * rows, and any blank name or value, are left out rather than sent as an empty
- * string, so the repo's declared env still applies to everything unnamed. */
+ * string, so the project's declared env still applies to everything unnamed. */
 function envFromRows(rows: EnvRow[]): Record<string, string> | undefined {
   const env: Record<string, string> = {}
   let any = false
@@ -97,11 +97,11 @@ function envFromRows(rows: EnvRow[]): Record<string, string> | undefined {
 /**
  * The "create a new deployment" form.
  *
- * Only a repository is required. Everything else has a server-side fallback, so
+ * Only a project is required. Everything else has a server-side fallback, so
  * an empty field is a valid choice rather than an incomplete one: an empty
- * branch means the remote's default, empty commands mean the repo's configured
+ * branch means the remote's default, empty commands mean the project's configured
  * argv, an empty name means the deterministic derived name, and no environment
- * rows mean the repo's declared env. The form shows the derived name live so
+ * rows mean the project's declared env. The form shows the derived name live so
  * the user can see what the URL label will be before committing to it.
  *
  * `build.command` and `run.command` are argv arrays, never shell strings, so the
@@ -115,11 +115,11 @@ export function NewDeployment() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
 
-  const repos = useRepos()
-  const repoList = repos.data ?? []
+  const projects = useProjects()
+  const projectList = projects.data ?? []
 
-  const [repo, setRepo] = useState('')
-  const refs = useRefs(repo)
+  const [project, setProject] = useState('')
+  const refs = useRefs(project)
   const [branch, setBranch] = useState('')
   const [buildCommand, setBuildCommand] = useState('')
   const [startCommand, setStartCommand] = useState('')
@@ -158,14 +158,14 @@ export function NewDeployment() {
   // The preview mirrors internal/naming so what is shown here is what the
   // daemon will store. `default` is informational: its absence never blocks a
   // submission, it only makes the branch slug part of the preview.
-  const derived = deriveName(repo, branch, refs.data?.default)
+  const derived = deriveName(project, branch, refs.data?.default)
   const trimmedName = name.trim()
   // The name the site will actually get: what the user typed, or the derived
   // one. The collapsed trigger shows it, so the URL label stays visible while
   // the field that sets it is hidden.
   const effectiveName = trimmedName !== '' ? trimmedName : derived.name
   const nameErr = trimmedName === '' ? undefined : nameError(trimmedName)
-  const noRepos = repos.isSuccess && repoList.length === 0
+  const noProjects = projects.isSuccess && projectList.length === 0
 
   // The TTL is only read when the toggle is on; a persistent deployment sends
   // neither field. The same positive-integer rule the input hints at is
@@ -212,7 +212,7 @@ export function NewDeployment() {
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (
-      repo === '' ||
+      project === '' ||
       create.isPending ||
       nameErr !== undefined ||
       envInvalid ||
@@ -220,7 +220,7 @@ export function NewDeployment() {
     )
       return
 
-    const body: CreateDeployment = { repo, ephemeral }
+    const body: CreateDeployment = { project, ephemeral }
     if (branch !== '') body.branch = branch
     if (trimmedName !== '') body.name = trimmedName
     if (temporary && ttlDaysValue !== undefined) {
@@ -232,7 +232,7 @@ export function NewDeployment() {
     if (build !== undefined) body.build = { command: build }
 
     // `run.command` and `run.env` travel together: either may be omitted so the
-    // repo's configured value still applies, but when both are empty there is
+    // project's configured value still applies, but when both are empty there is
     // no `run` at all.
     const run: Run = {}
     const command = argv(startCommand)
@@ -245,7 +245,7 @@ export function NewDeployment() {
   }
 
   const submitDisabled =
-    repo === '' ||
+    project === '' ||
     create.isPending ||
     nameErr !== undefined ||
     envInvalid ||
@@ -258,54 +258,54 @@ export function NewDeployment() {
           <CardHeader>
             <CardTitle>New site</CardTitle>
             <CardDescription>
-              Build a repository at a ref and publish it as a node on the tailnet.
+              Build a project at a ref and publish it as a node on the tailnet.
             </CardDescription>
           </CardHeader>
 
           <CardContent className="flex flex-col gap-5">
-            {repos.isError && (
+            {projects.isError && (
               <Alert variant="destructive">
-                <AlertTitle>Could not load repositories</AlertTitle>
-                <AlertDescription>{errorMessage(repos.error)}</AlertDescription>
+                <AlertTitle>Could not load projects</AlertTitle>
+                <AlertDescription>{errorMessage(projects.error)}</AlertDescription>
               </Alert>
             )}
 
             <div className="flex flex-col gap-2">
-              <Label htmlFor="repo">Repository</Label>
+              <Label htmlFor="project">Project</Label>
               <Select
-                value={repo === '' ? null : repo}
-                disabled={repos.isPending}
+                value={project === '' ? null : project}
+                disabled={projects.isPending}
                 onValueChange={(value) => {
-                  setRepo(value ?? '')
-                  // The branch belongs to the old repo; drop it and let the
-                  // combobox remount (key={repo}) so its filter clears too.
+                  setProject(value ?? '')
+                  // The branch belongs to the old project; drop it and let the
+                  // combobox remount (key={project}) so its filter clears too.
                   setBranch('')
                 }}
               >
                 <SelectTrigger
-                  id="repo"
+                  id="project"
                   className="w-full"
-                  aria-describedby={noRepos ? 'repo-hint' : undefined}
+                  aria-describedby={noProjects ? 'project-hint' : undefined}
                 >
                   <SelectValue
                     placeholder={
-                      repos.isPending ? 'Loading repositories…' : 'Choose a repository'
+                      projects.isPending ? 'Loading projects…' : 'Choose a project'
                     }
                   />
                 </SelectTrigger>
                 <SelectContent>
-                  {repoList.map((r) => (
+                  {projectList.map((r) => (
                     <SelectItem key={r} value={r}>
                       {r}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
-              {noRepos && (
-                <p id="repo-hint" className="text-sm text-muted-foreground">
-                  No repositories are configured. Add a{' '}
-                  <code className="font-mono">[[repo]]</code> block to the daemon's
-                  config, then reload.
+              {noProjects && (
+                <p id="project-hint" className="text-sm text-muted-foreground">
+                  No projects are configured. Add one with{' '}
+                  <code className="font-mono">tailsite project add</code> or the API,
+                  then reload.
                 </p>
               )}
             </div>
@@ -322,24 +322,24 @@ export function NewDeployment() {
                 aria-describedby="branch-hint"
               >
                 <RefCombobox
-                  key={repo}
+                  key={project}
                   id="branch"
                   refs={refs.data?.refs ?? []}
                   defaultBranch={refs.data?.default}
                   value={branch}
                   onChange={setBranch}
                   loading={refs.isPending}
-                  disabled={repo === ''}
+                  disabled={project === ''}
                 />
               </div>
               <p id="branch-hint" className="text-sm text-muted-foreground">
                 Left empty, the remote's default branch is used, and the site is
-                named after the repository alone.
+                named after the project alone.
               </p>
             </div>
           </CardContent>
 
-          {/* Only the repository is required, and every field inside this
+          {/* Only the project is required, and every field inside this
               section has a server-side fallback. It is forced open while an
               inner field is invalid so a disabled Deploy never hides why. */}
           <Collapsible
@@ -366,7 +366,7 @@ export function NewDeployment() {
                 <span>Custom options</span>
                 <span className="text-xs font-normal text-muted-foreground">
                   {customCount === 0
-                    ? "The repository's own build, run, and environment are used."
+                    ? "The project's own build, run, and environment are used."
                     : `${customCount} value${customCount === 1 ? '' : 's'} you set.`}
                 </span>
               </span>
@@ -410,7 +410,7 @@ export function NewDeployment() {
                 />
                 <p id="build-hint" className="text-sm text-muted-foreground">
                   An argv, not a shell string: space-separated with one token per
-                  argument. Quoting and pipes do not work. Left empty, the repo's
+                  argument. Quoting and pipes do not work. Left empty, the project's
                   configured build is used.
                 </p>
               </div>
@@ -429,7 +429,7 @@ export function NewDeployment() {
                 />
                 <p id="start-hint" className="text-sm text-muted-foreground">
                   An argv, not a shell string: space-separated with one token per
-                  argument. Quoting and pipes do not work. Left empty, the repo's
+                  argument. Quoting and pipes do not work. Left empty, the project's
                   configured run command is used.
                 </p>
               </div>
@@ -524,7 +524,7 @@ export function NewDeployment() {
                   </div>
                 </div>
                 <p id="env-hint" className="text-sm text-muted-foreground">
-                  Left empty, the repo's configured environment is used. These values
+                  Left empty, the project's configured environment is used. These values
                   are not secret: they are stored with the site and read back by
                   the API.
                 </p>

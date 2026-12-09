@@ -1,7 +1,7 @@
 // Package fsutil holds the two filesystem primitives the state stores share:
 // an atomic, durable file write and a writable-directory check.
 //
-// Four stores (deployments, repos, builds, ports) and two callers (config,
+// Four stores (deployments, projects, builds, ports) and two callers (config,
 // preflight) each grew their own copy of the write-and-probe dance. This is
 // that dance once, so a fix to the fsync or rename ordering lands everywhere.
 package fsutil

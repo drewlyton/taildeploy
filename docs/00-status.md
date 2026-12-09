@@ -21,29 +21,32 @@ unused `[[service]]` config layer was deleted. See
 [09-decisions.md](09-decisions.md) ("One creation request; the record carries
 build and run").
 
-Config and repo data were then split: `tailsite.toml` is host and operator
-settings only, and `<state_dir>/repos.json` holds the repository list and its
-per-repo overrides, managed with `tailsite repo add|ls|rm` (`internal/repos`,
-atomic writes under the same lockfile scheme as `internal/store`). A create
-resolves the repo there and persists the repo URL in the record, so a redeploy
-survives the repo being removed. `config.Load` now rejects unknown keys. See
-[09-decisions.md](09-decisions.md) ("Host config in TOML; repositories in
-repos.json").
+Config and project data were then split: `tailsite.toml` is host and operator
+settings only, and `<state_dir>/projects.json` holds the project list and its
+per-project overrides, managed with `tailsite project add|ls|rm`
+(`internal/projects`, atomic writes under the same lockfile scheme as
+`internal/store`). A create resolves the project there and persists the repo URL
+in the record, so a redeploy survives the project being removed. `config.Load`
+now rejects unknown keys. See [09-decisions.md](09-decisions.md) ("Host config in
+TOML; projects in projects.json").
 
-The repo list then gained an API write surface — `POST`/`PUT`/`DELETE
-/api/repos` and `GET /api/repos/{repo}` — so a repository and its build/run
-overrides are added and edited from the UI instead of only the CLI and the
-file. It writes through the same atomic, lockfile-serialized `internal/repos`
-store, and a repo write is validated with the create path's rules, so an
-unrunnable override is refused when it is written. See
-[09-decisions.md](09-decisions.md) ("Repositories are managed over the API, not
-only the CLI and the file").
+The project list then gained an API write surface — `POST`/`PUT`/`DELETE
+/api/projects` and `GET /api/projects/{project}` — so a project and its build/run
+overrides are added and edited from the UI instead of only the CLI and the file.
+It writes through the same atomic, lockfile-serialized `internal/projects` store,
+and a project write is validated with the create path's rules, so an unrunnable
+override is refused when it is written. See [09-decisions.md](09-decisions.md)
+("Projects are managed over the API, not only the CLI and the file").
 
-**Not started: Projects as the primitive.** A refactor is designed that renames
-the top-level primitive from a *repo* to a **project** — one deployable target
-over a source, so a monorepo is several projects sharing one source — and gives
-a project the deployment's lifecycle defaults (ephemeral, temporary, ttl_days).
-Nothing below the port changes. See [11-projects.md](11-projects.md).
+**A project, not a repo, is the primitive, done.** `internal/projects` replaces
+`internal/repos`, `projects.json` replaces `repos.json`, the API serves
+`/api/projects`, the CLI is `tailsite project add|ls|rm`, and a deployment record
+and a create request name a `project`. Flat by design: one project is one
+deployable target, so a monorepo is several projects sharing one source. A
+project also carries the deployment's lifecycle defaults (ephemeral, temporary,
+`ttl_days`). The rename is hard — no compatibility shims. Nothing below the port
+changed. See [11-projects.md](11-projects.md) and the [09-decisions.md](09-decisions.md)
+entry of the same name.
 
 **Phase 3 — reconciler, done.** The daemon polls every tracked deployment on
 `poll_interval` (`git ls-remote`, build-then-swap, never taking down a working
@@ -59,7 +62,7 @@ Phase 3 entries in [09-decisions.md](09-decisions.md).
 
 **Phase 4 — UI, rebuilt and wired to the live API.** The React application is
 now TanStack Router + Tailwind CSS + shadcn/ui: a live deployments list, a
-create form with repo and searchable ref pickers and a derived-name preview,
+create form with project and searchable ref pickers and a derived-name preview,
 and a detail screen with the URL (copy/open), the actions, and streaming build
 and application logs. The stack decision is recorded in
 [09-decisions.md](09-decisions.md); [06-ui.md](06-ui.md) describes what was built.
@@ -93,7 +96,7 @@ Dark mode stays OS-driven and there is no user menu. See
 
 **The Sites screen is a card grid.** The home list is a responsive grid of cards
 (one column on narrow screens, two from `lg`): the name with the state badge at
-the right of that same line, a repository badge (and the commit, when the branch
+the right of that same line, a project badge (and the commit, when the branch
 line carries the ref), a branch line in monospace with the age on its right,
 then, below the rule, the URL on the left and a **Visit** button on the right. A
 failed site keeps its error on the card and a temporary one keeps its countdown,
@@ -103,12 +106,12 @@ shape. The state badge has no minimum width any more, so it hugs its label. A
 card is exactly two links: the block above the rule opens the site's own screen,
 and the strip below it opens the deployed URL in a new tab.
 
-**The create form now leads with its default path.** Repository and Branch stay
+**The create form now leads with its default path.** Project and Branch stay
 visible; the build and start commands, the environment rows, the name override,
 and the ephemeral/temporary toggles moved behind one closed-by-default **Custom
 options** `Collapsible` (`npx shadcn@latest add collapsible -y -o`). Only a
-repository is required and every revealed field has a server-side fallback, so
-repo + branch + Deploy is a complete request. The closed trigger still shows
+project is required and every revealed field has a server-side fallback, so
+project + branch + Deploy is a complete request. The closed trigger still shows
 the name the site will get — the URL label — and counts the non-default values
 inside, so collapsing hides neither the label nor a value the user set; the
 section is forced open while an inner field is invalid, and a close request is
@@ -126,7 +129,7 @@ toasts are Base UI's Toast, above the router") and [06-ui.md](06-ui.md).
 
 **The first real tailnet run — done, including the rebuilt UI.** With a real
 auth key and a real node, three deployments of one internal repository were
-driven entirely from the browser: create (repo, searchable ref, argv commands,
+driven entirely from the browser: create (project, searchable ref, argv commands,
 env, ephemeral), watch `building → live` over `/api/events`, open the URL from a
 second device, stream both logs, redeploy, stop, delete, and recreate. The
 second device reached every node URL and the daemon's own UI. Two things only a
@@ -137,7 +140,7 @@ every node carried the applied tag `tag:dev-preview`.
 A preview's panel is now built in **development mode** (see
 [09-decisions.md](09-decisions.md), "A preview serves a development build of the
 panel"), so a preview behaves like a local `devcontrol` rather than like
-production. The mode is a per-repo `repos.json` build setting.
+production. The mode is a per-project `projects.json` build setting.
 
 Two record-keeping bugs surfaced on that run and are fixed: the record keeps the
 tag the node actually applied (not only the configured one), and a reused
@@ -191,9 +194,9 @@ temporary deployment expires...", "Reboot: an enabled daemon recovers...").
 | Architecture validated end to end | `hack/spike/`, numbers in [10-spikes.md](10-spikes.md). |
 | `internal/naming` | Written and tested. 4893 real branch names, zero collisions. |
 | `internal/config` | TOML **host** settings, defaults, strict parsing (unknown keys rejected), validation. |
-| `internal/repos` | The repository list: `<state_dir>/repos.json`, atomic writes under a lockfile, add/update/get/list/remove. |
+| `internal/projects` | The project list: `<state_dir>/projects.json`, atomic writes under a lockfile, add/update/get/list/remove. |
 | `internal/spec` | The shared `Build`/`Run` value types and the one merge (`MergeBuild`/`MergeRun`) that layers them (leaf). |
-| `internal/store` | Deployment records (including repo URL, build/run/ephemeral, temporary/ttl_days/expires_at), atomic writes, terminal-state authority. |
+| `internal/store` | Deployment records (including project URL, build/run/ephemeral, temporary/ttl_days/expires_at), atomic writes, terminal-state authority. |
 | `internal/deploy` | The one creation receiver: request → resolved branch/name/ports → `building` record. |
 | `internal/fsutil` | The one atomic file write and the writable-dir check the state stores share. |
 | `internal/ports` | A stable contiguous block per deployment, persisted. |
@@ -202,14 +205,14 @@ temporary deployment expires...", "Reboot: an enabled daemon recovers...").
 | `internal/units` | Transient systemd control, the readiness probe, and listener discovery. |
 | `internal/nodes` | Node lifecycle; reads the URL and the applied tags from the journal. |
 | `internal/reconcile` | The one "make it live" path: build, node, app, probe, live. Plus the poll loop (`Converge`), the TTL reaper (`StopExpired`), crash recovery (`Recover`), the explicit revival (`BeginResume`/`Resume`), and the per-name `Loop`. |
-| `cmd/tailsite` | `build`, `up`, `down`, `resume`, `ls`, `open`, `repo` (`add`/`ls`/`rm`), `service` (`install`/`uninstall`), and `serve` (the daemon on its own node), with a Linger/tssp preflight. |
-| `hack/e2e/` | The fixture repo and the driver. Verified: a real node, reached from a second device. Offline mode (stub node) exercises the whole path against real systemd. |
+| `cmd/tailsite` | `build`, `up`, `down`, `resume`, `ls`, `open`, `project` (`add`/`ls`/`rm`), `service` (`install`/`uninstall`), and `serve` (the daemon on its own node), with a Linger/tssp preflight. |
+| `hack/e2e/` | The fixture project and the driver. Verified: a real node, reached from a second device. Offline mode (stub node) exercises the whole path against real systemd. |
 | `internal/web` + `web/` | The embedded SPA, served at the daemon; the Vite dev server is reverse-proxied under `-tags dev`. The screens are wired to the live API: list, create, detail (TanStack Router + Tailwind + shadcn/ui, base-nova over Base UI), including the temporary/expiry toggle and the resume/redeploy/restart/stop/delete actions. |
-| `internal/api` | The JSON and SSE contract in [05-api.md](05-api.md), plus async create/redeploy/resume, repo management (`POST`/`PUT`/`DELETE /repos`, `GET /repos/{repo}`), identity gating, and lock-free log streaming. |
+| `internal/api` | The JSON and SSE contract in [05-api.md](05-api.md), plus async create/redeploy/resume, project management (`POST`/`PUT`/`DELETE /projects`, `GET /projects/{project}`), identity gating, and lock-free log streaming. |
 | `internal/events` | The one best-effort SSE fan-out hub; slow subscribers dropped, never blocking. |
 | `internal/jobs` | The per-name serialized job runner behind async create/redeploy/resume. |
 | the daemon's own node | `tailsite serve` starts its own node through `internal/nodes`, reads its URL once, serves API + UI, and shuts down gracefully leaving deployments running. |
-| `hack/e2e/run-api.sh` | The curl-driven Phase 2 harness: create and manage deployments, list repos and refs, live state watching over SSE, log streaming, and deployments surviving the daemon. |
+| `hack/e2e/run-api.sh` | The curl-driven Phase 2 harness: create and manage deployments, list projects and refs, live state watching over SSE, log streaming, and deployments surviving the daemon. |
 | `hack/e2e/run-poll.sh` | The Phase 3 harness: a poll swap that keeps the URL, a failed build that leaves the release up, and a mid-build kill that recovery converges. |
 
 ## Not started

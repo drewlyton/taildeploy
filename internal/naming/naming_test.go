@@ -28,7 +28,7 @@ func TestSlug(t *testing.T) {
 }
 
 func TestNodeName(t *testing.T) {
-	for _, tc := range []struct{ repo, ref, want string }{
+	for _, tc := range []struct{ project, ref, want string }{
 		{"corp", "main", "corp-main"},
 		{"corp", "refs/heads/main", "corp-main"},
 		{"corp", "refs/tags/v1.2.3", "corp-v1-2-3"},
@@ -38,8 +38,8 @@ func TestNodeName(t *testing.T) {
 		{"", "", "tailsite"},
 		{"///", "...", "tailsite"},
 	} {
-		if got := NodeName(tc.repo, tc.ref); got != tc.want {
-			t.Errorf("NodeName(%q, %q) = %q, want %q", tc.repo, tc.ref, got, tc.want)
+		if got := NodeName(tc.project, tc.ref); got != tc.want {
+			t.Errorf("NodeName(%q, %q) = %q, want %q", tc.project, tc.ref, got, tc.want)
 		}
 	}
 }
@@ -53,21 +53,21 @@ func TestNodeNameIsStableAndValid(t *testing.T) {
 		t.Fatalf("normalized and raw ref disagree: %q vs %q", a, b)
 	}
 
-	for _, tc := range []struct{ repo, ref string }{
+	for _, tc := range []struct{ project, ref string }{
 		{"corp", "main"},
 		{"corp", "dependabot/go_modules/go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp-1.43.0"},
 		{"design-prototypes", "19459-syspolicy-add-the-ability-to-read-string-arrays-from-system-configuration"},
 		{"rep", "a-very-long-branch-name-that-goes-on-and-on-and-on-and-on-and-on-and-on-and-on"},
 	} {
-		got := NodeName(tc.repo, tc.ref)
+		got := NodeName(tc.project, tc.ref)
 		if len(got) > MaxLabelLen {
-			t.Errorf("NodeName(%q, %q) = %q, %d chars, exceeds %d", tc.repo, tc.ref, got, len(got), MaxLabelLen)
+			t.Errorf("NodeName(%q, %q) = %q, %d chars, exceeds %d", tc.project, tc.ref, got, len(got), MaxLabelLen)
 		}
 		if got != Slug(got) {
-			t.Errorf("NodeName(%q, %q) = %q is not label-safe", tc.repo, tc.ref, got)
+			t.Errorf("NodeName(%q, %q) = %q is not label-safe", tc.project, tc.ref, got)
 		}
-		if again := NodeName(tc.repo, tc.ref); again != got {
-			t.Errorf("NodeName(%q, %q) is not deterministic: %q then %q", tc.repo, tc.ref, got, again)
+		if again := NodeName(tc.project, tc.ref); again != got {
+			t.Errorf("NodeName(%q, %q) is not deterministic: %q then %q", tc.project, tc.ref, got, again)
 		}
 	}
 }
@@ -97,7 +97,7 @@ func TestValidateName(t *testing.T) {
 		wantErr string // substring; "" means valid
 	}{
 		{"clean label", "myapp-feature-x", ""},
-		{"bare repo", "myapp", ""},
+		{"bare project", "myapp", ""},
 		{"empty", "", "empty"},
 		{"reserved ui", "ui", "reserved"},
 		{"uppercase", "MyApp", "clean label"},

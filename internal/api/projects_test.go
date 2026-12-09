@@ -10,19 +10,19 @@ import (
 	"testing"
 )
 
-// TestRepoRefsDefaultBranch drives GET /repos/{repo}/refs at the handler seam
+// TestProjectRefsDefaultBranch drives GET /projects/{project}/refs at the handler seam
 // (the wire contract). It asserts the default branch is reported alongside the
 // heads, is empty and non-fatal for a remote with no HEAD branch, that refs is
 // never null, and that the error mapping is unchanged.
-func TestRepoRefsDefaultBranch(t *testing.T) {
+func TestProjectRefsDefaultBranch(t *testing.T) {
 	gitAvailable(t)
 	parent := t.TempDir()
 
-	// A real source repo with one commit on "main" and one extra branch.
+	// A real source project with one commit on "main" and one extra branch.
 	mainRepo := newSourceRepo(t, parent)
 	runGit(t, mainRepo, "branch", "feature/x")
 
-	// A real but empty repo: no commits, so no HEAD branch.
+	// A real but empty project: no commits, so no HEAD branch.
 	emptyRepo := filepath.Join(parent, "empty")
 	if err := os.MkdirAll(emptyRepo, 0o755); err != nil {
 		t.Fatal(err)
@@ -30,11 +30,11 @@ func TestRepoRefsDefaultBranch(t *testing.T) {
 	runGit(t, emptyRepo, "init", "-q")
 
 	// A path that is not a repository at all, so the remote read fails.
-	missingRepo := filepath.Join(parent, "no", "such", "repo")
+	missingRepo := filepath.Join(parent, "no", "such", "project")
 
 	cases := []struct {
 		name        string
-		url         string // "" leaves the repo unconfigured
+		url         string // "" leaves the project unconfigured
 		target      string // request path
 		wantStatus  int
 		wantDefault string
@@ -44,7 +44,7 @@ func TestRepoRefsDefaultBranch(t *testing.T) {
 		{
 			name:        "refs and default both present",
 			url:         mainRepo,
-			target:      "/repos/app/refs",
+			target:      "/projects/app/refs",
 			wantStatus:  http.StatusOK,
 			wantDefault: "main",
 			wantRefs:    []string{"main", "feature/x"},
@@ -52,23 +52,23 @@ func TestRepoRefsDefaultBranch(t *testing.T) {
 		{
 			name:        "empty remote has an empty default and empty refs",
 			url:         emptyRepo,
-			target:      "/repos/app/refs",
+			target:      "/projects/app/refs",
 			wantStatus:  http.StatusOK,
 			wantDefault: "",
 			wantRefs:    []string{},
 		},
 		{
-			name:       "unknown repo is 404",
+			name:       "unknown project is 404",
 			url:        mainRepo,
-			target:     "/repos/nope/refs",
+			target:     "/projects/nope/refs",
 			wantStatus: http.StatusNotFound,
 		},
 		{
 			name:       "remote read failure is 500 and leaks neither URL nor path",
 			url:        missingRepo,
-			target:     "/repos/app/refs",
+			target:     "/projects/app/refs",
 			wantStatus: http.StatusInternalServerError,
-			wantNoLeak: "no/such/repo",
+			wantNoLeak: "no/such/project",
 		},
 	}
 
@@ -76,7 +76,7 @@ func TestRepoRefsDefaultBranch(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			at := newTestAPI(t, nil)
 			if tc.url != "" {
-				addRepo(t, at, processRepo(tc.url))
+				addProject(t, at, processProject(tc.url))
 			}
 
 			rr := doRequest(t, at.a.Handler(), "GET", tc.target, "", nil)

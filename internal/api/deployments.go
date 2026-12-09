@@ -13,7 +13,7 @@ import (
 )
 
 type createRequest struct {
-	Repo      string     `json:"repo"`
+	Project   string     `json:"project"`
 	Branch    string     `json:"branch"`
 	Name      string     `json:"name"`
 	Ephemeral *bool      `json:"ephemeral"`
@@ -56,7 +56,7 @@ func (a *API) handleGetDeployment(w http.ResponseWriter, r *http.Request) {
 // handleCreateDeployment answers POST /deployments. Every step before the 201
 // is synchronous and none of it is a build: it delegates to the one creation
 // receiver (deploy.Create), which resolves the branch (default when omitted),
-// derives the name, merges the requested build/run over the repo's fallback,
+// derives the name, merges the requested build/run over the project's fallback,
 // resolves the ref (one ls-remote), allocates the stable port block, and writes
 // a building record. The build itself is dispatched afterwards and the response
 // does not wait for it.
@@ -68,7 +68,7 @@ func (a *API) handleCreateDeployment(w http.ResponseWriter, r *http.Request) {
 	}
 
 	rec, err := a.deployer.Create(r.Context(), deploy.Request{
-		Repo:      req.Repo,
+		Project:   req.Project,
 		Branch:    req.Branch,
 		Name:      req.Name,
 		Ephemeral: req.Ephemeral,
@@ -95,7 +95,7 @@ func (a *API) handleCreateDeployment(w http.ResponseWriter, r *http.Request) {
 	ctx := context.Background()
 	go func() {
 		_ = a.jobs.Run(rec.Name, func() error {
-			_, err := a.upFn(ctx, rec.Repo, rec.Ref, rec.Name)
+			_, err := a.upFn(ctx, rec.Project, rec.Ref, rec.Name)
 			return err
 		})
 	}()
@@ -106,9 +106,9 @@ func (a *API) handleCreateDeployment(w http.ResponseWriter, r *http.Request) {
 // classify (a 500, logged not shipped).
 func mapCreateError(err error) error {
 	switch {
-	case errors.Is(err, deploy.ErrRepoRequired):
-		return errBadRequestf("repo is required")
-	case errors.Is(err, deploy.ErrUnknownRepo):
+	case errors.Is(err, deploy.ErrProjectRequired):
+		return errBadRequestf("project is required")
+	case errors.Is(err, deploy.ErrUnknownProject):
 		return errNotFoundf("%v", err)
 	case errors.Is(err, deploy.ErrNameInUse):
 		return errConflictf("%v", err)

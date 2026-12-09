@@ -22,8 +22,8 @@ import (
 	"github.com/drewlyton/tailsite/internal/jobs"
 	"github.com/drewlyton/tailsite/internal/nodes"
 	"github.com/drewlyton/tailsite/internal/ports"
+	"github.com/drewlyton/tailsite/internal/projects"
 	"github.com/drewlyton/tailsite/internal/reconcile"
-	"github.com/drewlyton/tailsite/internal/repos"
 	"github.com/drewlyton/tailsite/internal/spec"
 	"github.com/drewlyton/tailsite/internal/store"
 	"github.com/drewlyton/tailsite/internal/units"
@@ -212,7 +212,7 @@ type apiTest struct {
 	a        *API
 	st       *store.Store
 	pa       *ports.Allocator
-	rs       *repos.Store
+	rs       *projects.Store
 	hub      *events.Hub
 	units    *fakeUnits
 	nodes    *fakeNodes
@@ -242,7 +242,7 @@ func newTestAPI(t *testing.T, mutate func(*Options)) *apiTest {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rs, err := repos.Open(stateDir)
+	rs, err := projects.Open(stateDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +253,7 @@ func newTestAPI(t *testing.T, mutate func(*Options)) *apiTest {
 	// Wire the orchestrator's transitions into the hub the API serves, as serve
 	// does, so the SSE side of a state write is exercised too.
 	orch := reconcile.New(reconcile.Options{
-		Config: cfg, Store: st, Ports: pa, Repos: rs, Units: u, Nodes: n,
+		Config: cfg, Store: st, Ports: pa, Projects: rs, Units: u, Nodes: n,
 		OnTransition: func(d store.Deployment) {
 			hub.Transition(d.Name, string(d.State), d.URL, d.Commit, d.UpdatedAt)
 		},
@@ -262,15 +262,15 @@ func newTestAPI(t *testing.T, mutate func(*Options)) *apiTest {
 	logBuf := &syncBuffer{}
 
 	opts := Options{
-		Config: cfg,
-		Store:  st,
-		Ports:  pa,
-		Repos:  rs,
-		Orch:   orch,
-		Units:  u,
-		Hub:    hub,
-		Jobs:   runner,
-		Now:    func() time.Time { return fixedTime },
+		Config:   cfg,
+		Store:    st,
+		Ports:    pa,
+		Projects: rs,
+		Orch:     orch,
+		Units:    u,
+		Hub:      hub,
+		Jobs:     runner,
+		Now:      func() time.Time { return fixedTime },
 		Logf: func(format string, a ...any) {
 			fmt.Fprintf(logBuf, format, a...)
 			fmt.Fprintln(logBuf)
@@ -371,54 +371,54 @@ func runGit(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// newSourceRepo creates a real source repo with one commit on "main" and
+// newSourceRepo creates a real source project with one commit on "main" and
 // returns its path, so real Resolve/RemoteHeads/DefaultBranch can be exercised.
 func newSourceRepo(t *testing.T, parent string) string {
 	t.Helper()
-	repo := filepath.Join(parent, "src")
-	if err := os.MkdirAll(repo, 0o755); err != nil {
+	project := filepath.Join(parent, "src")
+	if err := os.MkdirAll(project, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	runGit(t, repo, "init", "-q")
-	runGit(t, repo, "config", "user.email", "test@example.invalid")
-	runGit(t, repo, "config", "user.name", "test")
-	if err := os.WriteFile(filepath.Join(repo, "app.txt"), []byte("hello\n"), 0o644); err != nil {
+	runGit(t, project, "init", "-q")
+	runGit(t, project, "config", "user.email", "test@example.invalid")
+	runGit(t, project, "config", "user.name", "test")
+	if err := os.WriteFile(filepath.Join(project, "app.txt"), []byte("hello\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	runGit(t, repo, "add", "app.txt")
-	runGit(t, repo, "commit", "-q", "-m", "one")
-	runGit(t, repo, "branch", "-M", "main")
-	return repo
+	runGit(t, project, "add", "app.txt")
+	runGit(t, project, "commit", "-q", "-m", "one")
+	runGit(t, project, "branch", "-M", "main")
+	return project
 }
 
-// processRepo is a hand-built process repo for repos.json in API tests.
-func processRepo(url string) repos.Repo {
-	return repos.Repo{
+// processProject is a hand-built process project for projects.json in API tests.
+func processProject(url string) projects.Project {
+	return projects.Project{
 		Name: "app",
 		URL:  url,
 		Run:  &spec.Run{Command: []string{"true"}, Ports: 1},
 	}
 }
 
-// addRepo adds a repo to the test API's repos.json.
-func addRepo(t *testing.T, at *apiTest, r repos.Repo) {
+// addProject adds a project to the test API's projects.json.
+func addProject(t *testing.T, at *apiTest, r projects.Project) {
 	t.Helper()
 	if err := at.rs.Add(r); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// addRepoNamed adds a deployable repo under an explicit name.
-func addRepoNamed(t *testing.T, at *apiTest, name, url string) {
+// addProjectNamed adds a deployable project under an explicit name.
+func addProjectNamed(t *testing.T, at *apiTest, name, url string) {
 	t.Helper()
-	addRepo(t, at, repos.Repo{Name: name, URL: url, Run: &spec.Run{Command: []string{"true"}, Ports: 1}})
+	addProject(t, at, projects.Project{Name: name, URL: url, Run: &spec.Run{Command: []string{"true"}, Ports: 1}})
 }
 
 // liveProcessRecord is a ready-to-seed live deployment record.
 func liveProcessRecord(name string) store.Deployment {
 	return store.Deployment{
 		Name:      name,
-		Repo:      "app",
+		Project:   "app",
 		Ref:       "main",
 		Commit:    "0123456789abcdef0123456789abcdef01234567",
 		State:     store.StateLive,

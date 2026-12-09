@@ -4,7 +4,7 @@
 # Runs `tailsite serve`, then drives every endpoint in docs/05-api.md against
 # real systemd with only tssp replaced in offline mode (TAILSITE_E2E_STUB=1):
 #
-#   health, repos, refs, deployments (empty list), async create (201 with
+#   health, projects, refs, deployments (empty list), async create (201 with
 #   "building" before the build finishes), watching a deployment move
 #   building -> starting -> live both by polling and over /api/events, the URL
 #   read from the node (never computed), local proof of life on the allocated
@@ -178,9 +178,9 @@ sed -e "s|@STATE_DIR@|$STATEROOT|g" \
   -e "s|@AUTH_KEY_FILE@|$TAILSITE_AUTH_KEY_FILE|g" \
   "$HERE/tailsite.toml" > "$CONFIG"
 
-# The repository list is daemon data, not config: write the fixture repo's
-# entry to <state_dir>/repos.json.
-bash "$HERE/write-repos.sh" "$STATEROOT" "file://$REPO_GIT"
+# The project list is daemon data, not config: write the fixture project's
+# entry to <state_dir>/projects.json.
+bash "$HERE/write-projects.sh" "$STATEROOT" "file://$REPO_GIT"
 
 # -- serve ------------------------------------------------------------------
 log "tailsite serve (API on $BASE)"
@@ -195,19 +195,19 @@ UI_URL="$(grep -Eo 'https?://[^[:space:]]+' "$STATE/serve.log" | tail -1)"
 log "daemon UI URL: $UI_URL"
 
 # -- read-only endpoints -----------------------------------------------------
-log "GET /api/repos"
-REPOS="$(curl -fsS "$BASE/api/repos")"
-grep -q '"repos"' <<<"$REPOS" || die "GET /api/repos missing \"repos\" key"
-grep -q '"fixture"' <<<"$REPOS" || die "GET /api/repos missing the fixture repo"
-log "GET /api/repos OK: $REPOS"
+log "GET /api/projects"
+PROJECTS="$(curl -fsS "$BASE/api/projects")"
+grep -q '"projects"' <<<"$PROJECTS" || die "GET /api/projects missing \"projects\" key"
+grep -q '"fixture"' <<<"$PROJECTS" || die "GET /api/projects missing the fixture project"
+log "GET /api/projects OK: $PROJECTS"
 
-log "GET /api/repos/fixture/refs"
-curl -fsS -o "$STATE/refs.json" "$BASE/api/repos/fixture/refs"
+log "GET /api/projects/fixture/refs"
+curl -fsS -o "$STATE/refs.json" "$BASE/api/projects/fixture/refs"
 grep -q '"main"' "$STATE/refs.json" || die "refs missing main"
 grep -q '"feature/x"' "$STATE/refs.json" || die "refs missing feature/x"
 node -e 'const fs=require("fs"); const o=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); if(!Array.isArray(o.refs)) process.exit(1);' \
   "$STATE/refs.json" || die "refs is not a JSON array (never null)"
-log "GET /api/repos/fixture/refs OK (main + feature/x, a JSON array)"
+log "GET /api/projects/fixture/refs OK (main + feature/x, a JSON array)"
 
 log "GET /api/deployments (empty)"
 curl -fsS -o "$STATE/deployments-empty.json" "$BASE/api/deployments"
@@ -221,10 +221,10 @@ curl -sN "$BASE/api/events" >"$STATE/events.log" 2>&1 &
 EVENTS_PID=$!
 
 # -- async create -------------------------------------------------------------
-log "POST /api/deployments {\"repo\":\"fixture\",\"branch\":\"feature/x\"}"
+log "POST /api/deployments {\"project\":\"fixture\",\"branch\":\"feature/x\"}"
 CREATE_STATUS="$(curl -sS -o "$STATE/create.json" -w '%{http_code}' \
   -X POST -H 'Content-Type: application/json' \
-  -d '{"repo":"fixture","branch":"feature/x"}' "$BASE/api/deployments")"
+  -d '{"project":"fixture","branch":"feature/x"}' "$BASE/api/deployments")"
 [[ "$CREATE_STATUS" == 201 ]] || die "POST /api/deployments returned $CREATE_STATUS, want 201"
 grep -q '"state":"building"' "$STATE/create.json" ||
   die "201 response did not carry \"state\":\"building\" (the build must not have started yet)"
@@ -352,10 +352,10 @@ grep -q '"authenticated":false' <<<"$ME" ||
 log "GET /api/me OK (authenticated=false)"
 
 # -- deployments survive the daemon (docs/12 @6) ------------------------------
-log "POST /api/deployments {\"repo\":\"fixture\"} (default branch, fresh live deployment)"
+log "POST /api/deployments {\"project\":\"fixture\"} (default branch, fresh live deployment)"
 MAIN_STATUS="$(curl -sS -o "$STATE/create-main.json" -w '%{http_code}' \
   -X POST -H 'Content-Type: application/json' \
-  -d '{"repo":"fixture"}' "$BASE/api/deployments")"
+  -d '{"project":"fixture"}' "$BASE/api/deployments")"
 [[ "$MAIN_STATUS" == 201 ]] || die "POST /api/deployments (default branch) returned $MAIN_STATUS, want 201"
 MAIN_NAME="$(json_field "$STATE/create-main.json" name)"
 [[ "$MAIN_NAME" == "fixture" ]] || die "derived name is $MAIN_NAME, want fixture (the repo alone on its default branch)"

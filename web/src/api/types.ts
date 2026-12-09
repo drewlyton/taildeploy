@@ -2,7 +2,7 @@
 
 export type State = 'building' | 'starting' | 'live' | 'failed' | 'stopped'
 
-/** How a repository becomes a release. Both commands are argv arrays, never
+/** How a project's source becomes a release. Both commands are argv arrays, never
  * shell strings. */
 export interface Build {
   command?: string[]
@@ -15,7 +15,7 @@ export interface Run {
   ports?: number
   health?: string
   /** Non-secret environment written into the application unit as
-   * `Environment=`, merged key by key with the repo's declared env (the request
+   * `Environment=`, merged key by key with the project's declared env (the request
    * wins). Values are visible in this record and in `systemctl show`, so
    * secrets belong in the deployment's env file instead. */
   env?: Record<string, string>
@@ -23,7 +23,7 @@ export interface Run {
 
 export interface Deployment {
   name: string
-  repo: string
+  project: string
   ref: string
   commit: string
   build: Build
@@ -52,12 +52,12 @@ export interface Deployment {
   built_at: string
 }
 
-/** The body of POST /api/deployments. Only repo is required: the build and
- * start commands fall back to the repo's configured defaults, the branch to
- * the repo's default branch, ephemeral to true, and temporary to false. A
+/** The body of POST /api/deployments. Only project is required: the build and
+ * start commands fall back to the project's configured defaults, the branch to
+ * the project's default branch, ephemeral to true, and temporary to false. A
  * temporary deployment's ttl_days defaults to 7 when it is omitted. */
 export interface CreateDeployment {
-  repo: string
+  project: string
   branch?: string
   name?: string
   ephemeral?: boolean
@@ -70,7 +70,7 @@ export interface CreateDeployment {
   run?: Run
 }
 
-/** GET /api/repos/{repo}/refs. `default` is the remote's default branch when
+/** GET /api/projects/{project}/refs. `default` is the remote's default branch when
  * the daemon reports it; it is optional because that endpoint may be older than
  * this client, and the form must not block on it. */
 export interface RefsResponse {

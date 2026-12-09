@@ -7,25 +7,25 @@ import (
 	"time"
 
 	"github.com/drewlyton/tailsite/internal/config"
-	"github.com/drewlyton/tailsite/internal/repos"
+	"github.com/drewlyton/tailsite/internal/projects"
 	"github.com/drewlyton/tailsite/internal/spec"
 	"github.com/drewlyton/tailsite/internal/store"
 )
 
-// recoverFixture builds an orchestrator over a real (temporary) source repo and
-// the injectable fakes, plus the repo's HEAD so a test can seed a record that
+// recoverFixture builds an orchestrator over a real (temporary) source project and
+// the injectable fakes, plus the project's HEAD so a test can seed a record that
 // matches what up will resolve.
-func recoverFixture(t *testing.T, repo repos.Repo) (*Orchestrator, *store.Store, *fakeUnits, *fakeNodes, string, string) {
+func recoverFixture(t *testing.T, project projects.Project) (*Orchestrator, *store.Store, *fakeUnits, *fakeNodes, string, string) {
 	t.Helper()
 	gitAvailable(t)
 	stateDir := t.TempDir()
 	repoURL := newSourceRepo(t, t.TempDir())
-	repo.URL = repoURL
+	project.URL = repoURL
 	cfg := &config.Config{StateDir: stateDir}
 	u := newFakeUnits()
 	t.Cleanup(u.closeAll)
 	n := &fakeNodes{active: true, urls: []string{"https://app-main.tail1234.ts.net"}}
-	o, st, _ := newTestOrchestrator(t, cfg, u, n, repo)
+	o, st, _ := newTestOrchestrator(t, cfg, u, n, project)
 	return o, st, u, n, repoURL, runGit(t, repoURL, "rev-parse", "HEAD")
 }
 
@@ -52,7 +52,7 @@ func seedRecord(t *testing.T, st *store.Store, d store.Deployment) {
 func trackedRecord(name, commit string, state store.State) store.Deployment {
 	return store.Deployment{
 		Name:    name,
-		Repo:    "app",
+		Project: "app",
 		Ref:     "main",
 		Commit:  commit,
 		State:   state,
@@ -70,7 +70,7 @@ func trackedRecord(name, commit string, state store.State) store.Deployment {
 // in-flight branch and start the deployment again, which this test catches.
 func TestRecoverNeverRevivesTerminalStates(t *testing.T) {
 	ctx := context.Background()
-	o, st, u, n, _, commit := recoverFixture(t, processRepo(""))
+	o, st, u, n, _, commit := recoverFixture(t, processProject(""))
 
 	for _, state := range []store.State{store.StateStopped, store.StateFailed} {
 		name := "app-" + string(state)
@@ -108,7 +108,7 @@ func TestRecoverNeverRevivesTerminalStates(t *testing.T) {
 // live-but-dead, which this test catches.
 func TestRecoverStartsLiveWithInactiveApp(t *testing.T) {
 	ctx := context.Background()
-	o, st, u, _, _, commit := recoverFixture(t, processRepo(""))
+	o, st, u, _, _, commit := recoverFixture(t, processProject(""))
 
 	seedRecord(t, st, trackedRecord("app-main", commit, store.StateLive))
 	// the app unit is not active
@@ -135,7 +135,7 @@ func TestRecoverStartsLiveWithInactiveApp(t *testing.T) {
 // re-up, which this test catches.
 func TestRecoverLeavesActiveLiveAlone(t *testing.T) {
 	ctx := context.Background()
-	o, st, u, n, _, commit := recoverFixture(t, processRepo(""))
+	o, st, u, n, _, commit := recoverFixture(t, processProject(""))
 
 	seedRecord(t, st, trackedRecord("app-main", commit, store.StateLive))
 	u.activeUnits[appUnit("app-main")] = true
@@ -166,7 +166,7 @@ func TestRecoverLeavesActiveLiveAlone(t *testing.T) {
 // stay building/starting, which this test catches.
 func TestRecoverMarksStaleInFlightStopped(t *testing.T) {
 	ctx := context.Background()
-	o, st, u, n, _, commit := recoverFixture(t, processRepo(""))
+	o, st, u, n, _, commit := recoverFixture(t, processProject(""))
 
 	for _, state := range []store.State{store.StateBuilding, store.StateStarting} {
 		seedRecord(t, st, trackedRecord("app-"+string(state), commit, state))
@@ -213,7 +213,7 @@ func TestRecoverMarksStaleInFlightStopped(t *testing.T) {
 // record no longer describes.
 func TestRecoverResumesActiveInFlight(t *testing.T) {
 	ctx := context.Background()
-	o, st, u, _, _, commit := recoverFixture(t, processRepo(""))
+	o, st, u, _, _, commit := recoverFixture(t, processProject(""))
 
 	seedRecord(t, st, trackedRecord("app-main", commit, store.StateStarting))
 	u.activeUnits[appUnit("app-main")] = true
@@ -235,13 +235,13 @@ func TestRecoverResumesActiveInFlight(t *testing.T) {
 }
 
 // TestRecoverUsesRecordScripts pins that recovery reads the deployment's own
-// build/run from the record, not the repo's configured fallback: the record is
+// build/run from the record, not the project's configured fallback: the record is
 // what a restart must reproduce.
 func TestRecoverUsesRecordScripts(t *testing.T) {
 	ctx := context.Background()
-	repo := processRepo("")
-	repo.Run.Command = []string{"echo", "config-run"}
-	o, st, u, _, _, commit := recoverFixture(t, repo)
+	project := processProject("")
+	project.Run.Command = []string{"echo", "config-run"}
+	o, st, u, _, _, commit := recoverFixture(t, project)
 
 	rec := trackedRecord("app-main", commit, store.StateLive)
 	rec.Run = spec.Run{Command: []string{"echo", "record-run"}, Ports: 1}
@@ -258,20 +258,20 @@ func TestRecoverUsesRecordScripts(t *testing.T) {
 	}
 }
 
-// TestRecoverUnknownRepoStops pins the fallback: a deployment whose repo is no
+// TestRecoverUnknownProjectStops pins the fallback: a deployment whose project is no
 // longer in the allowlist cannot be re-driven, so it is recorded stopped rather
 // than left claiming to be running. Removing the branch makes up fail on an
-// empty repo URL and the record stay live, which this test catches.
-func TestRecoverUnknownRepoStops(t *testing.T) {
+// empty project URL and the record stay live, which this test catches.
+func TestRecoverUnknownProjectStops(t *testing.T) {
 	ctx := context.Background()
 	stateDir := t.TempDir()
-	cfg := &config.Config{StateDir: stateDir} // no repos configured
+	cfg := &config.Config{StateDir: stateDir} // no projects configured
 	u := newFakeUnits()
 	defer u.closeAll()
 	o, st, _ := newTestOrchestrator(t, cfg, u, &fakeNodes{active: true})
 
 	rec := trackedRecord("app-main", "deadbeef", store.StateLive)
-	rec.Repo = "gone"
+	rec.Project = "gone"
 	seedRecord(t, st, rec)
 
 	if err := o.Recover(ctx); err != nil {
@@ -285,15 +285,15 @@ func TestRecoverUnknownRepoStops(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got.State != store.StateStopped {
-		t.Errorf("state = %q, want %q (repo gone, so it cannot be running)", got.State, store.StateStopped)
+		t.Errorf("state = %q, want %q (project gone, so it cannot be running)", got.State, store.StateStopped)
 	}
 }
 
-// TestRecoverUsesRecordedRepoURLWhenRepoRemoved pins the durable half of the
-// config/repo split: a record that carries its clone URL is re-driven even
-// though the repo is no longer in repos.json. Before RepoURL was persisted this
+// TestRecoverUsesRecordedRepoURLWhenProjectRemoved pins the durable half of the
+// config/project split: a record that carries its clone URL is re-driven even
+// though the project is no longer in projects.json. Before RepoURL was persisted this
 // case could only be recorded stopped.
-func TestRecoverUsesRecordedRepoURLWhenRepoRemoved(t *testing.T) {
+func TestRecoverUsesRecordedRepoURLWhenProjectRemoved(t *testing.T) {
 	ctx := context.Background()
 	stateDir := t.TempDir()
 	repoURL := newSourceRepo(t, t.TempDir())
@@ -305,10 +305,10 @@ func TestRecoverUsesRecordedRepoURLWhenRepoRemoved(t *testing.T) {
 	// active:false forces the live-but-inactive branch, so recovery actually
 	// re-drives the deployment rather than leaving it alone.
 	n := &fakeNodes{active: false, urls: []string{"https://app-main.tail1234.ts.net"}}
-	o, st, _ := newTestOrchestrator(t, cfg, u, n) // no repos in repos.json
+	o, st, _ := newTestOrchestrator(t, cfg, u, n) // no projects in projects.json
 
 	rec := trackedRecord("app-main", "deadbeef", store.StateLive)
-	rec.Repo = "gone"
+	rec.Project = "gone"
 	rec.RepoURL = repoURL
 	seedRecord(t, st, rec)
 
@@ -320,7 +320,7 @@ func TestRecoverUsesRecordedRepoURLWhenRepoRemoved(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got.State != store.StateLive {
-		t.Errorf("state = %q, want live: a record with a URL is re-drivable without repos.json", got.State)
+		t.Errorf("state = %q, want live: a record with a URL is re-drivable without projects.json", got.State)
 	}
 	if got.Commit != commit {
 		t.Errorf("commit = %s, want %s (resolved through the recorded URL)", got.Commit, commit)

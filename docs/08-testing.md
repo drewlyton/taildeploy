@@ -10,7 +10,7 @@ verified without a tailnet and without systemd.** Protect that.
 | `internal/naming` | Table tests. Truncation at 63 characters, two long refs sharing a prefix staying distinct, mixed case, dots, underscores, slashes, empty input. Includes a corpus scan behind an environment variable — see below. |
 | `internal/config` | Parsing, defaults, strict unknown-key rejection, every config validation error in [04-config.md](04-config.md). |
 | `internal/spec` | The shared `Build`/`Run` value types and the merge that layers them (`MergeBuild`/`MergeRun`/`MergeEnv`). |
-| `internal/deploy` | The creation receiver: branch defaulting, name derivation (repo alone on the default branch, `<repo>-<branch>` otherwise), request-over-repo-fallback merge, ephemeral default, the temporary lifetime and its 7-day default, every rejection, and that a rejected request writes no record and allocates no port block. |
+| `internal/deploy` | The creation receiver: branch defaulting, name derivation (project alone on the default branch, `<project>-<branch>` otherwise), request-over-project-fallback merge, ephemeral default, the temporary lifetime and its 7-day default, every rejection, and that a rejected request writes no record and allocates no port block. |
 | `internal/ports` | Allocation, reuse by name across restarts, exhaustion, release, and that a block never moves for an existing deployment. |
 | `internal/store` | Atomic writes, terminal-state authority, re-read-before-write, concurrent access under `-race`, and that `build`/`run`/`ephemeral` and `temporary`/`ttl_days`/`expires_at` round-trip. A record written before the expiry fields existed must read as persistent. |
 | `internal/build` | Marker behaviour: an interrupted build is not reused; a completed one is. |

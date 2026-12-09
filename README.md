@@ -2,7 +2,7 @@
 
 Easily deploy internal services and secure branch previews on your tailnet.
 
-Tailsite builds a project from a repo and a ref and runs the result as a
+Tailsite builds a project from a project and a ref and runs the result as a
 local process on a port, and publishes that port as its own
 node on your tailnet. From there, the app is reachable at
 `https://<name>.<tailnet>.ts.net`.
@@ -83,16 +83,16 @@ The config path is `-config <path>`, else `$TAILSITE_CONFIG`, else
 `./tailsite.toml`. Parsing is strict: an unknown key is a fatal error naming the
 key. The full reference is [docs/04-config.md](docs/04-config.md).
 
-**`<state_dir>/repos.json`** is the repository list, with optional per-repo
+**`<state_dir>/projects.json`** is the project list, with optional per-project
 build and run overrides. Manage it with the CLI:
 
 ```sh
-tailsite repo add dashboard git@github.com:example/dashboard.git
-tailsite repo ls
-tailsite repo rm dashboard
+tailsite project add dashboard git@github.com:example/dashboard.git
+tailsite project ls
+tailsite project rm dashboard
 ```
 
-The config's `[defaults.*]` is the fallback, a repo's `repos.json` entry
+The config's `[defaults.*]` is the fallback, a project's `projects.json` entry
 overrides it, and a create request can override that again. Neither file
 declares deployments; every deployment is created on demand.
 
@@ -116,18 +116,18 @@ tailsite resume nav-preview  # bring it back at the same URL
 
 | Command                                                  | What it does                                                  |
 | -------------------------------------------------------- | ------------------------------------------------------------- |
-| `up <repo> [branch] [--name N] [--temporary] [--days N]` | Build and deploy; print the URL                               |
+| `up <project> [branch] [--name N] [--temporary] [--days N]` | Build and deploy; print the URL                               |
 | `ls`                                                     | List deployments with state and URL                           |
 | `open <name>`                                            | Print a deployment's stored URL                               |
 | `down <name>`                                            | Stop the app and node (keeps the record, port block, and URL) |
 | `resume <name>`                                          | Revive a stopped deployment at the same URL                   |
-| `build <repo> <ref> <dir>`                               | Build a release into `<dir>` without deploying                |
-| `repo add\|ls\|rm`                                       | Manage the repository list                                    |
+| `build <project> <ref> <dir>`                               | Build a release into `<dir>` without deploying                |
+| `project add\|ls\|rm`                                       | Manage the project list                                    |
 | `serve`                                                  | Run the daemon (API + UI) on its own node                     |
 | `service install\|uninstall`                             | Manage the daemon's systemd user unit                         |
 
-`branch` defaults to the repository's default branch. The derived name is the
-repo slug on the default branch (`dashboard`) and `<repo>-<branch>` otherwise
+`branch` defaults to the remote's default branch. The derived name is the
+project slug on the default branch (`dashboard`) and `<project>-<branch>` otherwise
 (`dashboard-feature-new-nav`); `--name` overrides it. The name becomes the URL
 label, so it has to be a clean DNS label.
 
@@ -143,7 +143,7 @@ tailsite serve   # API + UI at https://<ui_name>.<tailnet>.ts.net
 application there, so most of the time you never touch the CLI.
 
 - **Deployments** is a list with live state, URL, and commit, updated over SSE.
-- **New deployment** lets you pick a repo and a branch (searchable across all
+- **New deployment** lets you pick a project and a branch (searchable across all
   remote heads), override the build and run commands and the environment, set a
   name, and choose whether the node is ephemeral or the deployment is temporary.
 - **Deployment detail** shows build and application logs, and the actions:
@@ -156,7 +156,7 @@ Access is the tailnet ACL. The daemon has no tokens, sessions, or users.
 ### Build and run
 
 `build.command` runs in the checkout and produces a release. The release is the
-kept checkout, `<state_dir>/builds/<repo>/<commit>`, and `run.command` runs with
+kept checkout, `<state_dir>/builds/<project>/<commit>`, and `run.command` runs with
 that directory as its working directory. Both are argv arrays, never shell
 strings. If you really need a shell, say `["/bin/sh", "-c", "..."]`.
 
@@ -176,7 +176,7 @@ working directory, so `../bin` is refused at creation.
 
 ### Configuration vs secrets
 
-**`run.env`** is non-secret configuration: a `NAME=value` map per repo or per
+**`run.env`** is non-secret configuration: a `NAME=value` map per project or per
 create request, passed to the unit as `Environment=`. It shows up in
 `systemctl show` and in the deployment record, so it is not the place for
 anything secret.
@@ -202,7 +202,7 @@ temporary ones are not.
 
 The daemon exposes a JSON API and an SSE event stream on its own node under
 `/api`: list and create deployments; restart, redeploy, resume, stop, and
-delete; stream build and application logs; list repos and refs. It is what the
+delete; stream build and application logs; list projects and refs. It is what the
 UI uses, so anything the UI can do is scriptable. See
 [docs/05-api.md](docs/05-api.md).
 
@@ -222,7 +222,7 @@ testing the Go side.
 
 ```
 cmd/tailsite/   the CLI and the daemon
-internal/       config, repos, store, units, nodes, build, reconcile, api, web
+internal/       config, projects, store, units, nodes, build, reconcile, api, web
 web/            the React application
 hack/e2e/       an end-to-end harness
 ```

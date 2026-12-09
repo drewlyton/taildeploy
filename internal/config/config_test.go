@@ -125,7 +125,7 @@ auth_key_file = %q
 	}
 }
 
-// TestLoadRejectsUnknownKeys pins the strict parse: a leftover [[repo]] table or
+// TestLoadRejectsUnknownKeys pins the strict parse: a leftover [[project]] table or
 // a removed build key must fail loudly, naming the key, rather than being
 // silently ignored.
 func TestLoadRejectsUnknownKeys(t *testing.T) {
@@ -138,9 +138,9 @@ func TestLoadRejectsUnknownKeys(t *testing.T) {
 		want string
 	}{
 		{
-			"leftover repo table",
-			fmt.Sprintf("state_dir = %q\nauth_key_file = %q\n\n[[repo]]\nname = \"app\"\nurl = \"example.com:a/app.git\"\n", stateDir, key),
-			"repo",
+			"leftover project table",
+			fmt.Sprintf("state_dir = %q\nauth_key_file = %q\n\n[[project]]\nname = \"app\"\nurl = \"example.com:a/app.git\"\n", stateDir, key),
+			"project",
 		},
 		{
 			"removed build output key",

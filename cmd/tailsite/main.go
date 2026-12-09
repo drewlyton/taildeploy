@@ -1,4 +1,4 @@
-// Command tailsite builds a repository at a ref and publishes it as a node
+// Command tailsite builds a project's source at a ref and publishes it as a node
 // on a tailnet. Phase 1 ships the on-demand commands: build, up, down, resume,
 // ls, and open.
 package main
@@ -20,8 +20,8 @@ import (
 	"github.com/drewlyton/tailsite/internal/git"
 	"github.com/drewlyton/tailsite/internal/nodes"
 	"github.com/drewlyton/tailsite/internal/ports"
+	"github.com/drewlyton/tailsite/internal/projects"
 	"github.com/drewlyton/tailsite/internal/reconcile"
-	"github.com/drewlyton/tailsite/internal/repos"
 	"github.com/drewlyton/tailsite/internal/store"
 	"github.com/drewlyton/tailsite/internal/units"
 )
@@ -29,16 +29,16 @@ import (
 const usageText = `usage: tailsite [-config path] <command> [args]
 
 commands:
-  build <repo> <ref> <dir>    fetch and build a release at <dir>; print its path
-  up <repo> [branch] [--name N] [--temporary] [--days N]
+  build <project> <ref> <dir>    fetch and build a release at <dir>; print its path
+  up <project> [branch] [--name N] [--temporary] [--days N]
                               build and deploy; print the public URL
   down <name>                 stop a deployment; its node name is kept
   resume <name>               bring a stopped deployment back up (same URL)
   ls                          list deployments (NAME STATE URL)
   open <name>                 print a deployment's stored URL
-  repo add <name> <url>       add a repository to <state_dir>/repos.json
-  repo ls                     list repositories (NAME URL)
-  repo rm <name>              remove a repository
+  project add <name> <url>       add a project to <state_dir>/projects.json
+  project ls                     list projects (NAME URL)
+  project rm <name>              remove a project
   service install             write and enable the daemon's systemd user unit
   service uninstall           stop, disable, and remove that unit
   serve                       run the daemon: API + UI on its own node
@@ -48,8 +48,8 @@ A deployment is temporary with --temporary; --days sets its lifetime (default
 after a reboot. Only a non-temporary deployment is recovered on boot.
 
 The config path is taken from -config, else $TAILSITE_CONFIG, else
-./tailsite.toml. The config holds host settings only; repositories live in
-<state_dir>/repos.json and are managed with the repo command.
+./tailsite.toml. The config holds host settings only; projects live in
+<state_dir>/projects.json and are managed with the project command.
 `
 
 func main() {
@@ -83,8 +83,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return runLs(cmd, stdout)
 	case "open":
 		return runOpen(cmd, stdout)
-	case "repo":
-		return runRepo(cmd, stdout)
+	case "project":
+		return runProject(cmd, stdout)
 	case "service":
 		return runService(cmd, stdout)
 	case "serve":
@@ -117,12 +117,12 @@ const nodeReadyTimeout = 30 * time.Second
 
 // orchestratorWith assembles the reconciler from its seams. onTransition is
 // nil for the one-shot CLI (nothing subscribes) and the event hub for serve.
-func orchestratorWith(cfg *config.Config, st *store.Store, pa *ports.Allocator, rs *repos.Store, um units.Manager, nm nodes.Manager, onTransition func(store.Deployment)) *reconcile.Orchestrator {
+func orchestratorWith(cfg *config.Config, st *store.Store, pa *ports.Allocator, rs *projects.Store, um units.Manager, nm nodes.Manager, onTransition func(store.Deployment)) *reconcile.Orchestrator {
 	return reconcile.New(reconcile.Options{
 		Config:       cfg,
 		Store:        st,
 		Ports:        pa,
-		Repos:        rs,
+		Projects:     rs,
 		Units:        um,
 		Nodes:        nm,
 		Logf:         log.Printf,
@@ -132,7 +132,7 @@ func orchestratorWith(cfg *config.Config, st *store.Store, pa *ports.Allocator, 
 
 // newOrchestrator builds the reconciler with fresh real seams for a one-shot
 // CLI command. The seam exists so cmd tests never touch systemd.
-func newOrchestrator(cfg *config.Config, rs *repos.Store, st *store.Store, pa *ports.Allocator) *reconcile.Orchestrator {
+func newOrchestrator(cfg *config.Config, rs *projects.Store, st *store.Store, pa *ports.Allocator) *reconcile.Orchestrator {
 	um, nm := newManagers()
 	return orchestratorWith(cfg, st, pa, rs, um, nm, nil)
 }
@@ -145,29 +145,29 @@ func runBuild(cmd *command, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	rs, err := repos.Open(cfg.StateDir)
+	rs, err := projects.Open(cfg.StateDir)
 	if err != nil {
 		return err
 	}
-	repo, ok := rs.Get(cmd.repo)
+	project, ok := rs.Get(cmd.project)
 	if !ok {
-		return fmt.Errorf("unknown repo %q", cmd.repo)
+		return fmt.Errorf("unknown project %q", cmd.project)
 	}
 
 	// Resolve the ref against the remote and materialize it. There is no
 	// mirror: the fetch is exactly this one ref, depth 1, into cmd.dir.
-	remote := git.Remote{URL: repo.URL}
+	remote := git.Remote{URL: project.URL}
 	resolved, err := remote.Resolve(ctx, cmd.ref)
 	if err != nil {
 		return err
 	}
-	sha, err := git.Materialize(ctx, repo.URL, resolved.Ref, cmd.dir)
+	sha, err := git.Materialize(ctx, project.URL, resolved.Ref, cmd.dir)
 	if err != nil {
 		return err
 	}
 
-	effBuild := repo.EffectiveBuild(cfg.Defaults.Build)
-	res, err := build.Run(ctx, "", repo.Name, sha, build.Spec{
+	effBuild := project.EffectiveBuild(cfg.Defaults.Build)
+	res, err := build.Run(ctx, "", project.Name, sha, build.Spec{
 		Root:    cmd.dir,
 		Dir:     cmd.dir,
 		Ref:     cmd.ref,
@@ -185,8 +185,8 @@ func runBuild(cmd *command, stdout, stderr io.Writer) error {
 
 // runUp deploys and prints the public URL on stdout. It goes through the one
 // creation receiver (deploy.Create) as the API does, so the record carries its
-// repo URL and effective build/run and the reconciler reads them back rather
-// than resolving the repo again.
+// project URL and effective build/run and the reconciler reads them back rather
+// than resolving the project again.
 func runUp(cmd *command, stdout io.Writer) error {
 	ctx := context.Background()
 	cfg, err := loadConfig(cmd.configPath)
@@ -202,7 +202,7 @@ func runUp(cmd *command, stdout io.Writer) error {
 		return err
 	}
 	rec, err := deploy.New(cfg, rs, st, pa, time.Now).Create(ctx, deploy.Request{
-		Repo:      cmd.repo,
+		Project:   cmd.project,
 		Branch:    cmd.ref,
 		Name:      cmd.name,
 		Temporary: cmd.temporary,
@@ -211,7 +211,7 @@ func runUp(cmd *command, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	d, err := newOrchestrator(cfg, rs, st, pa).Up(ctx, rec.Repo, rec.Ref, rec.Name)
+	d, err := newOrchestrator(cfg, rs, st, pa).Up(ctx, rec.Project, rec.Ref, rec.Name)
 	if err != nil {
 		return err
 	}
@@ -303,7 +303,7 @@ func runOpen(cmd *command, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	rs, err := repos.Open(cfg.StateDir)
+	rs, err := projects.Open(cfg.StateDir)
 	if err != nil {
 		return err
 	}
@@ -315,9 +315,9 @@ func runOpen(cmd *command, stdout io.Writer) error {
 	return nil
 }
 
-// openState opens the store, the port allocator, and the repo list from the
+// openState opens the store, the port allocator, and the project list from the
 // config's state directory.
-func openState(cfg *config.Config) (*store.Store, *ports.Allocator, *repos.Store, error) {
+func openState(cfg *config.Config) (*store.Store, *ports.Allocator, *projects.Store, error) {
 	st, err := store.Open(filepath.Join(cfg.StateDir, "deployments"))
 	if err != nil {
 		return nil, nil, nil, err
@@ -326,31 +326,31 @@ func openState(cfg *config.Config) (*store.Store, *ports.Allocator, *repos.Store
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	rs, err := repos.Open(cfg.StateDir)
+	rs, err := projects.Open(cfg.StateDir)
 	if err != nil {
 		return nil, nil, nil, err
 	}
 	return st, pa, rs, nil
 }
 
-// runRepo manages <state_dir>/repos.json: `repo add <name> <url>`, `repo ls`,
-// and `repo rm <name>`. Per-repo build/run overrides are edited in the file.
-func runRepo(cmd *command, stdout io.Writer) error {
+// runProject manages <state_dir>/projects.json: `project add <name> <url>`, `project ls`,
+// and `project rm <name>`. Per-project build/run overrides are edited in the file.
+func runProject(cmd *command, stdout io.Writer) error {
 	cfg, err := loadConfig(cmd.configPath)
 	if err != nil {
 		return err
 	}
-	rs, err := repos.Open(cfg.StateDir)
+	rs, err := projects.Open(cfg.StateDir)
 	if err != nil {
 		return err
 	}
 
-	switch cmd.repoSub {
+	switch cmd.projectSub {
 	case "add":
-		if err := rs.Add(repos.Repo{Name: cmd.repoName, URL: cmd.repoURL}); err != nil {
+		if err := rs.Add(projects.Project{Name: cmd.projectName, URL: cmd.repoURL}); err != nil {
 			return err
 		}
-		fmt.Fprintf(stdout, "added %s\n", cmd.repoName)
+		fmt.Fprintf(stdout, "added %s\n", cmd.projectName)
 	case "ls":
 		list, err := rs.List()
 		if err != nil {
@@ -360,12 +360,12 @@ func runRepo(cmd *command, stdout io.Writer) error {
 			fmt.Fprintf(stdout, "%s\t%s\n", r.Name, r.URL)
 		}
 	case "rm":
-		if err := rs.Remove(cmd.repoName); err != nil {
+		if err := rs.Remove(cmd.projectName); err != nil {
 			return err
 		}
-		fmt.Fprintf(stdout, "removed %s\n", cmd.repoName)
+		fmt.Fprintf(stdout, "removed %s\n", cmd.projectName)
 	default:
-		return fmt.Errorf("unknown repo subcommand %q", cmd.repoSub)
+		return fmt.Errorf("unknown project subcommand %q", cmd.projectSub)
 	}
 	return nil
 }

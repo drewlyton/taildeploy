@@ -1,5 +1,5 @@
 // Package spec holds the two plain value types shared by the config, the
-// deployment record, and the reconciler: how a repository becomes a release
+// deployment record, and the reconciler: how a project's source becomes a release
 // (Build) and how that release runs (Run).
 //
 // It is a leaf package with no dependencies. It exists so that the config file
@@ -12,7 +12,7 @@
 // and the application (docs/09-decisions.md).
 package spec
 
-// Build describes how a repository becomes a release.
+// Build describes how a project's source becomes a release.
 type Build struct {
 	// Command is the build, argv, optional: a checkout with no build command
 	// still "builds".
@@ -41,8 +41,8 @@ type Run struct {
 
 // MergeBuild layers over onto base for the fields over declares: a nil
 // Command or Before inherits base's, and an explicitly empty (non-nil) slice
-// cancels it. It is how a create request's build layers over a repo's
-// overrides, and a repo's overrides over the host defaults.
+// cancels it. It is how a create request's build layers over a project's
+// overrides, and a project's overrides over the host defaults.
 func MergeBuild(base, over Build) Build {
 	if over.Command != nil {
 		base.Command = over.Command
@@ -73,7 +73,7 @@ func MergeRun(base, over Run) Run {
 // MergeEnv layers over onto base, key by key, and returns a new map (or nil
 // when both are empty). A key declared in over wins over the same key in base;
 // an absent key inherits. It is how a create request's run.env layers over the
-// repo's from repos.json, and how the repo's layers over the host default.
+// project's from projects.json, and how the project's layers over the host default.
 func MergeEnv(base, over map[string]string) map[string]string {
 	if len(over) == 0 {
 		return base

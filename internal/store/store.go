@@ -59,11 +59,11 @@ func (s State) Terminal() bool {
 
 // Deployment is a deployment record, the on-disk truth for one deployment.
 type Deployment struct {
-	Name string `json:"name"`
-	Repo string `json:"repo"`
-	// RepoURL is the clone URL captured from repos.json at creation. Persisting
+	Name    string `json:"name"`
+	Project string `json:"project"`
+	// RepoURL is the clone URL captured from projects.json at creation. Persisting
 	// it means a redeploy, a poll converge, or recovery can still reach the
-	// source after the repo has been removed from repos.json.
+	// source after the project has been removed from projects.json.
 	RepoURL string `json:"repo_url,omitempty"`
 	Ref     string `json:"ref"`
 	Commit  string `json:"commit"`
@@ -71,7 +71,7 @@ type Deployment struct {
 	State State `json:"state"`
 
 	// Build and Run are the effective build and run for this deployment,
-	// captured from the create request (falling back to the repo's configured
+	// captured from the create request (falling back to the project's configured
 	// defaults). The record — not the config — is what a redeploy and the
 	// reconciler read, so a deployment carries its own scripts.
 	Build spec.Build `json:"build"`

@@ -18,7 +18,7 @@ import (
 func TestPresentWireShape(t *testing.T) {
 	d := store.Deployment{
 		Name:      "n",
-		Repo:      "r",
+		Project:   "r",
 		Ref:       "ref",
 		Commit:    "c",
 		State:     store.StateLive,
@@ -42,7 +42,7 @@ func TestPresentWireShape(t *testing.T) {
 	if err := json.Unmarshal(data, &m); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"name", "repo", "ref", "commit", "build", "run", "ephemeral", "temporary", "ttl_days", "expires_at", "state", "url", "ports", "tag", "tracked", "error", "created_at", "updated_at", "built_at"}
+	want := []string{"name", "project", "ref", "commit", "build", "run", "ephemeral", "temporary", "ttl_days", "expires_at", "state", "url", "ports", "tag", "tracked", "error", "created_at", "updated_at", "built_at"}
 	if len(m) != len(want) {
 		t.Fatalf("field count = %d, want %d; fields = %v", len(m), len(want), reflect.ValueOf(m).MapKeys())
 	}
@@ -191,7 +191,7 @@ func TestMeIdentityOn(t *testing.T) {
 }
 
 // TestURLIsOnlyEchoed is the mutation check for invariant 6: present() echoes
-// record.URL verbatim. A URL that cannot be derived from name/commit/repo is
+// record.URL verbatim. A URL that cannot be derived from name/commit/project is
 // stored, and the API must hand it back unchanged; any URL-construction code
 // added to the package would produce a different value and fail this test.
 func TestURLIsOnlyEchoed(t *testing.T) {
@@ -213,28 +213,28 @@ func TestURLIsOnlyEchoed(t *testing.T) {
 	}
 }
 
-func TestReposList(t *testing.T) {
+func TestProjectsList(t *testing.T) {
 	at := newTestAPI(t, nil)
 
-	// No repos configured: an empty array, never null.
-	rr := doRequest(t, at.a.Handler(), "GET", "/repos", "", nil)
-	var repos struct {
-		Repos []string `json:"repos"`
+	// No projects configured: an empty array, never null.
+	rr := doRequest(t, at.a.Handler(), "GET", "/projects", "", nil)
+	var projects struct {
+		Projects []string `json:"projects"`
 	}
-	decodeJSON(t, rr, &repos)
-	if repos.Repos == nil || len(repos.Repos) != 0 {
-		t.Fatalf("repos = %#v, want a non-nil empty array", repos.Repos)
+	decodeJSON(t, rr, &projects)
+	if projects.Projects == nil || len(projects.Projects) != 0 {
+		t.Fatalf("projects = %#v, want a non-nil empty array", projects.Projects)
 	}
 
-	// Two repos, in file order. GET /repos never touches the remote, so the
-	// URLs need not resolve; refs coverage lives in TestRepoRefsDefaultBranch.
-	addRepo(t, at, processRepo("https://example.invalid/app.git")) // "app"
-	addRepoNamed(t, at, "site", "https://example.invalid/site.git")
+	// Two projects, in file order. GET /projects never touches the remote, so the
+	// URLs need not resolve; refs coverage lives in TestProjectRefsDefaultBranch.
+	addProject(t, at, processProject("https://example.invalid/app.git")) // "app"
+	addProjectNamed(t, at, "site", "https://example.invalid/site.git")
 
-	rr = doRequest(t, at.a.Handler(), "GET", "/repos", "", nil)
-	decodeJSON(t, rr, &repos)
-	if !reflect.DeepEqual(repos.Repos, []string{"app", "site"}) {
-		t.Fatalf("repos = %v, want [app site]", repos.Repos)
+	rr = doRequest(t, at.a.Handler(), "GET", "/projects", "", nil)
+	decodeJSON(t, rr, &projects)
+	if !reflect.DeepEqual(projects.Projects, []string{"app", "site"}) {
+		t.Fatalf("projects = %v, want [app site]", projects.Projects)
 	}
 }
 

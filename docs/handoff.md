@@ -51,10 +51,10 @@ One binary, three surfaces:
 
 1. `tailsite serve` — the daemon. Reads config, reconciles, serves the API and
    the UI.
-2. `tailsite build|up|down|ls|open|repo|serve` — the CLI. `up`, `down`, and
+2. `tailsite build|up|down|ls|open|project|serve` — the CLI. `up`, `down`, and
    `open` drive the same code path the API uses (`internal/deploy` and
    `internal/reconcile`), not the API itself.
-3. A React application at the daemon's own node: pick a repo and a branch, set
+3. A React application at the daemon's own node: pick a project and a branch, set
    the build/start commands, environment, and ephemeral flag, click Deploy,
    watch it reach live, click the URL.
 
@@ -62,8 +62,8 @@ One binary, three surfaces:
 
 A deployment is an optional build, a run command on an allocated port block,
 and a node fronting port 0 of that block. A create request carries its own
-build/run, falling back to the repo's overrides in `repos.json` and then the
-host `[defaults.*]`; the effective values and the repo URL are persisted in the
+build/run, falling back to the project's overrides in `projects.json` and then the
+host `[defaults.*]`; the effective values and the project URL are persisted in the
 record and a redeploy reads them back. The request must
 resolve to a non-empty `run.command` or it is rejected. There is no `kind` field: `static` and `external` are out of v1.
 
@@ -137,9 +137,9 @@ text in [07-reconciler.md](07-reconciler.md).
 ```
 cmd/tailsite/       CLI and daemon entry point
 internal/config/      TOML host settings and build/run defaults
-internal/repos/       the repository list (repos.json): add, get, list, remove
+internal/projects/       the project list (projects.json): add, get, list, remove
 internal/spec/        shared Build/Run value types and their merge
-internal/naming/      repo + branch -> node name
+internal/naming/      project + branch -> node name
 internal/git/         ref resolution; depth-1 fetch of one ref into a work tree
 internal/build/       build command -> release, atomic marker
 internal/ports/       a stable contiguous block per deployment
@@ -168,15 +168,15 @@ slug(s):            lowercase; keep [a-z0-9]; every run of anything else becomes
                     trim leading and trailing "-"; return "" if nothing survives
 normalize_ref(r):   strip a leading refs/heads/, refs/tags/, or refs/remotes/
 default_branch():   git ls-remote --symref <url> HEAD (the only way to learn HEAD without a clone)
-name(repo, branch): if branch is the default branch -> slug(repo)
-                    else -> slug(repo) + "-" + slug(normalize_ref(branch))
+name(project, branch): if branch is the default branch -> slug(project)
+                    else -> slug(project) + "-" + slug(normalize_ref(branch))
                     if empty -> "tailsite"
                     if over 63 chars -> trim to 55, trim trailing "-",
-                                        append "-" + first 7 hex chars of sha256(repo + "\0" + normalize_ref(branch))
+                                        append "-" + first 7 hex chars of sha256(project + "\0" + normalize_ref(branch))
 ```
 
-On the default branch the name is the repo alone, so the common case gets the
-short URL; a custom branch gets `<repo>-<branch>`. Two repos whose slugs collide
+On the default branch the name is the project alone, so the common case gets the
+short URL; a custom branch gets `<project>-<branch>`. Two projects whose slugs collide
 on their default branch are refused by the store's name check.
 
 Validated against 4893 real branch names: zero collisions, longest result
@@ -188,7 +188,7 @@ sharing a long prefix staying distinct.
 Vite + React + TypeScript, embedded in the Go binary. Full specification in
 [06-ui.md](06-ui.md); the essentials:
 
-- Three routes: a live deployments list, a create screen with repo and branch
+- Three routes: a live deployments list, a create screen with project and branch
   pickers (plus build/start commands and an ephemeral toggle), and a detail
   screen with the URL, state, actions, and logs.
 - **`go build ./...` and `go test ./...` must work with no Node installed.** Use
@@ -226,7 +226,7 @@ A database. Multi-host.
 - A failed build leaves the previous release running and marks the deployment
   failed.
 - Restarting the daemon does not change any URL.
-- The browser flow works end to end: pick a repo and a branch, click Deploy, watch
+- The browser flow works end to end: pick a project and a branch, click Deploy, watch
   it reach live, click the URL, land on the running application.
 - Reaching a deployment's URL from a **second device** is verified by hand. It
   cannot be verified from the host running the node and cannot be verified in

@@ -82,15 +82,15 @@ func runServe(cmd *command, stdout, stderr io.Writer) error {
 
 	jr := jobs.New()
 	apiObj, err := api.New(api.Options{
-		Config: cfg,
-		Store:  st,
-		Ports:  pa,
-		Repos:  rs,
-		Orch:   orch,
-		Units:  um,
-		Hub:    hub,
-		Jobs:   jr,
-		Logf:   log.Printf,
+		Config:   cfg,
+		Store:    st,
+		Ports:    pa,
+		Projects: rs,
+		Orch:     orch,
+		Units:    um,
+		Hub:      hub,
+		Jobs:     jr,
+		Logf:     log.Printf,
 	})
 	if err != nil {
 		return err
@@ -123,7 +123,7 @@ func runServe(cmd *command, stdout, stderr io.Writer) error {
 
 	// Crash recovery (docs/07 invariant 7) runs before the daemon accepts
 	// traffic: mark stale in-flight records stopped, and start what should be
-	// running, reading repo/ref/build/run from the records themselves. It is
+	// running, reading project/ref/build/run from the records themselves. It is
 	// logged and continues past a single deployment's failure.
 	runCtx, cancelRun := context.WithCancel(context.Background())
 	defer cancelRun()

@@ -202,7 +202,7 @@ func TestLogsBuildTailAfterStop(t *testing.T) {
 	rec.State = store.StateFailed
 	seedRecord(t, at.st, rec)
 
-	logPath := filepath.Join(at.stateDir, "builds", rec.Repo, rec.Commit, "build.log")
+	logPath := filepath.Join(at.stateDir, "builds", rec.Project, rec.Commit, "build.log")
 	if err := os.MkdirAll(filepath.Dir(logPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +224,7 @@ func TestLogsBuildTail(t *testing.T) {
 	rec := liveProcessRecord("app-main")
 	seedRecord(t, at.st, rec)
 
-	logPath := filepath.Join(at.stateDir, "builds", rec.Repo, rec.Commit, "build.log")
+	logPath := filepath.Join(at.stateDir, "builds", rec.Project, rec.Commit, "build.log")
 	if err := os.MkdirAll(filepath.Dir(logPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -285,7 +285,7 @@ func TestLogsTakeNoStoreLock(t *testing.T) {
 	seedRecord(t, at.st, rec)
 
 	// A build log to read on the build path.
-	logPath := filepath.Join(at.stateDir, "builds", rec.Repo, rec.Commit, "build.log")
+	logPath := filepath.Join(at.stateDir, "builds", rec.Project, rec.Commit, "build.log")
 	if err := os.MkdirAll(filepath.Dir(logPath), 0o755); err != nil {
 		t.Fatal(err)
 	}

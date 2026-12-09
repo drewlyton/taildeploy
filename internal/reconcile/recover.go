@@ -28,7 +28,7 @@ var errRecoverTerminal = errors.New("reconcile: record is terminal")
 //     left running if it is (docs/07 invariant 1).
 //   - live means the deployment is meant to be up. If the application unit is
 //     active it is left untouched; if it is not, it is brought up through the
-//     same path creation uses, reading repo/ref/build/run from the record.
+//     same path creation uses, reading project/ref/build/run from the record.
 //   - building and starting describe an operation that was in flight when the
 //     previous process died. There is no operation now. If a release is somehow
 //     still active under one (the daemon died mid-swap), converge it to the ref;
@@ -60,14 +60,14 @@ func (o *Orchestrator) recoverOne(ctx context.Context, d store.Deployment) error
 		return nil
 	}
 
-	// A deployment is re-driven from its record: the persisted repo URL, ref,
-	// build, and run are enough, even if the repo has since been removed from
-	// repos.json. Only a record that carries no URL at all and names a repo that
+	// A deployment is re-driven from its record: the persisted project URL, ref,
+	// build, and run are enough, even if the project has since been removed from
+	// projects.json. Only a record that carries no URL at all and names a project that
 	// is no longer configured cannot be re-driven, and is honestly recorded not
 	// running.
-	repo, ok := o.repoFor(d)
+	project, ok := o.projectFor(d)
 	if !ok {
-		o.logf("reconcile: recover %s: repo %q is unrecorded and no longer configured; marking stopped", d.Name, d.Repo)
+		o.logf("reconcile: recover %s: project %q is unrecorded and no longer configured; marking stopped", d.Name, d.Project)
 		return o.recoverStopped(ctx, d.Name)
 	}
 
@@ -95,7 +95,7 @@ func (o *Orchestrator) recoverOne(ctx context.Context, d store.Deployment) error
 		// what brings a persistent deployment back after a reboot, through the
 		// same path creation uses: the node is re-read, the URL never predicted.
 		o.logf("reconcile: %s: live but app unit inactive; starting", d.Name)
-		_, err := o.up(ctx, repo, d.Ref, d.Name, upRequest{})
+		_, err := o.up(ctx, project, d.Ref, d.Name, upRequest{})
 		return err
 
 	default:
@@ -104,7 +104,7 @@ func (o *Orchestrator) recoverOne(ctx context.Context, d store.Deployment) error
 			// A release is still running under a mid-flight state. Do not guess
 			// which commit it is: converge the ref and let up decide.
 			o.logf("reconcile: %s: %s but app unit active; converging", d.Name, d.State)
-			_, err := o.up(ctx, repo, d.Ref, d.Name, upRequest{})
+			_, err := o.up(ctx, project, d.Ref, d.Name, upRequest{})
 			return err
 		}
 		o.logf("reconcile: %s: %s with no active app; marking stopped", d.Name, d.State)

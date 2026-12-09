@@ -60,10 +60,10 @@ func setHelper(t *testing.T, mode string) {
 
 // newRoot returns a fresh buildsDir plus a ready checkout dir (Root/src) with
 // a single source file, mimicking what reconcile checks out before building.
-func newRoot(t *testing.T, repo, commit string) (buildsDir, root, dir string) {
+func newRoot(t *testing.T, project, commit string) (buildsDir, root, dir string) {
 	t.Helper()
 	buildsDir = t.TempDir()
-	root = filepath.Join(buildsDir, repo, commit)
+	root = filepath.Join(buildsDir, project, commit)
 	dir = filepath.Join(root, "src")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -89,8 +89,8 @@ func TestRunWritesMarkerAndMeta(t *testing.T) {
 	if err != nil {
 		t.Fatalf("readMeta: %v", err)
 	}
-	if meta.Repo != "app" || meta.Ref != "main" || meta.Commit != "abc123" {
-		t.Errorf("Meta = %+v, want repo=app ref=main commit=abc123", meta)
+	if meta.Project != "app" || meta.Ref != "main" || meta.Commit != "abc123" {
+		t.Errorf("Meta = %+v, want project=app ref=main commit=abc123", meta)
 	}
 	if meta.StartedAt.IsZero() || meta.FinishedAt.IsZero() {
 		t.Errorf("Meta times not set: %+v", meta)
@@ -139,7 +139,7 @@ func TestRunRebuildsInterrupted(t *testing.T) {
 	// A root with a checkout (src) and a stale meta.json but no .built is the
 	// "interrupted build" shape. It must be rebuilt, not reused: a build
 	// completes only when .built exists.
-	stale, err := json.Marshal(Meta{Repo: "app", Ref: "main", Commit: "abc123"})
+	stale, err := json.Marshal(Meta{Project: "app", Ref: "main", Commit: "abc123"})
 	if err != nil {
 		t.Fatal(err)
 	}

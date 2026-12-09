@@ -39,7 +39,7 @@ func TestTemporaryRoundTrip(t *testing.T) {
 	expires := at(2024, 7, 1, 0, 0, 0)
 	want := Deployment{
 		Name:      "preview",
-		Repo:      "corp/web",
+		Project:   "corp/web",
 		Ref:       "feature/x",
 		State:     StateLive,
 		Temporary: true,
@@ -70,7 +70,7 @@ func TestLegacyRecordIsPersistent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	legacy := `{"name":"old","repo":"corp/web","ref":"main","commit":"abc","state":"live","build":{},"run":{"ports":1},"ephemeral":true,"url":"https://old.example.ts.net","ports":[20000],"tracked":true,"created_at":"2024-01-01T00:00:00Z","updated_at":"2024-01-01T00:00:00Z","built_at":"2024-01-01T00:00:00Z"}` + "\n"
+	legacy := `{"name":"old","project":"corp/web","ref":"main","commit":"abc","state":"live","build":{},"run":{"ports":1},"ephemeral":true,"url":"https://old.example.ts.net","ports":[20000],"tracked":true,"created_at":"2024-01-01T00:00:00Z","updated_at":"2024-01-01T00:00:00Z","built_at":"2024-01-01T00:00:00Z"}` + "\n"
 	if err := os.MkdirAll(filepath.Join(dir, "old"), 0o755); err != nil {
 		t.Fatal(err)
 	}

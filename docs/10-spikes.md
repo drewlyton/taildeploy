@@ -109,8 +109,8 @@ mixed case, dots and underscores.
 | Refs | 4893 |
 | Distinct node names | 4893 |
 | **Collisions** | **0** |
-| Truncated, short repo prefix | 91 |
-| Truncated, long repo prefix | 317 |
+| Truncated, short project prefix | 91 |
+| Truncated, long project prefix | 317 |
 | Longest resulting name | exactly 63 |
 
 Remaining theoretical collision source: two distinct git refs that reduce to the

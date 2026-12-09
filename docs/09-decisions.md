@@ -58,7 +58,7 @@ the daemon side.
 the Go binary.
 
 **Why.** Requested, and the management surface outgrew one page: a list with
-live state, a repo-and-ref picker over thousands of refs, per-deployment logs,
+live state, a project-and-ref picker over thousands of refs, per-deployment logs,
 and a detail view with actions. Hand-rolling that with inline JavaScript would
 mean reimplementing caching, polling, and invalidation badly.
 
@@ -133,7 +133,7 @@ internal imports (`@/registry/base-nova/ui/x` → `@/components/ui/x`,
 TypeScript 7 removed) and in `vite.config.ts`'s `resolve.alias`.
 
 **Why Base UI.** It is the primitives layer the current shadcn flavor targets,
-so the registry's components work as published and the repo stops maintaining a
+so the registry's components work as published and the project stops maintaining a
 hand-copied subset that drifts from the registry. Base UI has no `asChild`; a
 component that has to render another element takes its `render` prop, which is
 a smaller API — one prop rather than a `Slot` dependency and a `Comp`
@@ -301,7 +301,7 @@ runtime.
 also have to bind-mount the checkout, which the process runtime already
 requires, so it buys less than it appears to.
 
-**Cost.** A repository whose build genuinely needs an image cannot be deployed.
+**Cost.** A project whose build genuinely needs an image cannot be deployed.
 If that becomes necessary it is a new kind, not a change to this one.
 
 ---
@@ -363,7 +363,7 @@ earlier decision.**
 
 **Decision.** `process`, `static`, and `external`, derived from which keys are
 set rather than declared. The effective build/run is the create request's,
-falling back to the repo's configured defaults; the port case is a create
+falling back to the project's configured defaults; the port case is a create
 request field. See "One creation request; the record carries build and run"
 below.
 
@@ -389,12 +389,12 @@ through the store, the API, and the UI for no behaviour it bought. The simplest
 thing that works is one kind, named by the one thing it must have — a command
 to start.
 
-**Cost.** A repository that wants the daemon to serve a directory, or that
+**Cost.** A project that wants the daemon to serve a directory, or that
 already runs its own listener to be adopted, is not deployable. That is the
 correct v1 boundary; if either becomes a real need it starts here, as a new
 decision and a real requirement, not as a kept stub.
 
-**Removed.** `config.Kind`, `DeriveKind`, and `Repo.Kind`; `units.Kind*`;
+**Removed.** `config.Kind`, `DeriveKind`, and `Project.Kind`; `units.Kind*`;
 `store.Deployment.Kind` and the `kind` JSON field; the UI badge;
 `deploy.ErrNoKind`/`ErrNotProcess` (a request with no `run.command` is still a
 `422`, now `ErrNoCommand`); `reconcile.ErrNotImplemented` and its kind guards;
@@ -411,7 +411,7 @@ friends are expanded when the unit is generated, producing a literal `ExecStart`
 status are correct and the process tree is one deep. `systemctl show` displays
 exactly what runs.
 
-**Cost.** A repository needing shell features must say `["/bin/sh", "-c", "..."]`
+**Cost.** A project needing shell features must say `["/bin/sh", "-c", "..."]`
 and accept the shell.
 
 ---
@@ -522,7 +522,7 @@ fakes for systemd and the tailnet.
 `git ls-remote` against the URL and returns both the commit and the exact
 remote ref name it matched; a build then materializes its commit with
 `git init` + `git fetch --depth=1 <url> <matched-ref>` + `git checkout --detach
-FETCH_HEAD` into `<builds>/<repo>/<commit>/src`, reading the commit back with
+FETCH_HEAD` into `<builds>/<project>/<commit>/src`, reading the commit back with
 `git rev-parse HEAD` and recording that as what was built. The shared bare
 mirror at `<state_dir>/mirrors/<name>.git` and the `git archive` export are
 gone, and no function creates a bare repository.
@@ -533,15 +533,15 @@ fetch of a single ref does that job directly, and the poll loop already
 resolved one ref against the remote to decide whether to build at all. The
 mirror's cost was real and unbounded: an `EnsureMirror` fetched *every* branch
 and tag of the repository, so opening the create form (`GET
-/repos/{repo}/refs`) pulled a full ref set for a repository with thousands of
+/projects/{project}/refs`) pulled a full ref set for a repository with thousands of
 branches, and the daemon kept a copy of every one of them on disk. Removing the
-mirror also removes per-repo local state entirely, so a misconfigured or
+mirror also removes per-project local state entirely, so a misconfigured or
 attacker-supplied URL can no longer cause an unbounded clone to be kept.
 
 **Cost.** Each deployment fetches its own branch tip rather than sharing one
-mirror fetch across deployments of the same repo. Releases are still shared per
-repo+commit (the `.built` marker and the release directory are keyed by commit),
-so the common case — many deployments of one repo at the same commit — still
+mirror fetch across deployments of the same project. Releases are still shared per
+project+commit (the `.built` marker and the release directory are keyed by commit),
+so the common case — many deployments of one project at the same commit — still
 checks out and builds once. A ref that moves between `Resolve` and the fetch
 makes the release directory key and the recorded commit disagree; the record
 wins and reports what was actually fetched, and the next poll converges on it.
@@ -555,7 +555,7 @@ application that runs `git rev-parse --show-toplevel` finds its own source root.
 
 ## A `process` release is the kept checkout
 
-**Decision.** The build runs in `<state_dir>/builds/<repo>/<commit>/src` and that
+**Decision.** The build runs in `<state_dir>/builds/<project>/<commit>/src` and that
 directory is the release; `WorkingDirectory=` points at it.
 
 **Why.** The example config builds a binary to a relative path and runs it by a
@@ -568,7 +568,7 @@ complete.
 ## The release root is a placeholder, and a relative first argument is refused
 
 **Decision.** `run.command` gains two placeholders: `${RELEASE}` is the release
-root (`<builds>/<repo>/<commit>`, the parent of the checkout) and `${SRC}` is the
+root (`<builds>/<project>/<commit>`, the parent of the checkout) and `${SRC}` is the
 checkout itself (`WorkingDirectory=`). Creation refuses a `run.command[0]` that
 contains a `/` and is not absolute, with a `422`.
 
@@ -596,7 +596,7 @@ before the rule keeps its command and keeps working.
 ## Declared env for non-secrets; the file for secrets
 
 **Decision.** `run.env` — a map of `NAME: value` in `spec.Run`, declarable in a
-repo's `repos.json` `run` block or in a create request — is passed to the
+project's `projects.json` `run` block or in a create request — is passed to the
 application unit as `systemd-run --setenv=NAME=value` arguments. The
 per-deployment env file at `<state_dir>/deployments/<name>/env` and its
 `EnvironmentFile=-` stay exactly as they are, and still win at runtime.
@@ -655,7 +655,7 @@ false.
 `run.health` when it is set, accepting any 2xx or 3xx.
 
 **Why.** Most applications accept a connection well before they would answer a
-health check, so requiring a health path would make it mandatory for every repo.
+health check, so requiring a health path would make it mandatory for every project.
 
 ---
 
@@ -705,7 +705,7 @@ with a deployment.
 
 ## Build output is a file; app output is scoped journald
 
-**Decision.** `stream=build` tails `<builds>/<repo>/<commit>/build.log`, written
+**Decision.** `stream=build` tails `<builds>/<project>/<commit>/build.log`, written
 by `reconcile` through the existing `build.Spec.Log` writer. `stream=app` reads
 journald scoped to the unit's `_SYSTEMD_INVOCATION_ID`, never widened. The log
 paths take no store lock and no job slot.
@@ -723,7 +723,7 @@ from replaying history. Keeping the log path lock-free is docs/07 invariant 6: a
 **Decision.** `DELETE /api/deployments/{name}` stops the units, deletes the
 record, releases the port block, removes `<state>/nodes/<name>`, and publishes
 `removed`. It deliberately does **not** remove builds (shared, keyed by
-repo and commit).
+project and commit).
 
 **Why.** With the record, block, and node state gone, a later create of the same
 name is a fresh deployment with a fresh URL — locally honest deletion. What it
@@ -732,76 +732,117 @@ cannot do is force Tailscale to release the node name immediately; that reaping
 
 ---
 
-## Host config in TOML; repositories in repos.json
+## Host config in TOML; projects in projects.json
 
 **Decision.** `tailsite.toml` is host and operator configuration only:
 `state_dir`, `listen`, `ui_name`, `auth_key_file`, `tag`, `identity`,
 `poll_interval`, the unit limits, and `[defaults.build]`/`[defaults.run]`. The
-repository list — name, clone URL, and optional per-repo build/run overrides —
-moves to `<state_dir>/repos.json`, a daemon-owned JSON file written atomically
+project list — name, clone URL, and optional per-project build/run overrides —
+moves to `<state_dir>/projects.json`, a daemon-owned JSON file written atomically
 (temp file + rename) under a process mutex and an advisory lockfile, with
-`tailsite repo add|ls|rm` as its CLI (`internal/repos`, reusing
+`tailsite project add|ls|rm` as its CLI (`internal/projects`, reusing
 `internal/lockfile`). A create request keeps its exact shape; the daemon
-resolves `repo` against `repos.json`, layers the request's build/run over the
-repo's overrides over the host defaults, and persists the **repo URL** and the
+resolves `project` against `projects.json`, layers the request's build/run over the
+project's overrides over the host defaults, and persists the **project URL** and the
 effective scripts in the deployment record. `config.Load` now rejects unknown
-keys, naming the key, so a leftover `[[repo]]` or `output = ...` fails loudly.
+keys, naming the key, so a leftover `[[project]]` or `output = ...` fails loudly.
 
-**Why.** The repo list is mutable while the daemon runs — adding a repo should
+**Why.** The project list is mutable while the daemon runs — adding a project should
 not require editing a file the daemon is holding and restarting it — and it is
 written by a different actor than the host settings. Keeping it in the config
 meant the daemon owned a TOML file it could not safely rewrite and a create
-could only use a repo that was in the file at startup. Splitting the two gives
+could only use a project that was in the file at startup. Splitting the two gives
 the list a small atomic JSON store and a CLI, and makes the config a file only
-the operator edits by hand. Persisting the repo URL is what lets a deployment
-keep working after its repo is removed from `repos.json`: a redeploy, a poll
-converge, and recovery all read the record, not the repo list.
+the operator edits by hand. Persisting the project URL is what lets a deployment
+keep working after its project is removed from `projects.json`: a redeploy, a poll
+converge, and recovery all read the record, not the project list.
 
-**Cost.** Two files to know about in place of one. `repo add` sets only name and
-url; per-repo build/run overrides are edited in the JSON. A record written
-before this change carries no `repo_url` and falls back to `repos.json` for its
-repo; a record whose repo is gone from `repos.json` and has no URL cannot be
+**Cost.** Two files to know about in place of one. `project add` sets only name and
+url; per-project build/run overrides are edited in the JSON. A record written
+before this change carries no `repo_url` and falls back to `projects.json` for its
+project; a record whose project is gone from `projects.json` and has no URL cannot be
 re-driven and is honestly recorded stopped.
 
-**Supersedes** the `[[repo]]` allowlist in the config described by "One
+**Supersedes** the `[[project]]` allowlist in the config described by "One
 creation request; the record carries build and run" and in
 [04-config.md](04-config.md).
 
 ---
 
-## Repositories are managed over the API, not only the CLI and the file
+## Projects are managed over the API, not only the CLI and the file
 
-**Decision.** The daemon gains a write surface for `<state_dir>/repos.json`:
-`POST /api/repos`, `GET /api/repos/{repo}`, `PUT /api/repos/{repo}`, and
-`DELETE /api/repos/{repo}`, alongside the existing `GET /api/repos` (names) and
-`GET /api/repos/{repo}/refs`. `GET /api/repos` keeps its shape — an array of
+**Decision.** The daemon gains a write surface for `<state_dir>/projects.json`:
+`POST /api/projects`, `GET /api/projects/{project}`, `PUT /api/projects/{project}`, and
+`DELETE /api/projects/{project}`, alongside the existing `GET /api/projects` (names) and
+`GET /api/projects/{project}/refs`. `GET /api/projects` keeps its shape — an array of
 names — because the create form's picker needs nothing else; the single-entry
 read is what a management screen edits. `PUT` is a whole-entry replacement, not
 a merge: an omitted `build`/`run` clears that override, so the object a client
 read back round-trips. A write validates the entry (name, URL) and its declared
-`run` with the create path's rules (`deploy.ValidateRunOverrides`), so a repo
+`run` with the create path's rules (`deploy.ValidateRunOverrides`), so a project
 that could never produce a runnable deployment is a `422` when it is written
-rather than at every create. The store gains `Update` and a `repos.ErrInvalid`
-sentinel. The CLI is unchanged: `repo add|ls|rm` still exists, and per-repo
+rather than at every create. The store gains `Update` and a `projects.ErrInvalid`
+sentinel. The CLI is unchanged: `project add|ls|rm` still exists, and per-project
 overrides are no longer only a hand-edit of the JSON.
 
 **Why.** The list is mutable while the daemon runs, and the UI is the surface an
-operator is already in. Requiring a shell on the host to add a repository, or a
+operator is already in. Requiring a shell on the host to add a project, or a
 hand-edit of the daemon's own data file to set a build command, leaves the two
 common operations outside the interface. The API is the same mutation surface,
 under the same tailnet-ACL authorization as every other endpoint, and it writes
 through the store's existing atomic, lockfile-serialized path, so the CLI and
 the daemon still cannot lose an update.
 
-**Cost.** A second writer of `repos.json`, sharing one store with the CLI. The
+**Cost.** A second writer of `projects.json`, sharing one store with the CLI. The
 list stays names-only, so a management screen makes one request per displayed
 entry — acceptable for an operator-curated allowlist, and it leaves the create
 picker's contract unchanged. A URL is not fetched on write, so a typo is
 accepted and surfaces at the next refs or create rather than at the write.
 
-**Supersedes** the file-and-CLI-only half of "Host config in TOML; repositories
-in repos.json": that decision's split of host settings from repo data stands, as
+**Supersedes** the file-and-CLI-only half of "Host config in TOML; projects
+in projects.json": that decision's split of host settings from project data stands, as
 does its atomic store.
+
+---
+
+## A project, not a repo, is the primitive
+
+**Decision.** The top-level, operator-managed primitive is a **project**: a name,
+a clone URL (its source), and the overrides that make that source deployable.
+`internal/repos` becomes `internal/projects`, `<state_dir>/repos.json` becomes
+`projects.json` (array key `projects`), the API serves `/api/projects`, the CLI is
+`tailsite project add|ls|rm`, and a deployment record and a create request name a
+`project`. It is deliberately **flat**: one project is one deployable target, and
+a monorepo is several projects sharing one source — the URL is not unique, and
+nothing dedupes or coordinates between them. A project also carries the
+deployment's lifecycle defaults (`ephemeral`, `temporary`, `ttl_days`), layered
+request → project → constant. A subdirectory field is **not** added: a target's
+directory is expressed in its argv today (`npm --prefix web`,
+`["${SRC}/web/run.sh"]`), and a `path` field is deliberately deferred with a
+recorded trigger ([11-projects.md](11-projects.md)). The rename is hard: no
+`/api/repos` alias, no legacy `repo` read, no `repos.json` fallback.
+
+**Why.** The entries were never repositories: the name is the identity, the URL
+is an attribute, and the URL is not unique. Two entries over one URL were already
+how a monorepo read, but the vocabulary said "two repositories", which made the
+common case look like a mistake. Making the project the primitive and the source
+an attribute is what lets "several deployable targets over one source" be the
+obvious shape rather than a workaround. Nothing below the port changes: the node,
+the port block, the build-then-swap path, and the record as the source of truth
+are untouched, which is the architecture's own test that this belongs above the
+port.
+
+**Cost.** A state file and an API surface that break with it. A deployment record
+written before the rename carries `repo` and no `project`, so it is re-driven
+only after a one-line `sed` on `deployment.json` or a recreate — and the node
+reaping window (~1h) means a recreate may get a new URL. The subdirectory gap is
+real for a target whose app needs a working directory: until `path` lands, that
+target wraps its run command in `sh -c`.
+
+**Supersedes** the naming in "Host config in TOML; projects in projects.json":
+its split of host settings from project data, and its atomic store, stand. It
+extends "One creation request; the record carries build and run" by adding the
+lifecycle defaults to the project layer.
 
 ---
 
@@ -809,19 +850,19 @@ does its atomic store.
 
 **Decision.** Deployment creation has exactly one receiver,
 `deploy.Service.Create`, used by both the HTTP API and the CLI. A request is
-`{repo, branch?, name?, ephemeral?, build?, run?}`: `repo` is required, the
-build and start commands are argv arrays that override the repo's fallback,
+`{project, branch?, name?, ephemeral?, build?, run?}`: `project` is required, the
+build and start commands are argv arrays that override the project's fallback,
 `branch` defaults to the remote's default branch, and `ephemeral`
 defaults to true. The effective build, run, and ephemeral are persisted **in the
 deployment record**, and the reconciler reads them from the record rather than
 from config. The config's `[[service]]` layer — parse-validated and never
-materialized — is deleted; `[[repo]]` becomes an allowlist whose build/run are
-fallbacks (superseded below: the allowlist is now `repos.json`).
+materialized — is deleted; `[[project]]` becomes an allowlist whose build/run are
+fallbacks (superseded below: the allowlist is now `projects.json`).
 
 **Why.** Three things were tangled: name derivation lived in the API
 handler, the CLI orchestrated separately, and the scripts that actually ran came
-from config by repo name, so a request could not override them and a redeploy
-faithfully reproduced the repo's config rather than the deployment that was
+from config by project name, so a request could not override them and a redeploy
+faithfully reproduced the project's config rather than the deployment that was
 asked for. Making the record the source of truth for the scripts removes the
 drift: create, redeploy, and crash recovery all read the same record.
 The `[[service]]` layer was dead code — `cfg.Services` was read by nothing
@@ -830,9 +871,9 @@ declared deployment.
 
 **Defaults and naming.** `branch` omitted means the remote's default branch,
 resolved with `git ls-remote --symref <url> HEAD` (a bare mirror does not set
-`refs/remotes/origin/HEAD`). The derived name is the repo slug alone on the
-default branch and `<repo>-<branch>` otherwise, so the common case has the
-short URL. Two repos whose slugs collide on their default branch refuse the
+`refs/remotes/origin/HEAD`). The derived name is the project slug alone on the
+default branch and `<project>-<branch>` otherwise, so the common case has the
+short URL. Two projects whose slugs collide on their default branch refuse the
 second with a `409`, which is honest.
 
 **Not changed.** `run.command` is still argv; the request's scripts are arrays,
@@ -854,7 +895,7 @@ branch.
 **Why.** `ref` stopped being a useful signal for "should this be watched" once a
 branch became mandatory — every created deployment has one. `tracked` states
 the intent directly. It belongs in the record, not the config, because it is the
-deployment's nature rather than the repo's, and a redeploy or a restart must
+deployment's nature rather than the project's, and a redeploy or a restart must
 reproduce it.
 
 ---
@@ -892,13 +933,13 @@ accepts traffic:
   operator-visible failure.
 - `live`: if the application unit is active (`systemctl --user is-active`), it
   is left alone; if it is not, it is brought up through the same `up` path,
-  reading repo/ref/build/run from the record.
+  reading project/ref/build/run from the record.
 - `building` / `starting`: the operation that wrote this state died with the
   previous process. If a release is still active under it, converge to the ref
   (do not guess which commit is running); otherwise write `stopped` and stop the
   leftover units.
 
-A record that carries no clone URL and names a repo no longer in `repos.json`
+A record that carries no clone URL and names a project no longer in `projects.json`
 cannot be re-driven and is recorded `stopped`. Recovery and the poll converge
 through `up`, which never revives a stopped record, so a stop that lands in the
 window between their decision and the converge wins.
@@ -950,7 +991,7 @@ Resume button — behind one seam:
   `store.Update`'s mutation, under the process mutex and the store lockfile,
   and refuses anything that is not stopped. It is the explicit user action made
   atomic, so two concurrent resumes cannot both claim the record.
-- `Orchestrator.Resume(ctx, name)` is the continuation. It reads repo, ref,
+- `Orchestrator.Resume(ctx, name)` is the continuation. It reads project, ref,
   build, and run from the record and calls the same `up` everything else uses,
   so the stored port block, node state directory, and URL are reused and the
   URL does not change. It is not a forced rebuild: a release already built for
@@ -1053,10 +1094,10 @@ allocator writes, so no second source of port truth is introduced.
 
 ## A preview serves a development build of the panel
 
-**Decision.** A repository whose build produces an admin panel may build it in
+**Decision.** A project whose build produces an admin panel may build it in
 development mode, so the panel a preview serves is a Vite development build:
 `NODE_ENV=development ./tool/pnpm --dir control/adminhttp/panel build`. For
-`corp` this is the `before` step of its `repos.json` entry. Vite derives
+`corp` this is the `before` step of its `projects.json` entry. Vite derives
 `import.meta.env.DEV` from `NODE_ENV` (`DEV = !(NODE_ENV === "production")`), so
 the built bundle behaves as a local dev instance without running Vite's dev
 server.
@@ -1078,8 +1119,8 @@ still one commit, built once.
 
 **Cost.** A preview is not a production bundle — React's development runtime,
 dev warnings, an unminified bundle — which is the point, but it means the
-preview is not a faithful production smoke test. The mode lives in per-repo
-`repos.json`, not in code, so it is a convention an operator applies, not
+preview is not a faithful production smoke test. The mode lives in per-project
+`projects.json`, not in code, so it is a convention an operator applies, not
 something tailsite enforces.
 
 ## A temporary deployment expires; expiry stops it, never deletes it

@@ -17,7 +17,7 @@ anyone — human or agent — working on this repository.
 | [09-decisions.md](09-decisions.md) | Settled decisions and why |
 | [10-spikes.md](10-spikes.md) | Measured results, with numbers |
 | [11-projects.md](11-projects.md) | Design: Projects as the primitive, and the monorepo story |
-| [handoff.md](handoff.md) | Self-contained brief for an agent with no repo context |
+| [handoff.md](handoff.md) | Self-contained brief for an agent with no project context |
 
 ## How to use these
 

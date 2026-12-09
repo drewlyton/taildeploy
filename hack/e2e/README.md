@@ -1,6 +1,6 @@
 # End-to-end harness
 
-A driven, throwaway proof of the Phase 1 exit criterion: `tailsite up <repo>
+A driven, throwaway proof of the Phase 1 exit criterion: `tailsite up <project>
 [branch]` builds a real application, starts it behind a real node, and
 `tailsite down <name>` takes it away.
 
@@ -10,8 +10,8 @@ A driven, throwaway proof of the Phase 1 exit criterion: `tailsite up <repo>
 |---|---|
 | `app/` | A tiny static-site fixture with a real `build` step (`node build.mjs` → `dist/`) and a real `start` step (`node server.mjs` → HTTP on `127.0.0.1:$PORT0`). No external dependencies. |
 | `setup.sh` | Builds a throwaway **bare** git repo from `app/` with `main` and `feature/x` branches; prints the bare repo path. Idempotent. |
-| `tailsite.toml` | The committed config **template**, host settings only and placeholders only. `run.sh` resolves it into `.state/tailsite.toml`. The repository list is not config: it lives in `<state_dir>/repos.json`. |
-| `write-repos.sh` | Writes the fixture repo's `<state_dir>/repos.json` entry (name, `file://` URL, and its build/run overrides), so the harness never needs a `[[repo]]` table. |
+| `tailsite.toml` | The committed config **template**, host settings only and placeholders only. `run.sh` resolves it into `.state/tailsite.toml`. The project list is not config: it lives in `<state_dir>/projects.json`. |
+| `write-projects.sh` | Writes the fixture project's `<state_dir>/projects.json` entry (name, `file://` URL, and its build/run overrides), so the harness never needs a `[[project]]` table. |
 | `run.sh` | The driver: build the daemon, stand up the fixture, deploy, prove the app serves locally, tear down, prove the units are gone. |
 | `run-api.sh` | The Phase 2 driver: `serve`, then the whole API contract with `curl` — async create (201), live state watching over `/api/events`, logs, restart/redeploy/stop, delete, and deployments surviving the daemon. |
 | `run-poll.sh` | The Phase 3 driver: poll a tracked ref and swap without changing the URL, prove a failed build leaves the working release up, then kill the daemon mid-build and prove recovery converges. |
@@ -107,8 +107,8 @@ TAILSITE_E2E_STUB=1 hack/e2e/run-ttl.sh   # temporary deployments (stop the daem
 
 Optional overrides for tags or anything else the template does not cover: drop
 a complete config at `hack/e2e/local/tailsite.toml` (gitignored) and point it
-at a repo path you created with `setup.sh`. A repository and its build/run live
-in `<state_dir>/repos.json`, not the config; `write-repos.sh` shows the shape.
+at a source path you created with `setup.sh`. A project and its build/run live
+in `<state_dir>/projects.json`, not the config; `write-projects.sh` shows the shape.
 
 ## What genuinely needs a second device
 

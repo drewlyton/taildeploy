@@ -19,7 +19,7 @@ interface Props {
 }
 
 /**
- * A searchable ref picker. Left empty the API uses the repo's default branch,
+ * A searchable ref picker. Left empty the API uses the project's default branch,
  * which is the first, always-available choice. The dropdown is absolutely
  * positioned, so opening it never reflows the form.
  */
@@ -115,7 +115,7 @@ export function RefCombobox({
             open && canOpen ? `${id}-opt-${highlight}` : undefined
           }
           className="pl-9 pr-9"
-          placeholder={disabled ? 'Choose a repository first' : 'Filter branches…'}
+          placeholder={disabled ? 'Choose a project first' : 'Filter branches…'}
           autoComplete="off"
           spellCheck={false}
           disabled={disabled}

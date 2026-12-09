@@ -89,7 +89,7 @@ function SiteCard({ d }: { d: Deployment }) {
         <CardContent className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="outline" className="max-w-full">
-              <span className="truncate">{d.repo}</span>
+              <span className="truncate">{d.project}</span>
             </Badge>
             {/* The commit rides as a badge when the branch line below carries
                 the ref, so the detail is on the card without duplicating it. */}
@@ -214,7 +214,7 @@ function EmptyState() {
       <div className="max-w-md space-y-1">
         <h2 className="text-base font-medium">No sites yet</h2>
         <p className="text-sm text-muted-foreground">
-          Point tailsite at a repository and a branch. It builds it, runs it, and
+          Point tailsite at a project and a branch. It builds it, runs it, and
           publishes it on your tailnet at its own address.
         </p>
       </div>

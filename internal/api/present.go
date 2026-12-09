@@ -13,7 +13,7 @@ import (
 // empty array when nil so a list is never null.
 type deploymentJSON struct {
 	Name      string     `json:"name"`
-	Repo      string     `json:"repo"`
+	Project   string     `json:"project"`
 	Ref       string     `json:"ref"`
 	Commit    string     `json:"commit"`
 	Build     spec.Build `json:"build"`
@@ -43,7 +43,7 @@ func present(d store.Deployment) deploymentJSON {
 	}
 	return deploymentJSON{
 		Name:      d.Name,
-		Repo:      d.Repo,
+		Project:   d.Project,
 		Ref:       d.Ref,
 		Commit:    d.Commit,
 		Build:     d.Build,

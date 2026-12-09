@@ -18,7 +18,7 @@ auth_key_file = "@AUTH_KEY_FILE@"
 # A deployment is a process on an allocated local port: a non-empty
 # run.command is required. Commands are argv arrays, never shell strings.
 # These are the host defaults; the fixture repo adds its own overrides in
-# <state_dir>/repos.json, which the harness writes with write-repos.sh.
+# <state_dir>/projects.json, which the harness writes with write-projects.sh.
 [defaults.build]
 command = ["node", "build.mjs"]
 
@@ -26,8 +26,8 @@ command = ["node", "build.mjs"]
 ports  = 1
 health = "/"
 
-# There are no declared repositories in the config: the repository list is
-# daemon data in <state_dir>/repos.json, managed with `tailsite repo
+# There are no declared projects in the config: the project list is
+# daemon data in <state_dir>/projects.json, managed with `tailsite project
 # add|ls|rm` (or written directly by this harness). There are no declared
 # deployments either; every deployment is created on demand, and the record
 # keeps its own scripts. The equivalent invocations, which run.sh performs, are:

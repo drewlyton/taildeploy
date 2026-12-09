@@ -1,5 +1,5 @@
 // Package api is the daemon's HTTP surface. It presents deployments and
-// repositories as JSON, streams logs and state-change events, and turns
+// projects as JSON, streams logs and state-change events, and turns
 // mutating requests into calls on the reconciler.
 //
 // The package is deliberately thin: it owns the wire format, the identity
@@ -20,20 +20,20 @@ import (
 	"github.com/drewlyton/tailsite/internal/events"
 	"github.com/drewlyton/tailsite/internal/jobs"
 	"github.com/drewlyton/tailsite/internal/ports"
+	"github.com/drewlyton/tailsite/internal/projects"
 	"github.com/drewlyton/tailsite/internal/reconcile"
-	"github.com/drewlyton/tailsite/internal/repos"
 	"github.com/drewlyton/tailsite/internal/store"
 	"github.com/drewlyton/tailsite/internal/units"
 )
 
 // Options is everything the API needs besides the request itself. Config,
-// Store, Ports, Repos, Orch, Units, Hub, and Jobs are required; BuildsDir,
+// Store, Ports, Projects, Orch, Units, Hub, and Jobs are required; BuildsDir,
 // Logf, and Now have defaults.
 type Options struct {
 	Config    *config.Config
 	Store     *store.Store
 	Ports     *ports.Allocator
-	Repos     *repos.Store
+	Projects  *projects.Store
 	Orch      *reconcile.Orchestrator // already wired with the seams
 	Units     units.Manager           // Journal / JournalUnit / Follow for logs
 	Hub       *events.Hub
@@ -48,7 +48,7 @@ type API struct {
 	cfg       *config.Config
 	store     *store.Store
 	ports     *ports.Allocator
-	repos     *repos.Store
+	projects  *projects.Store
 	orch      *reconcile.Orchestrator
 	units     units.Manager
 	hub       *events.Hub
@@ -62,7 +62,7 @@ type API struct {
 	// invariants deterministic in tests: they default to wrapping
 	// orch.Up/orch.Redeploy/orch.Resume and can be swapped for a stub that
 	// blocks on a channel.
-	upFn       func(ctx context.Context, repo, ref, name string) (store.Deployment, error)
+	upFn       func(ctx context.Context, project, ref, name string) (store.Deployment, error)
 	redeployFn func(ctx context.Context, name string) (store.Deployment, error)
 	resumeFn   func(ctx context.Context, name string) (store.Deployment, error)
 }
@@ -77,8 +77,8 @@ func New(o Options) (*API, error) {
 		return nil, errors.New("api: Store is required")
 	case o.Ports == nil:
 		return nil, errors.New("api: Ports is required")
-	case o.Repos == nil:
-		return nil, errors.New("api: Repos is required")
+	case o.Projects == nil:
+		return nil, errors.New("api: Projects is required")
 	case o.Orch == nil:
 		return nil, errors.New("api: Orch is required")
 	case o.Units == nil:
@@ -106,18 +106,18 @@ func New(o Options) (*API, error) {
 		cfg:       o.Config,
 		store:     o.Store,
 		ports:     o.Ports,
-		repos:     o.Repos,
+		projects:  o.Projects,
 		orch:      o.Orch,
 		units:     o.Units,
 		hub:       o.Hub,
 		jobs:      o.Jobs,
-		deployer:  deploy.New(o.Config, o.Repos, o.Store, o.Ports, now),
+		deployer:  deploy.New(o.Config, o.Projects, o.Store, o.Ports, now),
 		buildsDir: buildsDir,
 		logf:      logf,
 		now:       now,
 	}
-	a.upFn = func(ctx context.Context, repo, ref, name string) (store.Deployment, error) {
-		return a.orch.Up(ctx, repo, ref, name)
+	a.upFn = func(ctx context.Context, project, ref, name string) (store.Deployment, error) {
+		return a.orch.Up(ctx, project, ref, name)
 	}
 	a.redeployFn = func(ctx context.Context, name string) (store.Deployment, error) {
 		return a.orch.Redeploy(ctx, name)
@@ -134,12 +134,12 @@ func New(o Options) (*API, error) {
 func (a *API) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /me", a.handleMe)
-	mux.HandleFunc("GET /repos", a.handleRepos)
-	mux.HandleFunc("POST /repos", a.handleCreateRepo)
-	mux.HandleFunc("GET /repos/{repo}", a.handleGetRepo)
-	mux.HandleFunc("PUT /repos/{repo}", a.handleUpdateRepo)
-	mux.HandleFunc("DELETE /repos/{repo}", a.handleDeleteRepo)
-	mux.HandleFunc("GET /repos/{repo}/refs", a.handleRefs)
+	mux.HandleFunc("GET /projects", a.handleProjects)
+	mux.HandleFunc("POST /projects", a.handleCreateProject)
+	mux.HandleFunc("GET /projects/{project}", a.handleGetProject)
+	mux.HandleFunc("PUT /projects/{project}", a.handleUpdateProject)
+	mux.HandleFunc("DELETE /projects/{project}", a.handleDeleteProject)
+	mux.HandleFunc("GET /projects/{project}/refs", a.handleRefs)
 	mux.HandleFunc("GET /deployments", a.handleListDeployments)
 	mux.HandleFunc("POST /deployments", a.handleCreateDeployment)
 	mux.HandleFunc("GET /deployments/{name}", a.handleGetDeployment)

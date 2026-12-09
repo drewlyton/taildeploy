@@ -15,12 +15,12 @@ import (
 func TestCreateDeploymentTemporary(t *testing.T) {
 	gitAvailable(t)
 	at := newTestAPI(t, nil)
-	addRepo(t, at, processRepo(newSourceRepo(t, t.TempDir())))
-	at.a.upFn = func(ctx context.Context, repo, ref, name string) (store.Deployment, error) {
+	addProject(t, at, processProject(newSourceRepo(t, t.TempDir())))
+	at.a.upFn = func(ctx context.Context, project, ref, name string) (store.Deployment, error) {
 		return store.Deployment{Name: name, State: store.StateLive}, nil
 	}
 
-	rr := doRequest(t, at.a.Handler(), "POST", "/deployments", `{"repo":"app","branch":"main","temporary":true,"ttl_days":3}`, nil)
+	rr := doRequest(t, at.a.Handler(), "POST", "/deployments", `{"project":"app","branch":"main","temporary":true,"ttl_days":3}`, nil)
 	if rr.Code != http.StatusCreated {
 		t.Fatalf("status = %d, want 201; body %s", rr.Code, rr.Body.String())
 	}
@@ -49,12 +49,12 @@ func TestCreateDeploymentTemporary(t *testing.T) {
 func TestCreateDeploymentTemporaryDefaultsSevenDays(t *testing.T) {
 	gitAvailable(t)
 	at := newTestAPI(t, nil)
-	addRepo(t, at, processRepo(newSourceRepo(t, t.TempDir())))
-	at.a.upFn = func(ctx context.Context, repo, ref, name string) (store.Deployment, error) {
+	addProject(t, at, processProject(newSourceRepo(t, t.TempDir())))
+	at.a.upFn = func(ctx context.Context, project, ref, name string) (store.Deployment, error) {
 		return store.Deployment{Name: name}, nil
 	}
 
-	rr := doRequest(t, at.a.Handler(), "POST", "/deployments", `{"repo":"app","branch":"main","temporary":true}`, nil)
+	rr := doRequest(t, at.a.Handler(), "POST", "/deployments", `{"project":"app","branch":"main","temporary":true}`, nil)
 	if rr.Code != http.StatusCreated {
 		t.Fatalf("status = %d, want 201; body %s", rr.Code, rr.Body.String())
 	}
@@ -70,11 +70,11 @@ func TestCreateDeploymentTemporaryDefaultsSevenDays(t *testing.T) {
 
 	// A plain create is persistent and reports no expiry.
 	at2 := newTestAPI(t, nil)
-	addRepo(t, at2, processRepo(newSourceRepo(t, t.TempDir())))
-	at2.a.upFn = func(ctx context.Context, repo, ref, name string) (store.Deployment, error) {
+	addProject(t, at2, processProject(newSourceRepo(t, t.TempDir())))
+	at2.a.upFn = func(ctx context.Context, project, ref, name string) (store.Deployment, error) {
 		return store.Deployment{Name: name}, nil
 	}
-	rr = doRequest(t, at2.a.Handler(), "POST", "/deployments", `{"repo":"app","branch":"main"}`, nil)
+	rr = doRequest(t, at2.a.Handler(), "POST", "/deployments", `{"project":"app","branch":"main"}`, nil)
 	if rr.Code != http.StatusCreated {
 		t.Fatalf("status = %d, want 201; body %s", rr.Code, rr.Body.String())
 	}
@@ -91,9 +91,9 @@ func TestCreateDeploymentTemporaryDefaultsSevenDays(t *testing.T) {
 func TestCreateDeploymentRejectsNegativeTTL(t *testing.T) {
 	gitAvailable(t)
 	at := newTestAPI(t, nil)
-	addRepo(t, at, processRepo(newSourceRepo(t, t.TempDir())))
+	addProject(t, at, processProject(newSourceRepo(t, t.TempDir())))
 
-	rr := doRequest(t, at.a.Handler(), "POST", "/deployments", `{"repo":"app","branch":"main","temporary":true,"ttl_days":-1}`, nil)
+	rr := doRequest(t, at.a.Handler(), "POST", "/deployments", `{"project":"app","branch":"main","temporary":true,"ttl_days":-1}`, nil)
 	if rr.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d, want 422; body %s", rr.Code, rr.Body.String())
 	}

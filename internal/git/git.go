@@ -11,7 +11,7 @@
 //
 // A local mirror used to sit between the two, so that a build could not race a
 // moving remote ref. A depth-1 fetch of a single ref does the same job with no
-// per-repo state and no download of every other branch. See
+// per-project state and no download of every other branch. See
 // docs/09-decisions.md, "Fetch one ref, shallow; no mirror".
 //
 // This package deliberately has no in-process git implementation and no test

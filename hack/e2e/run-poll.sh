@@ -168,18 +168,18 @@ wait_live_at() {
 }
 
 # wait_building_inflight waits until the record on disk is `building` and a
-# build of <repo>@<commit> has actually started and has not completed: the
+# build of <project>@<commit> has actually started and has not completed: the
 # build log exists and the .built marker (written only on success, docs/07
 # invariant 4) is absent. That is the precise window the kill below needs.
 wait_building_inflight() {
-  local repo="$1" commit="$2" timeout="${3:-30}" start=$SECONDS
-  local root="$STATEROOT/builds/$repo/$commit"
+  local project="$1" commit="$2" timeout="${3:-30}" start=$SECONDS
+  local root="$STATEROOT/builds/$project/$commit"
   while true; do
     if [[ "$(file_get "$RECORD" state)" == building && -f "$root/build.log" && ! -f "$root/.built" ]]; then
       return 0
     fi
     ((SECONDS - start > timeout)) &&
-      die "record never reached building with $repo@$commit in flight within ${timeout}s"
+      die "record never reached building with $project@$commit in flight within ${timeout}s"
     sleep 0.1
   done
 }
@@ -260,8 +260,8 @@ sed -e "s|@STATE_DIR@|$STATEROOT|g" \
   awk '{ print } /^auth_key_file[[:space:]]*=/ { print "poll_interval = \"2s\"" }' > "$CONFIG"
 
 # The repository list is daemon data, not config: write the fixture repo's
-# entry to <state_dir>/repos.json.
-bash "$HERE/write-repos.sh" "$STATEROOT" "file://$REPO_GIT"
+# entry to <state_dir>/projects.json.
+bash "$HERE/write-projects.sh" "$STATEROOT" "file://$REPO_GIT"
 grep -q '^poll_interval = "2s"$' "$CONFIG" ||
   die "failed to inject poll_interval into the resolved config"
 # The injected key must precede the first table, or TOML would bind it there.
@@ -280,7 +280,7 @@ poll_ready
 log "POST /api/deployments (fixture/main, slow build) — waiting for live"
 CREATE_STATUS="$(curl -sS -o "$STATE/create.json" -w '%{http_code}' \
   -X POST -H 'Content-Type: application/json' \
-  -d '{"repo":"fixture","branch":"main","name":"poll","build":{"command":["sh","-c","sleep 3 && node build.mjs"]}}' \
+  -d '{"project":"fixture","branch":"main","name":"poll","build":{"command":["sh","-c","sleep 3 && node build.mjs"]}}' \
   "$BASE/api/deployments")"
 [[ "$CREATE_STATUS" == 201 ]] || die "POST /api/deployments returned $CREATE_STATUS, want 201"
 grep -q '"state":"building"' "$STATE/create.json" ||

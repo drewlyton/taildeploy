@@ -36,8 +36,8 @@ and a config file.
 ```
 cmd/tailsite/       CLI and daemon entry point
 internal/config/      TOML host settings, and the build/run defaults
-internal/repos/       the repository list (repos.json): add, get, list, remove
-internal/naming/      repo + branch -> node name                      [done]
+internal/projects/       the project list (projects.json): add, get, list, remove
+internal/naming/      project + branch -> node name                      [done]
 internal/git/         remote ref resolution; shallow fetch of one ref
 internal/build/       build command -> release, atomic marker
 internal/ports/       a stable contiguous block per deployment
@@ -97,11 +97,11 @@ and leaves the working one alone.
 
 | Field | Meaning |
 |---|---|
-| `name` | The URL label. Unique. Derived from the repo and branch, or given. |
-| `repo`, `repo_url` | Source. `repo` names the repo in repos.json; `repo_url` is the clone URL captured at creation, so a redeploy survives the repo being removed from repos.json. |
+| `name` | The URL label. Unique. Derived from the project and branch, or given. |
+| `project`, `repo_url` | Source. `project` names the project in projects.json; `repo_url` is the clone URL captured at creation, so a redeploy survives the project being removed from projects.json. |
 | `ref` | The resolved branch; a created deployment always tracks one. |
 | `commit` | The commit currently built or building. |
-| `build`, `run` | The effective scripts, from the create request or the repo's fallback. The record, not the config, is what a redeploy runs. |
+| `build`, `run` | The effective scripts, from the create request or the project's fallback. The record, not the config, is what a redeploy runs. |
 | `ephemeral` | Whether the node is registered as ephemeral. True by default. |
 | `temporary`, `ttl_days`, `expires_at` | A temporary deployment's lifetime in days and the absolute deadline it was created with. Empty/false for a persistent one. When `expires_at` passes the deployment is stopped (never deleted) and can be resumed. A record written before these fields exist is persistent. |
 | `ports` | The allocated block, persisted. |
@@ -132,15 +132,15 @@ on `serve` start (docs/03, docs/09).
 ## State on disk
 
 ```
-<state_dir>/repos.json
-<state_dir>/builds/<repo>/<sha>/{src,meta.json,.built}
+<state_dir>/projects.json
+<state_dir>/builds/<project>/<sha>/{src,meta.json,.built}
 <state_dir>/deployments/<name>/{deployment.json,env,data/}
 <state_dir>/nodes/<hostname>/tailscaled.state
 <state_dir>/ports.json
 ```
 
 There is no per-repository state. A build materializes its commit into
-`builds/<repo>/<sha>/src` by fetching that one ref at depth 1; nothing about a
+`builds/<project>/<sha>/src` by fetching that one ref at depth 1; nothing about a
 repository is cached under the state directory between builds.
 
 `<state_dir>/nodes/` must persist. Losing it costs a new node, a new URL, and a

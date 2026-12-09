@@ -326,8 +326,8 @@ function MetaGrid({ deployment }: { deployment: Deployment }) {
   const d = deployment
   return (
     <dl className="grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
-      <MetaRow label="Repository">
-        <span className="font-medium break-words">{d.repo}</span>
+      <MetaRow label="Project">
+        <span className="font-medium break-words">{d.project}</span>
       </MetaRow>
       <MetaRow label="Ref">
         {d.ref !== '' ? (

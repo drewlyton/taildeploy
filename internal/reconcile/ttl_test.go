@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/drewlyton/tailsite/internal/config"
-	"github.com/drewlyton/tailsite/internal/repos"
+	"github.com/drewlyton/tailsite/internal/projects"
 	"github.com/drewlyton/tailsite/internal/store"
 )
 
@@ -17,12 +17,12 @@ func ttlFixture(t *testing.T, now time.Time, onTransition func(store.Deployment)
 	gitAvailable(t)
 	stateDir := t.TempDir()
 	repoURL := newSourceRepo(t, t.TempDir())
-	repo := processRepo(repoURL)
+	project := processProject(repoURL)
 	cfg := &config.Config{StateDir: stateDir}
 	u := newFakeUnits()
 	t.Cleanup(u.closeAll)
 	n := &fakeNodes{active: true, urls: []string{"https://app-main.tail1234.ts.net"}}
-	o, st, _ := newTestOrchestratorOpts(t, cfg, u, n, []repos.Repo{repo}, func(opts *Options) {
+	o, st, _ := newTestOrchestratorOpts(t, cfg, u, n, []projects.Project{project}, func(opts *Options) {
 		opts.Now = func() time.Time { return now }
 		opts.OnTransition = onTransition
 	})
@@ -271,14 +271,14 @@ func TestResumeFailureIsRecordedNotLeftBuilding(t *testing.T) {
 func TestAnAutomaticStartDoesNotRenewAnExpiredWindow(t *testing.T) {
 	now := time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC)
 	o, st, _, _, commit := ttlFixture(t, now, nil)
-	repo, ok := o.repos.Get("app")
+	project, ok := o.projects.Get("app")
 	if !ok {
-		t.Fatal("repo app not configured")
+		t.Fatal("project app not configured")
 	}
 	rec := temporaryRecord("app-main", commit, store.StateLive, now, true)
 	seedRecord(t, st, rec)
 
-	if _, err := o.up(context.Background(), repo, "main", "app-main", upRequest{}); err != nil {
+	if _, err := o.up(context.Background(), project, "main", "app-main", upRequest{}); err != nil {
 		t.Fatalf("up: %v", err)
 	}
 	got, err := st.Get("app-main")

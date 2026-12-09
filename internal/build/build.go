@@ -1,7 +1,7 @@
 // Package build turns a checked-out commit into a built release directory and
 // records the result behind an atomic marker.
 //
-// A release lives at <buildsDir>/<repo>/<commit>. That directory holds the
+// A release lives at <buildsDir>/<project>/<commit>. That directory holds the
 // source checkout (in src/, at Spec.Dir) and, once the build commands have
 // succeeded, a meta.json description and a .built marker. The marker is the
 // only evidence that a build completed: it is written last and atomically, so
@@ -32,7 +32,7 @@ const (
 // Spec describes one build: the checkout layout, the commands that produce the
 // release, and where the build's output is written.
 type Spec struct {
-	Root    string    // <buildsDir>/<repo>/<commit>; marker + meta live here
+	Root    string    // <buildsDir>/<project>/<commit>; marker + meta live here
 	Dir     string    // Root/src; the checkout to build in
 	Ref     string    // the ref being built, recorded in Meta
 	Before  []string  // argv, optional, run before Command
@@ -42,7 +42,7 @@ type Spec struct {
 
 // Meta records what a completed build produced and when it ran.
 type Meta struct {
-	Repo       string
+	Project    string
 	Ref        string
 	Commit     string
 	StartedAt  time.Time
@@ -55,10 +55,10 @@ type Result struct {
 	Meta Meta
 }
 
-// Run builds repo at commit if it has not already been built, and returns the
+// Run builds project at commit if it has not already been built, and returns the
 // result.
 //
-// The release root is spec.Root when set, otherwise <buildsDir>/<repo>/<commit>.
+// The release root is spec.Root when set, otherwise <buildsDir>/<project>/<commit>.
 // If the root's .built marker exists and force is false, the previous result is
 // returned without running any command. Otherwise Before then Command are run
 // in spec.Dir as literal argv (no shell), inheriting this process's
@@ -66,10 +66,10 @@ type Result struct {
 // returns an error carrying the tail of the output and leaves no .built marker,
 // so a later Run sees an unbuilt directory. On success meta.json is written
 // first and .built last, both atomically.
-func Run(ctx context.Context, buildsDir, repo, commit string, spec Spec, force bool) (Result, error) {
+func Run(ctx context.Context, buildsDir, project, commit string, spec Spec, force bool) (Result, error) {
 	root := spec.Root
 	if root == "" {
-		root = filepath.Join(buildsDir, repo, commit)
+		root = filepath.Join(buildsDir, project, commit)
 	}
 
 	marker := filepath.Join(root, markerName)
@@ -79,7 +79,7 @@ func Run(ctx context.Context, buildsDir, repo, commit string, spec Spec, force b
 			if err != nil {
 				// A marker without readable meta is still a completed build;
 				// rebuild the identity we are sure of and keep the result.
-				meta = Meta{Repo: repo, Ref: spec.Ref, Commit: commit}
+				meta = Meta{Project: project, Ref: spec.Ref, Commit: commit}
 			}
 			return Result{Dir: spec.Dir, Meta: meta}, nil
 		}
@@ -99,7 +99,7 @@ func Run(ctx context.Context, buildsDir, repo, commit string, spec Spec, force b
 	}
 
 	meta := Meta{
-		Repo:      repo,
+		Project:   project,
 		Ref:       spec.Ref,
 		Commit:    commit,
 		StartedAt: time.Now(),
@@ -131,20 +131,20 @@ func Run(ctx context.Context, buildsDir, repo, commit string, spec Spec, force b
 	return Result{Dir: spec.Dir, Meta: meta}, nil
 }
 
-// Exists reports whether <buildsDir>/<repo>/<commit>/.built exists.
-func Exists(buildsDir, repo, commit string) bool {
-	_, err := os.Stat(filepath.Join(buildsDir, repo, commit, markerName))
+// Exists reports whether <buildsDir>/<project>/<commit>/.built exists.
+func Exists(buildsDir, project, commit string) bool {
+	_, err := os.Stat(filepath.Join(buildsDir, project, commit, markerName))
 	return err == nil
 }
 
 // MetaFor returns the meta of a completed release at
-// <buildsDir>/<repo>/<commit>. ok is false when there is no .built marker, or
+// <buildsDir>/<project>/<commit>. ok is false when there is no .built marker, or
 // the marker has no readable meta (a completed build whose meta was lost still
 // runs; only its timestamp is unknown). Callers use it to learn when an
 // already-built release was built, which Run only reports for a release it had
 // to run commands for.
-func MetaFor(buildsDir, repo, commit string) (Meta, bool) {
-	root := filepath.Join(buildsDir, repo, commit)
+func MetaFor(buildsDir, project, commit string) (Meta, bool) {
+	root := filepath.Join(buildsDir, project, commit)
 	if _, err := os.Stat(filepath.Join(root, markerName)); err != nil {
 		return Meta{}, false
 	}

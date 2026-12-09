@@ -35,7 +35,7 @@ plain timeout message.
 
 The desired commit is read with `git ls-remote`; there is no mirror. When a
 build is needed, it fetches that one ref, at depth 1, into
-`<builds>/<repo>/<commit>/src` — a real work tree, with its `.git` left in
+`<builds>/<project>/<commit>/src` — a real work tree, with its `.git` left in
 place — and records the commit the fetch actually returned. That may differ
 from what the poll predicted if the ref moved in between, and that is fine: the
 record says what was really checked out (docs/09 "Fetch one ref, shallow; no
@@ -119,7 +119,7 @@ record:
   a failure the operator has seen, is not undone by a restart. A failed
   deployment's release is left running if it is.
 - **`live`: if the application unit is active, leave it alone; if it is not,
-  start it** from the record (repo and ref from the record, build and run from
+  start it** from the record (project and ref from the record, build and run from
   the record). "Actually active" is a real `systemctl --user is-active` check
   behind the `internal/units` seam. **A temporary deployment is the exception:**
   if it is `live` and its application unit is not active, it is recorded
@@ -131,7 +131,7 @@ record:
   mid-swap), converge it to the ref rather than guess which commit is running;
   otherwise mark it stopped and stop its leftover units.
 
-A record that carries no clone URL and names a repo no longer in `repos.json`
+A record that carries no clone URL and names a project no longer in `projects.json`
 cannot be re-driven and is recorded stopped, with its leftover units stopped.
 
 Invariant 7 has two halves that apply to disjoint states: "anything not actually
@@ -159,7 +159,7 @@ Carry them over rather than rediscovering them.
 3. **One in-flight release per deployment.** Serialize. A newer commit
    supersedes a queued older one; there is never a queue of more than one.
 4. **Builds are keyed by commit and completion is an atomic marker.** A release
-   directory at `<builds>/<repo>/<sha>/` is usable only when `.built` exists.
+   directory at `<builds>/<project>/<sha>/` is usable only when `.built` exists.
    Without it, discard the partial tree and redo — an interrupted build is never
    reused.
 5. **Re-read before every state write.** Take the record lock, re-read, mutate,

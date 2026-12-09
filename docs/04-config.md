@@ -4,15 +4,15 @@ Two files, two owners.
 
 - **`tailsite.toml`** is host and operator configuration: where state lives,
   what the daemon listens on, how it registers nodes, and the default build and
-  run scripts every repository inherits. It is read once at startup.
-- **`<state_dir>/repos.json`** is the repository list: the names, clone URLs,
-  and per-repo build/run overrides a create request resolves against. It is
-  daemon data, written by `tailsite repo add|rm` and by the daemon's API
-  (`POST`/`PUT`/`DELETE /api/repos`) while the daemon runs.
+  run scripts every project inherits. It is read once at startup.
+- **`<state_dir>/projects.json`** is the project list: the names, clone URLs,
+  and per-project build/run overrides a create request resolves against. It is
+  daemon data, written by `tailsite project add|ls|rm` and by the daemon's API
+  (`POST`/`PUT`/`DELETE /api/projects`) while the daemon runs.
 
 There are no declared deployments in either file. Every deployment is created on
 demand through the same request ([05-api.md](05-api.md)); the two files supply
-the repo allowlist and the fallback build/run a request may override.
+the project allowlist and the fallback build/run a request may override.
 
 ## `tailsite.toml`
 
@@ -31,16 +31,16 @@ the repo allowlist and the fallback build/run a request may override.
 | `http_port` | none | API port. Defaults to the port in `listen`. |
 
 Parsing is **strict**: an unknown key is a fatal error naming the key, so a
-leftover `[[repo]]` table (repositories live in `repos.json` now) or a removed
+leftover `[[project]]` table (projects live in `projects.json` now) or a removed
 `output = ...` fails loudly instead of being silently ignored:
 
 ```
-parse tailsite.toml: unknown key(s): repo, repo.name, repo.url
+parse tailsite.toml: unknown key(s): project, project.name, project.url
 ```
 
 ### `[defaults.build]` and `[defaults.run]`
 
-Applied to every repository unless the repo's entry in `repos.json` overrides
+Applied to every project unless the project's entry in `projects.json` overrides
 them.
 
 ```toml
@@ -54,18 +54,18 @@ ports   = 1              # how many consecutive ports to allocate
 health  = ""             # optional HTTP path used for readiness
 ```
 
-`command` is always an **argv array**, never a shell string. If a repo genuinely
+`command` is always an **argv array**, never a shell string. If a project genuinely
 needs shell features, use `["/bin/sh", "-c", "..."]` explicitly and accept that
 a shell then sits in the process tree.
 
-## `<state_dir>/repos.json`
+## `<state_dir>/projects.json`
 
-The repository list the API and the create form offer, and where per-repo
-build/run overrides live. One JSON object with a `repos` array:
+The project list the API and the create form offer, and where per-project
+build/run overrides live. One JSON object with a `projects` array:
 
 ```json
 {
-  "repos": [
+  "projects": [
     {
       "name": "dashboard",
       "url": "git@github.com:example/dashboard.git"
@@ -91,28 +91,32 @@ build/run overrides live. One JSON object with a `repos` array:
 | `url` | Clone URL. Never committed in this repository — see below. |
 | `build`, `run` | Optional overrides for the host's `[defaults.*]`, same keys. A field left out inherits the default. `run.env` is a map of non-secret environment (see below). |
 
+Two entries may share one `url`. That is how a monorepo with several deployable
+targets — a web app and an API in one repository — is expressed; the CLI adds
+them as two projects, and nothing dedupes or coordinates between them.
+
 Writes are atomic (temp file, fsync, rename, fsync the directory) and
 serialized by a process mutex plus an advisory lock on `<state_dir>/.lock`, so
 the CLI and a running daemon cannot lose an update. There is no database; it is
 a JSON file.
 
-The `repo` command manages it:
+The `project` command manages it:
 
 ```
-tailsite repo add <name> <url>   # add an entry (name and url only)
-tailsite repo ls                 # NAME<TAB>URL, in file order
-tailsite repo rm <name>          # remove an entry
+tailsite project add <name> <url>   # add an entry (name and url only)
+tailsite project ls                 # NAME<TAB>URL, in file order
+tailsite project rm <name>          # remove an entry
 ```
 
-`repo add` sets only `name` and `url`. Per-repo `build`/`run` overrides are set
+`project add` sets only `name` and `url`. Per-project `build`/`run` overrides are set
 by editing the file or through the API, not by the CLI: `POST` and `PUT
-/api/repos` write an entry with its overrides, and `DELETE /api/repos/{repo}`
+/api/projects` write an entry with its overrides, and `DELETE /api/projects/{project}`
 removes one — see [05-api.md](05-api.md). Both writers go through the same
-`internal/repos` store, so they cannot lose each other's update.
+`internal/projects` store, so they cannot lose each other's update.
 
-## How a create resolves a repository
+## How a create resolves a project
 
-A create request is `{repo, branch?, name?, ephemeral?, temporary?, ttl_days?,
+A create request is `{project, branch?, name?, ephemeral?, temporary?, ttl_days?,
 build?, run?}` ([05-api.md](05-api.md)). `temporary` and `ttl_days` are a
 deployment-level lifetime, not host config: `temporary` defaults to false, and
 when it is true `ttl_days` defaults to 7. The expiry is computed once at
@@ -120,13 +124,13 @@ creation and persisted in the record. The effective scripts are layered, each
 layer winning over the next:
 
 1. the request's `build`/`run` (an omitted field falls through),
-2. the repo's `build`/`run` from `repos.json`,
+2. the project's `build`/`run` from `projects.json`,
 3. the host's `[defaults.build]`/`[defaults.run]`.
 
-The resolved values — and the repo's clone URL — are then **persisted in the
+The resolved values — and the project's clone URL — are then **persisted in the
 deployment record**. A redeploy, a poll converge, and crash recovery read the
-record, not `repos.json` and not the config, so a deployment keeps working even
-after its repo is removed from `repos.json`.
+record, not `projects.json` and not the config, so a deployment keeps working even
+after its project is removed from `projects.json`.
 
 The record is the source of truth for what runs. Once created, the effective
 build, run, and ephemeral are written into it, together with the temporary
@@ -138,8 +142,8 @@ temporary deployment's deadline lives on its record, not in the config.
 
 A deployment is a process on an allocated local port, so it must have a
 `run.command`. The release is the kept checkout, and `WorkingDirectory=` points
-at it. A create request whose effective `run.command` — its own, the repo's from
-`repos.json`, or the host default — is empty is rejected with a `422`.
+at it. A create request whose effective `run.command` — its own, the project's from
+`projects.json`, or the host default — is empty is rejected with a `422`.
 
 ### Placeholders
 
@@ -151,8 +155,8 @@ reconciler substitutes before the unit is started:
 | `${PORT0}` … `${PORTn-1}`, `${PORT}` | The deployment's stable port block; `${PORT}` is an alias for `${PORT0}`. |
 | `${DATA}` | The deployment's data directory, `<state_dir>/deployments/<name>/data`. |
 | `${PUBLIC_URL}` | The node's URL, read from the node. Empty until the node reports it. |
-| `${RELEASE}` | The release root, `<state_dir>/builds/<repo>/<commit>`: the parent of the checkout, where a build's `-o ../x` output lands. |
-| `${SRC}` | The checkout itself, `<state_dir>/builds/<repo>/<commit>/src`, which is `WorkingDirectory=`. |
+| `${RELEASE}` | The release root, `<state_dir>/builds/<project>/<commit>`: the parent of the checkout, where a build's `-o ../x` output lands. |
+| `${SRC}` | The checkout itself, `<state_dir>/builds/<project>/<commit>/src`, which is `WorkingDirectory=`. |
 
 An unknown placeholder is left untouched, so a literal `${FOO}` the application
 understands survives.
@@ -199,7 +203,7 @@ when choosing a block.
 
 ## Declared `env` (non-secret configuration)
 
-`run.env` is a map of `NAME: value`, declared per repo in `repos.json` or in a
+`run.env` is a map of `NAME: value`, declared per project in `projects.json` or in a
 create request that carries `run`. It is for configuration, not secrets: the
 values are passed to the unit as `systemd-run --setenv=NAME=value`, are visible
 to `systemctl show`, and are echoed back in the deployment record. Secrets stay
@@ -227,7 +231,7 @@ in the file below.
   newline in particular — is refused at creation, because systemd rejects
   non-printable environment values.
 - Declared `env` is merged key by key across the layers, like every other field:
-  the request wins over `repos.json`. There is no host-level `env` default:
+  the request wins over `projects.json`. There is no host-level `env` default:
   `[defaults.run] env` is an unknown key and is rejected at load.
 
 ## Secrets
@@ -238,7 +242,7 @@ configuration, and it is passed to the unit as a plain `--setenv` value.)
 
 - A deployment's env file is `<state_dir>/deployments/<name>/env`: a `0600` file
   of `KEY=value` lines, passed to the unit with `EnvironmentFile=-<path>`. There
-  is no per-repo `env_file` in `repos.json`.
+  is no per-project `env_file` in `projects.json`.
 - The leading `-` means a missing file is not fatal, so a deployment with no
   secrets works without one.
 - Values in that file are read by the application from its environment. They are
@@ -269,11 +273,11 @@ command = ["npm", "ci"]
 ports = 1
 ```
 
-`/var/lib/tailsite/repos.json` (or via the CLI):
+`/var/lib/tailsite/projects.json` (or via the CLI):
 
 ```json
 {
-  "repos": [
+  "projects": [
     { "name": "dashboard", "url": "git@github.com:example/dashboard.git" },
     {
       "name": "kv-service",
@@ -293,22 +297,22 @@ ports = 1
 Deployments are created on demand, e.g.
 
 ```
-POST /api/deployments {"repo":"dashboard"}                      # default branch -> "dashboard"
-POST /api/deployments {"repo":"dashboard","branch":"feature/x"} # -> "dashboard-feature-x"
-POST /api/deployments {"repo":"dashboard","run":{"command":["npm","start"]}}
+POST /api/deployments {"project":"dashboard"}                      # default branch -> "dashboard"
+POST /api/deployments {"project":"dashboard","branch":"feature/x"} # -> "dashboard-feature-x"
+POST /api/deployments {"project":"dashboard","run":{"command":["npm","start"]}}
 ```
 
 ## Validation
 
 Startup must fail, with a message naming the offending key, when:
 
-- the config contains an unknown key (`repo`, `output`, …)
+- the config contains an unknown key (`project`, `output`, …)
 - `state_dir` is missing or not writable
 - `auth_key_file` is missing, empty, or not mode `0600`
 - `listen` does not parse as `host:port`
 
 The `Linger=yes` requirement is checked at startup by `cmd/tailsite`'s
-preflight, not by config parsing (see [03-runtime.md](03-runtime.md)). A repo
+preflight, not by config parsing (see [03-runtime.md](03-runtime.md)). A project
 whose effective `run.command` is empty is not a startup error: a create request
 can supply one.
 

@@ -65,17 +65,17 @@ function enc(s: string): string {
 export const api = {
   me: () => request<Me>('/api/me'),
 
-  /** The configured repo names. The API answers {"repos":[name,...]}. */
-  repos: async (): Promise<string[]> => {
-    const r = await request<{ repos?: string[] }>('/api/repos')
-    return r?.repos ?? []
+  /** The configured project names. The API answers {"projects":[name,...]}. */
+  projects: async (): Promise<string[]> => {
+    const r = await request<{ projects?: string[] }>('/api/projects')
+    return r?.projects ?? []
   },
 
-  /** A repo's remote heads, plus its default branch when the daemon reports
+  /** A project's remote heads, plus its default branch when the daemon reports
    * one. The API sends "" when the remote has no HEAD branch, which is "not
    * known" for the UI, so it is normalised to undefined. */
-  refs: async (repo: string): Promise<RefsResponse> => {
-    const r = await request<RefsResponse>(`/api/repos/${enc(repo)}/refs`)
+  refs: async (project: string): Promise<RefsResponse> => {
+    const r = await request<RefsResponse>(`/api/projects/${enc(project)}/refs`)
     const def = r?.default
     return { refs: r?.refs ?? [], default: def ? def : undefined }
   },

@@ -53,7 +53,7 @@ func (o *Orchestrator) BeginResume(name string) (store.Deployment, error) {
 }
 
 // Resume carries out a claimed revival: it brings the deployment back up through
-// the same build-then-swap path Up uses, reading repo, ref, build, and run from
+// the same build-then-swap path Up uses, reading project, ref, build, and run from
 // the record, so the stored port block, node state, and URL are all reused and
 // the URL does not change. It is the continuation of BeginResume, which must
 // have run first: on its own Resume cannot revive a stop, because up still
@@ -75,9 +75,9 @@ func (o *Orchestrator) Resume(ctx context.Context, name string) (store.Deploymen
 	if err != nil {
 		return store.Deployment{}, fmt.Errorf("reconcile: resume %q: %w", name, err)
 	}
-	repo, ok := o.repoFor(rec)
+	project, ok := o.projectFor(rec)
 	if !ok {
-		return store.Deployment{}, fmt.Errorf("reconcile: resume %q: unknown repo %q and no recorded URL", name, rec.Repo)
+		return store.Deployment{}, fmt.Errorf("reconcile: resume %q: unknown project %q and no recorded URL", name, rec.Project)
 	}
-	return o.up(ctx, repo, rec.Ref, name, upRequest{renewTTL: true})
+	return o.up(ctx, project, rec.Ref, name, upRequest{renewTTL: true})
 }

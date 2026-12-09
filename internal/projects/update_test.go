@@ -1,4 +1,4 @@
-package repos
+package projects
 
 import (
 	"errors"
@@ -13,14 +13,14 @@ import (
 // without touching the file.
 func TestStoreUpdateReplacesInPlace(t *testing.T) {
 	s := newStore(t)
-	if err := s.Add(Repo{Name: "first", URL: "https://example.invalid/first.git"}); err != nil {
+	if err := s.Add(Project{Name: "first", URL: "https://example.invalid/first.git"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Add(Repo{Name: "second", URL: "https://example.invalid/second.git"}); err != nil {
+	if err := s.Add(Project{Name: "second", URL: "https://example.invalid/second.git"}); err != nil {
 		t.Fatal(err)
 	}
 
-	updated := Repo{
+	updated := Project{
 		Name: "first",
 		URL:  "https://example.invalid/first-v2.git",
 		Run:  &spec.Run{Command: []string{"${RELEASE}/app"}, Ports: 2},
@@ -45,20 +45,20 @@ func TestStoreUpdateReplacesInPlace(t *testing.T) {
 
 	// A replacement with no overrides clears them: PUT is a whole-entry write,
 	// not a merge.
-	if err := s.Update(Repo{Name: "first", URL: updated.URL}); err != nil {
+	if err := s.Update(Project{Name: "first", URL: updated.URL}); err != nil {
 		t.Fatalf("Update(clear): %v", err)
 	}
 	if got, _ := s.Get("first"); got.Run != nil || got.Build != nil {
 		t.Fatalf("Get(first) = %+v, want no overrides", got)
 	}
 
-	if err := s.Update(Repo{Name: "missing", URL: "u"}); !errors.Is(err, ErrNotFound) {
+	if err := s.Update(Project{Name: "missing", URL: "u"}); !errors.Is(err, ErrNotFound) {
 		t.Errorf("Update(missing) = %v, want ErrNotFound", err)
 	}
-	if err := s.Update(Repo{Name: "first"}); !errors.Is(err, ErrInvalid) {
+	if err := s.Update(Project{Name: "first"}); !errors.Is(err, ErrInvalid) {
 		t.Errorf("Update(no url) = %v, want ErrInvalid", err)
 	}
-	if err := s.Add(Repo{Name: "a/b", URL: "u"}); !errors.Is(err, ErrInvalid) {
+	if err := s.Add(Project{Name: "a/b", URL: "u"}); !errors.Is(err, ErrInvalid) {
 		t.Errorf("Add(slash name) = %v, want ErrInvalid", err)
 	}
 	// Neither rejected write may have landed.

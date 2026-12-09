@@ -13,18 +13,18 @@ import (
 //
 //	tailsite [-config path] <verb> [args]
 type command struct {
-	verb       string
-	configPath string
-	repo       string
-	ref        string
-	dir        string // build <dir>
-	name       string // up --name / down|open|resume <name>
-	temporary  bool   // up --temporary
-	days       int    // up --days N (0 means the default)
-	repoSub    string // repo add|ls|rm
-	repoName   string // repo add|rm
-	repoURL    string // repo add
-	serviceSub string // service install|uninstall
+	verb        string
+	configPath  string
+	project     string
+	ref         string
+	dir         string // build <dir>
+	name        string // up --name / down|open|resume <name>
+	temporary   bool   // up --temporary
+	days        int    // up --days N (0 means the default)
+	projectSub  string // project add|ls|rm
+	projectName string // project add|rm
+	repoURL     string // project add
+	serviceSub  string // service install|uninstall
 }
 
 // configPathFrom resolves the config path: the -config flag (already applied
@@ -66,9 +66,9 @@ func parseArgs(args []string, getenv func(string) string) (*command, error) {
 	switch cmd.verb {
 	case "build":
 		if len(rest) != 3 {
-			return nil, errors.New("build: want <repo> <ref> <dir>")
+			return nil, errors.New("build: want <project> <ref> <dir>")
 		}
-		cmd.repo, cmd.ref, cmd.dir = rest[0], rest[1], rest[2]
+		cmd.project, cmd.ref, cmd.dir = rest[0], rest[1], rest[2]
 
 	case "up":
 		var pos []string
@@ -109,9 +109,9 @@ func parseArgs(args []string, getenv func(string) string) (*command, error) {
 			}
 		}
 		if len(pos) < 1 || len(pos) > 2 {
-			return nil, errors.New("up: want <repo> [branch] [--name N] [--temporary] [--days N]")
+			return nil, errors.New("up: want <project> [branch] [--name N] [--temporary] [--days N]")
 		}
-		cmd.repo = pos[0]
+		cmd.project = pos[0]
 		if len(pos) == 2 {
 			cmd.ref = pos[1]
 		}
@@ -127,29 +127,29 @@ func parseArgs(args []string, getenv func(string) string) (*command, error) {
 			return nil, fmt.Errorf("%s: takes no arguments", cmd.verb)
 		}
 
-	case "repo":
+	case "project":
 		if len(rest) == 0 {
-			return nil, errors.New("repo: want add|ls|rm")
+			return nil, errors.New("project: want add|ls|rm")
 		}
-		cmd.repoSub = rest[0]
+		cmd.projectSub = rest[0]
 		sub := rest[1:]
-		switch cmd.repoSub {
+		switch cmd.projectSub {
 		case "add":
 			if len(sub) != 2 {
-				return nil, errors.New("repo add: want <name> <url>")
+				return nil, errors.New("project add: want <name> <url>")
 			}
-			cmd.repoName, cmd.repoURL = sub[0], sub[1]
+			cmd.projectName, cmd.repoURL = sub[0], sub[1]
 		case "rm":
 			if len(sub) != 1 {
-				return nil, errors.New("repo rm: want <name>")
+				return nil, errors.New("project rm: want <name>")
 			}
-			cmd.repoName = sub[0]
+			cmd.projectName = sub[0]
 		case "ls":
 			if len(sub) != 0 {
-				return nil, errors.New("repo ls: takes no arguments")
+				return nil, errors.New("project ls: takes no arguments")
 			}
 		default:
-			return nil, fmt.Errorf("repo: unknown subcommand %q", cmd.repoSub)
+			return nil, fmt.Errorf("project: unknown subcommand %q", cmd.projectSub)
 		}
 
 	case "service":

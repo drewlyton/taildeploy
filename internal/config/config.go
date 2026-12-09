@@ -2,12 +2,12 @@
 //
 // The TOML file is host and operator configuration only: where state lives,
 // what the daemon listens on, how it registers nodes, and the default build and
-// run scripts every repository inherits. The repository list — the names, clone
-// URLs, and per-repo overrides a create request resolves against — is daemon
-// data, not config, and lives in <state_dir>/repos.json (internal/repos).
+// run scripts every project inherits. The project list — the names, clone
+// URLs, and per-project overrides a create request resolves against — is daemon
+// data, not config, and lives in <state_dir>/projects.json (internal/projects).
 //
 // Load is strict: an unknown key is an error naming the key, so a leftover
-// `[[repo]]` table or a removed `output = ...` fails loudly rather than being
+// `[[project]]` table or a removed `output = ...` fails loudly rather than being
 // silently ignored.
 package config
 
@@ -25,7 +25,7 @@ import (
 	"github.com/drewlyton/tailsite/internal/spec"
 )
 
-// Build describes how a repository becomes a release. It is an alias for
+// Build describes how a project's source becomes a release. It is an alias for
 // spec.Build so the config, the deployment record, and the reconciler all speak
 // the same shape. Command and Before are argv arrays, never shell strings, so a
 // genuine shell must be named explicitly.
@@ -62,7 +62,7 @@ type Config struct {
 
 // fileConfig mirrors the TOML shape. The build defaults decode straight into
 // spec.Build; the run defaults use runFile, which deliberately omits Env so a
-// `[defaults.run] env` table is an unknown key (declared env is a repo or
+// `[defaults.run] env` table is an unknown key (declared env is a project or
 // request concept, not a host default).
 type fileConfig struct {
 	StateDir     string       `toml:"state_dir"`
@@ -164,8 +164,8 @@ func Load(path string) (*Config, error) {
 		c.PollInterval = d
 	}
 
-	// Compute the effective defaults a repository inherits. Per-repo overrides
-	// live in repos.json and are merged at creation time, not here. run.Ports
+	// Compute the effective defaults a project inherits. Per-project overrides
+	// live in projects.json and are merged at creation time, not here. run.Ports
 	// defaults to 1 when unset (a zero value is indistinguishable from absent,
 	// and a block cannot be smaller than one port).
 	c.Defaults.Build = raw.Defaults.Build

@@ -1,4 +1,4 @@
-package repos
+package projects
 
 import (
 	"encoding/json"
@@ -23,7 +23,7 @@ func newStore(t *testing.T) *Store {
 func TestStoreAddGetListRemove(t *testing.T) {
 	s := newStore(t)
 
-	// An absent repos.json is an empty list, not an error.
+	// An absent projects.json is an empty list, not an error.
 	list, err := s.List()
 	if err != nil {
 		t.Fatalf("List: %v", err)
@@ -35,13 +35,13 @@ func TestStoreAddGetListRemove(t *testing.T) {
 		t.Error("Get(app) = true on an empty store")
 	}
 
-	app := Repo{
+	app := Project{
 		Name:  "app",
 		URL:   "https://example.invalid/app.git",
 		Build: &spec.Build{Command: []string{"npm", "ci"}},
 		Run:   &spec.Run{Command: []string{"npm", "start"}, Ports: 1, Health: "/healthz"},
 	}
-	site := Repo{Name: "site", URL: "https://example.invalid/site.git"}
+	site := Project{Name: "site", URL: "https://example.invalid/site.git"}
 
 	if err := s.Add(app); err != nil {
 		t.Fatalf("Add(app): %v", err)
@@ -83,24 +83,24 @@ func TestStoreAddGetListRemove(t *testing.T) {
 
 func TestStoreAddRejectsDuplicateAndInvalid(t *testing.T) {
 	s := newStore(t)
-	if err := s.Add(Repo{Name: "app", URL: "https://example.invalid/app.git"}); err != nil {
+	if err := s.Add(Project{Name: "app", URL: "https://example.invalid/app.git"}); err != nil {
 		t.Fatal(err)
 	}
 
 	tests := []struct {
-		name string
-		repo Repo
-		want error
+		name    string
+		project Project
+		want    error
 	}{
-		{"duplicate name", Repo{Name: "app", URL: "https://example.invalid/other.git"}, ErrExists},
-		{"missing name", Repo{URL: "https://example.invalid/app.git"}, nil},
-		{"missing url", Repo{Name: "nourl"}, nil},
-		{"slash in name", Repo{Name: "a/b", URL: "https://example.invalid/x.git"}, nil},
-		{"dot name", Repo{Name: "..", URL: "https://example.invalid/x.git"}, nil},
+		{"duplicate name", Project{Name: "app", URL: "https://example.invalid/other.git"}, ErrExists},
+		{"missing name", Project{URL: "https://example.invalid/app.git"}, nil},
+		{"missing url", Project{Name: "nourl"}, nil},
+		{"slash in name", Project{Name: "a/b", URL: "https://example.invalid/x.git"}, nil},
+		{"dot name", Project{Name: "..", URL: "https://example.invalid/x.git"}, nil},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			err := s.Add(tc.repo)
+			err := s.Add(tc.project)
 			if tc.want != nil {
 				if !errors.Is(err, tc.want) {
 					t.Fatalf("Add = %v, want %v", err, tc.want)
@@ -108,7 +108,7 @@ func TestStoreAddRejectsDuplicateAndInvalid(t *testing.T) {
 				return
 			}
 			if err == nil {
-				t.Fatalf("Add(%+v) = nil, want a validation error", tc.repo)
+				t.Fatalf("Add(%+v) = nil, want a validation error", tc.project)
 			}
 		})
 	}
@@ -123,7 +123,7 @@ func TestStoreAddRejectsDuplicateAndInvalid(t *testing.T) {
 	}
 }
 
-// TestStorePersistsAndShape pins the on-disk shape: {"repos":[...]} with the
+// TestStorePersistsAndShape pins the on-disk shape: {"projects":[...]} with the
 // optional build/run omitted when unset, and a fresh Open reading it back.
 func TestStorePersistsAndShape(t *testing.T) {
 	dir := t.TempDir()
@@ -131,7 +131,7 @@ func TestStorePersistsAndShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Add(Repo{
+	if err := s.Add(Project{
 		Name: "app",
 		URL:  "https://example.invalid/app.git",
 		Run:  &spec.Run{Command: []string{"true"}, Ports: 1},
@@ -139,20 +139,20 @@ func TestStorePersistsAndShape(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	data, err := os.ReadFile(filepath.Join(dir, "repos.json"))
+	data, err := os.ReadFile(filepath.Join(dir, "projects.json"))
 	if err != nil {
-		t.Fatalf("read repos.json: %v", err)
+		t.Fatalf("read projects.json: %v", err)
 	}
 	var shape struct {
-		Repos []map[string]json.RawMessage `json:"repos"`
+		Projects []map[string]json.RawMessage `json:"projects"`
 	}
 	if err := json.Unmarshal(data, &shape); err != nil {
-		t.Fatalf("decode repos.json: %v\n%s", err, data)
+		t.Fatalf("decode projects.json: %v\n%s", err, data)
 	}
-	if len(shape.Repos) != 1 {
-		t.Fatalf("repos = %+v, want one entry", shape.Repos)
+	if len(shape.Projects) != 1 {
+		t.Fatalf("projects = %+v, want one entry", shape.Projects)
 	}
-	entry := shape.Repos[0]
+	entry := shape.Projects[0]
 	for _, key := range []string{"name", "url", "run"} {
 		if _, ok := entry[key]; !ok {
 			t.Errorf("entry missing %q key: %s", key, data)
@@ -172,29 +172,29 @@ func TestStorePersistsAndShape(t *testing.T) {
 	}
 }
 
-// TestEffectiveRunMergesEnv pins that env layers key by key: the repo's entry
+// TestEffectiveRunMergesEnv pins that env layers key by key: the project's entry
 // wins over the host default's, an undeclared default key is inherited, and a
-// repo with no run override inherits the default's env untouched.
+// project with no run override inherits the default's env untouched.
 func TestEffectiveRunMergesEnv(t *testing.T) {
 	base := spec.Run{Ports: 1, Env: map[string]string{"A": "host", "C": "host"}}
 
-	repo := Repo{Name: "app", URL: "u", Run: &spec.Run{
+	project := Project{Name: "app", URL: "u", Run: &spec.Run{
 		Command: []string{"run"},
-		Env:     map[string]string{"A": "repo", "B": "repo"},
+		Env:     map[string]string{"A": "project", "B": "project"},
 	}}
-	got := repo.EffectiveRun(base)
-	want := map[string]string{"A": "repo", "B": "repo", "C": "host"}
+	got := project.EffectiveRun(base)
+	want := map[string]string{"A": "project", "B": "project", "C": "host"}
 	if !reflect.DeepEqual(got.Env, want) {
 		t.Errorf("EffectiveRun env = %v, want %v", got.Env, want)
 	}
 	if !reflect.DeepEqual(got.Command, []string{"run"}) {
-		t.Errorf("EffectiveRun command = %v, want the repo's", got.Command)
+		t.Errorf("EffectiveRun command = %v, want the project's", got.Command)
 	}
 	if base.Env["A"] != "host" {
 		t.Errorf("EffectiveRun mutated its base: base[A] = %q, want %q", base.Env["A"], "host")
 	}
 
-	plain := Repo{Name: "plain", URL: "u"}
+	plain := Project{Name: "plain", URL: "u"}
 	if got := plain.EffectiveRun(base); !reflect.DeepEqual(got.Env, base.Env) {
 		t.Errorf("EffectiveRun with no override env = %v, want the default %v", got.Env, base.Env)
 	}

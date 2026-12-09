@@ -68,16 +68,16 @@ func (o *Orchestrator) Converge(ctx context.Context, name string) (store.Deploym
 		return d, o.StopExpired(ctx, name)
 	}
 
-	repo, ok := o.repoFor(d)
+	project, ok := o.projectFor(d)
 	if !ok {
-		return d, fmt.Errorf("reconcile: converge %q: unknown repo %q and no recorded URL", name, d.Repo)
+		return d, fmt.Errorf("reconcile: converge %q: unknown project %q and no recorded URL", name, d.Project)
 	}
 
 	// Resolve the ref against the remote to get the desired commit. There is
 	// no mirror: Resolve is a plain ls-remote and never needs a local object
 	// store. (It may issue one ls-remote per candidate, so up to two for a bare
 	// branch name.)
-	resolved, err := git.Remote{URL: repo.URL}.Resolve(ctx, d.Ref)
+	resolved, err := git.Remote{URL: project.URL}.Resolve(ctx, d.Ref)
 	if err != nil {
 		return d, fmt.Errorf("reconcile: converge %q: resolve %s: %w", name, d.Ref, err)
 	}
@@ -86,7 +86,7 @@ func (o *Orchestrator) Converge(ctx context.Context, name string) (store.Deploym
 	}
 
 	o.logf("reconcile: %s: %s moved %s -> %s", name, d.Ref, shortSHA(d.Commit), shortSHA(resolved.SHA))
-	return o.up(ctx, repo, d.Ref, name, upRequest{})
+	return o.up(ctx, project, d.Ref, name, upRequest{})
 }
 
 // shortSHA abbreviates a commit for a log line, tolerating an empty or short

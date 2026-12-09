@@ -167,10 +167,10 @@ func (a *API) appLogLines(ctx context.Context, unit string, tail int) ([]string,
 }
 
 // streamBuildLogs handles stream=build: the build output at
-// <BuildsDir>/<repo>/<commit>/build.log. A missing file is an empty body, not
+// <BuildsDir>/<project>/<commit>/build.log. A missing file is an empty body, not
 // an error (the build may not have started or may have produced nothing).
 func (a *API) streamBuildLogs(w http.ResponseWriter, r *http.Request, rec store.Deployment, tail int, follow bool) {
-	path := filepath.Join(a.buildsDir, rec.Repo, rec.Commit, "build.log")
+	path := filepath.Join(a.buildsDir, rec.Project, rec.Commit, "build.log")
 
 	if !follow {
 		lines, err := tailFileLines(path, tail)

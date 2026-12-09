@@ -1,16 +1,16 @@
 // Package deploy is the single receiver of deployment creation requests.
 //
 // Every creation path goes through Service.Create: the HTTP API and the CLI
-// both assemble a Request and hand it here. Create resolves the repo against
-// repos.json, resolves the branch (the repo's default branch when none is
+// both assemble a Request and hand it here. Create resolves the project against
+// projects.json, resolves the branch (the project's default branch when none is
 // given), derives or validates the deployment name, merges the requested
-// build/run over the repo's overrides and the host defaults, resolves the
+// build/run over the project's overrides and the host defaults, resolves the
 // commit, allocates the stable port block, and writes a `building` record.
 //
-// The record — not repos.json and not the config — is what the reconciler
-// reads afterwards, so a deployment carries its own repo URL, build, and run.
-// Persisting the URL is what lets a later redeploy survive the repo being
-// removed from repos.json.
+// The record — not projects.json and not the config — is what the reconciler
+// reads afterwards, so a deployment carries its own project URL, build, and run.
+// Persisting the URL is what lets a later redeploy survive the project being
+// removed from projects.json.
 package deploy
 
 import (
@@ -25,23 +25,23 @@ import (
 	"github.com/drewlyton/tailsite/internal/git"
 	"github.com/drewlyton/tailsite/internal/naming"
 	"github.com/drewlyton/tailsite/internal/ports"
-	"github.com/drewlyton/tailsite/internal/repos"
+	"github.com/drewlyton/tailsite/internal/projects"
 	"github.com/drewlyton/tailsite/internal/spec"
 	"github.com/drewlyton/tailsite/internal/store"
 	"github.com/drewlyton/tailsite/internal/units"
 )
 
-// Request is one deployment creation request. Repo is the only required field:
-// the build and start scripts may come from the repo's configured fallback, and
+// Request is one deployment creation request. Project is the only required field:
+// the build and start scripts may come from the project's configured fallback, and
 // everything else has a default.
 type Request struct {
-	// Repo is the configured repo name.
-	Repo string
-	// Branch is a branch or tag. Empty means the repo's default branch.
+	// Project is the configured project name.
+	Project string
+	// Branch is a branch or tag. Empty means the project's default branch.
 	Branch string
 	// Name overrides the derived deployment name. Empty means derive it from
-	// the repo (and branch): the repo name alone on the default branch,
-	// "<repo>-<branch>" otherwise.
+	// the project (and branch): the project name alone on the default branch,
+	// "<project>-<branch>" otherwise.
 	Name string
 	// Ephemeral is whether the node is registered as ephemeral. nil means true.
 	Ephemeral *bool
@@ -51,8 +51,8 @@ type Request struct {
 	// means DefaultTTLDays, and it is ignored when Temporary is false.
 	Temporary bool
 	TTLDays   int
-	// Build and Run override the repo's configured fallback. An omitted
-	// (nil/zero) field falls back to the repo.
+	// Build and Run override the project's configured fallback. An omitted
+	// (nil/zero) field falls back to the project.
 	Build spec.Build
 	Run   spec.Run
 }
@@ -65,11 +65,11 @@ const DefaultTTLDays = store.DefaultTTLDays
 // Sentinel errors, wrapped with detail by Create. The API maps them to status
 // codes; the CLI prints them.
 var (
-	ErrRepoRequired = errors.New("repo is required")
-	ErrUnknownRepo  = errors.New("unknown repo")
-	ErrInvalidName  = errors.New("invalid deployment name")
-	ErrNameInUse    = errors.New("name is already in use")
-	ErrNoCommand    = errors.New("run.command is required")
+	ErrProjectRequired = errors.New("project is required")
+	ErrUnknownProject  = errors.New("unknown project")
+	ErrInvalidName     = errors.New("invalid deployment name")
+	ErrNameInUse       = errors.New("name is already in use")
+	ErrNoCommand       = errors.New("run.command is required")
 	// ErrInvalidEnv reports a run.env entry systemd cannot carry: a key that is
 	// not a legal variable name, or a value with a control character.
 	ErrInvalidEnv = errors.New("run.env is invalid")
@@ -85,37 +85,37 @@ var (
 // Service creates deployments. The zero value is not usable; obtain one with
 // New.
 type Service struct {
-	cfg   *config.Config
-	repos *repos.Store
-	store *store.Store
-	ports *ports.Allocator
-	now   func() time.Time
+	cfg      *config.Config
+	projects *projects.Store
+	store    *store.Store
+	ports    *ports.Allocator
+	now      func() time.Time
 }
 
 // New returns a creation service. now defaults to time.Now.
-func New(cfg *config.Config, rs *repos.Store, st *store.Store, pa *ports.Allocator, now func() time.Time) *Service {
+func New(cfg *config.Config, rs *projects.Store, st *store.Store, pa *ports.Allocator, now func() time.Time) *Service {
 	if now == nil {
 		now = time.Now
 	}
-	return &Service{cfg: cfg, repos: rs, store: st, ports: pa, now: now}
+	return &Service{cfg: cfg, projects: rs, store: st, ports: pa, now: now}
 }
 
 // Create validates a request, resolves its branch, name, commit, and port
 // block, and persists a `building` record. It does not build anything: the
 // caller dispatches the build and the response does not wait for it.
 func (s *Service) Create(ctx context.Context, req Request) (store.Deployment, error) {
-	if req.Repo == "" {
-		return store.Deployment{}, ErrRepoRequired
+	if req.Project == "" {
+		return store.Deployment{}, ErrProjectRequired
 	}
-	repo, ok := s.repos.Get(req.Repo)
+	project, ok := s.projects.Get(req.Project)
 	if !ok {
-		return store.Deployment{}, fmt.Errorf("%w: %q", ErrUnknownRepo, req.Repo)
+		return store.Deployment{}, fmt.Errorf("%w: %q", ErrUnknownProject, req.Project)
 	}
 
-	// Merge the request's scripts over the repo's overrides and the host
-	// defaults: the request wins, then the repo, then [defaults.*].
-	build := spec.MergeBuild(repo.EffectiveBuild(s.cfg.Defaults.Build), req.Build)
-	run := spec.MergeRun(repo.EffectiveRun(s.cfg.Defaults.Run), req.Run)
+	// Merge the request's scripts over the project's overrides and the host
+	// defaults: the request wins, then the project, then [defaults.*].
+	build := spec.MergeBuild(project.EffectiveBuild(s.cfg.Defaults.Build), req.Build)
+	run := spec.MergeRun(project.EffectiveRun(s.cfg.Defaults.Run), req.Run)
 	if run.Ports == 0 {
 		run.Ports = 1
 	}
@@ -123,7 +123,7 @@ func (s *Service) Create(ctx context.Context, req Request) (store.Deployment, er
 	// A deployment is a process behind a node: without a run command there is
 	// nothing to start.
 	if len(run.Command) == 0 {
-		return store.Deployment{}, fmt.Errorf("%w: repo %q is not deployable without one", ErrNoCommand, repo.Name)
+		return store.Deployment{}, fmt.Errorf("%w: project %q is not deployable without one", ErrNoCommand, project.Name)
 	}
 	if err := validateCommand(run.Command); err != nil {
 		return store.Deployment{}, err
@@ -136,10 +136,10 @@ func (s *Service) Create(ctx context.Context, req Request) (store.Deployment, er
 	}
 
 	// Resolve the branch before the name: on the default branch the name is the
-	// repo alone, so we must know whether the requested branch is the default.
+	// project alone, so we must know whether the requested branch is the default.
 	// Resolution is remote-only: a URL-only Remote ls-remotes the ref, and
-	// nothing about this repo is written under the state directory.
-	remote := git.Remote{URL: repo.URL}
+	// nothing about this project is written under the state directory.
+	remote := git.Remote{URL: project.URL}
 	defaultBranch, err := remote.DefaultBranch(ctx)
 	if err != nil {
 		return store.Deployment{}, err
@@ -153,9 +153,9 @@ func (s *Service) Create(ctx context.Context, req Request) (store.Deployment, er
 	name := req.Name
 	if name == "" {
 		if isDefault {
-			name = naming.NodeName(repo.Name, "")
+			name = naming.NodeName(project.Name, "")
 		} else {
-			name = naming.NodeName(repo.Name, branch)
+			name = naming.NodeName(project.Name, branch)
 		}
 	}
 	if err := validateName(name); err != nil {
@@ -203,8 +203,8 @@ func (s *Service) Create(ctx context.Context, req Request) (store.Deployment, er
 
 	rec := store.Deployment{
 		Name:      name,
-		Repo:      repo.Name,
-		RepoURL:   repo.URL,
+		Project:   project.Name,
+		RepoURL:   project.URL,
 		Ref:       branch,
 		Commit:    commit,
 		State:     store.StateBuilding,
@@ -235,12 +235,12 @@ func (s *Service) Create(ctx context.Context, req Request) (store.Deployment, er
 	return rec, nil
 }
 
-// ValidateRunOverrides checks the run block a repo entry in repos.json
+// ValidateRunOverrides checks the run block a project entry in projects.json
 // declares, with the same rules a create applies to the effective scripts: a
 // relative first argument and an env entry systemd cannot carry are both
-// refused. It lets the API refuse a repo that could never produce a runnable
+// refused. It lets the API refuse a project that could never produce a runnable
 // deployment when the entry is written, instead of making every create for it
-// a 422. A nil override is valid (the repo inherits the host default), as is an
+// a 422. A nil override is valid (the project inherits the host default), as is an
 // empty command, so only a declared value is checked.
 func ValidateRunOverrides(run *spec.Run) error {
 	if run == nil {

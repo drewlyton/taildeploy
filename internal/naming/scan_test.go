@@ -22,9 +22,9 @@ func TestCorpusScan(t *testing.T) {
 	if path == "" {
 		t.Skip("set NAMING_CORPUS to a file of ref names to scan")
 	}
-	repo := os.Getenv("NAMING_CORPUS_REPO")
-	if repo == "" {
-		repo = "corp"
+	project := os.Getenv("NAMING_CORPUS_REPO")
+	if project == "" {
+		project = "corp"
 	}
 
 	f, err := os.Open(path)
@@ -49,12 +49,12 @@ func TestCorpusScan(t *testing.T) {
 	truncated := 0
 	longest := 0
 	for _, ref := range refs {
-		name := NodeName(repo, ref)
+		name := NodeName(project, ref)
 		byName[name] = append(byName[name], ref)
 		if len(name) > longest {
 			longest = len(name)
 		}
-		if base := Slug(repo) + "-" + Slug(ref); len(base) > MaxLabelLen {
+		if base := Slug(project) + "-" + Slug(ref); len(base) > MaxLabelLen {
 			truncated++
 		}
 		if len(name) > MaxLabelLen {
@@ -71,8 +71,8 @@ func TestCorpusScan(t *testing.T) {
 	}
 	sort.Slice(collisions, func(i, j int) bool { return collisions[i][0] < collisions[j][0] })
 
-	t.Logf("repo=%s refs=%d distinct_names=%d truncated=%d longest_name=%d",
-		repo, len(refs), len(byName), truncated, longest)
+	t.Logf("project=%s refs=%d distinct_names=%d truncated=%d longest_name=%d",
+		project, len(refs), len(byName), truncated, longest)
 	t.Logf("collisions=%d", len(collisions))
 	for i, c := range collisions {
 		if i == 10 {

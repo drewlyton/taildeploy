@@ -18,7 +18,7 @@ import (
 // newest one. It also pins that the node and its URL are reused, not recreated.
 func TestConvergeResolvesRefAtRunTime(t *testing.T) {
 	ctx := context.Background()
-	o, st, u, n, repoURL, c1 := recoverFixture(t, processRepo(""))
+	o, st, u, n, repoURL, c1 := recoverFixture(t, processProject(""))
 
 	seedRecord(t, st, trackedRecord("app-main", c1, store.StateLive))
 
@@ -67,7 +67,7 @@ func TestConvergeResolvesRefAtRunTime(t *testing.T) {
 // catches.
 func TestConvergeIgnoresStatesThePollDoesNotOwn(t *testing.T) {
 	ctx := context.Background()
-	o, st, u, _, _, _ := recoverFixture(t, processRepo(""))
+	o, st, u, _, _, _ := recoverFixture(t, processProject(""))
 
 	const stale = "0000000000000000000000000000000000000000"
 
@@ -110,7 +110,7 @@ func TestConvergeIgnoresStatesThePollDoesNotOwn(t *testing.T) {
 // needing a manual redeploy.
 func TestConvergeRetriesFailedWhenRefMoved(t *testing.T) {
 	ctx := context.Background()
-	o, st, _, _, repoURL, c1 := recoverFixture(t, processRepo(""))
+	o, st, _, _, repoURL, c1 := recoverFixture(t, processProject(""))
 
 	seedRecord(t, st, trackedRecord("app-main", c1, store.StateFailed))
 
@@ -128,9 +128,9 @@ func TestConvergeRetriesFailedWhenRefMoved(t *testing.T) {
 	}
 }
 
-// TestConvergeUnknownRepoErrors pins that a record whose repo is gone cannot be
+// TestConvergeUnknownProjectErrors pins that a record whose project is gone cannot be
 // converged and reports why, rather than silently doing nothing.
-func TestConvergeUnknownRepoErrors(t *testing.T) {
+func TestConvergeUnknownProjectErrors(t *testing.T) {
 	ctx := context.Background()
 	cfg := &config.Config{StateDir: t.TempDir()}
 	u := newFakeUnits()
@@ -138,12 +138,12 @@ func TestConvergeUnknownRepoErrors(t *testing.T) {
 	o, st, _ := newTestOrchestrator(t, cfg, u, &fakeNodes{})
 
 	rec := trackedRecord("app-main", "deadbeef", store.StateLive)
-	rec.Repo = "gone"
+	rec.Project = "gone"
 	rec.Run = spec.Run{Command: []string{"true"}, Ports: 1}
 	seedRecord(t, st, rec)
 
 	if _, err := o.Converge(ctx, "app-main"); err == nil {
-		t.Fatal("Converge succeeded, want an unknown-repo error")
+		t.Fatal("Converge succeeded, want an unknown-project error")
 	}
 	if len(u.runAppCalls) != 0 {
 		t.Errorf("RunApp called %d times, want 0", len(u.runAppCalls))
@@ -166,14 +166,14 @@ func commitAll(t *testing.T, dir, msg string) string {
 // brings the stopped record up and the test fails.
 func TestConvergeDoesNotReviveAStop(t *testing.T) {
 	ctx := context.Background()
-	o, st, u, _, _, c1 := recoverFixture(t, processRepo(""))
-	repo, ok := o.repos.Get("app")
+	o, st, u, _, _, c1 := recoverFixture(t, processProject(""))
+	project, ok := o.projects.Get("app")
 	if !ok {
-		t.Fatal("repo app not configured")
+		t.Fatal("project app not configured")
 	}
 	seedRecord(t, st, trackedRecord("app-main", c1, store.StateStopped))
 
-	if _, err := o.up(ctx, repo, "main", "app-main", upRequest{}); !errors.Is(err, errConcurrentStop) {
+	if _, err := o.up(ctx, project, "main", "app-main", upRequest{}); !errors.Is(err, errConcurrentStop) {
 		t.Fatalf("up on a stopped record err = %v, want errConcurrentStop", err)
 	}
 	if len(u.runAppCalls) != 0 {

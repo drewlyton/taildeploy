@@ -33,7 +33,7 @@ func TestPutGetRoundTrip(t *testing.T) {
 	tests := []Deployment{
 		{
 			Name:      "web",
-			Repo:      "corp/web",
+			Project:   "corp/web",
 			Ref:       "main",
 			Commit:    "deadbeefcafef00d",
 			State:     StateLive,
@@ -51,7 +51,7 @@ func TestPutGetRoundTrip(t *testing.T) {
 		},
 		{
 			Name:      "api",
-			Repo:      "corp/api",
+			Project:   "corp/api",
 			Ref:       "v1.2.3",
 			Commit:    "",
 			State:     StateFailed,

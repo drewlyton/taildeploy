@@ -11,11 +11,11 @@ import (
 
 	"github.com/drewlyton/tailsite/internal/config"
 	"github.com/drewlyton/tailsite/internal/ports"
-	"github.com/drewlyton/tailsite/internal/repos"
+	"github.com/drewlyton/tailsite/internal/projects"
 	"github.com/drewlyton/tailsite/internal/store"
 )
 
-// resumeFixture builds an orchestrator over a real (temporary) source repo and
+// resumeFixture builds an orchestrator over a real (temporary) source project and
 // the injectable fakes, with the node *down* — the state a stopped deployment
 // leaves behind. A resume must bring it back from the same node state
 // directory, which is what keeps the URL stable.
@@ -28,7 +28,7 @@ func resumeFixture(t *testing.T, mutate func(*Options)) (*Orchestrator, *store.S
 	u := newFakeUnits()
 	t.Cleanup(u.closeAll)
 	n := &fakeNodes{active: false, urls: []string{"https://app-main.tail1234.ts.net"}}
-	o, st, pa := newTestOrchestratorOpts(t, cfg, u, n, []repos.Repo{processRepo(repoURL)}, mutate)
+	o, st, pa := newTestOrchestratorOpts(t, cfg, u, n, []projects.Project{processProject(repoURL)}, mutate)
 	return o, st, u, n, pa, runGit(t, repoURL, "rev-parse", "HEAD")
 }
 

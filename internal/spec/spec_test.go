@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// TestMergeEnv pins the layering rule the create path and repos.json both rely
+// TestMergeEnv pins the layering rule the create path and projects.json both rely
 // on: env is merged key by key, a key declared later wins, and an undeclared key
 // is inherited. Nothing here replaces the whole map.
 func TestMergeEnv(t *testing.T) {

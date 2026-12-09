@@ -34,26 +34,26 @@ func runGitIn(t *testing.T, dir string, args ...string) string {
 // newSourceRepo creates a source repository with one committed file.
 func newSourceRepo(t *testing.T, dir string) string {
 	t.Helper()
-	repo := filepath.Join(dir, "src")
-	if err := os.MkdirAll(repo, 0o755); err != nil {
+	project := filepath.Join(dir, "src")
+	if err := os.MkdirAll(project, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	runGitIn(t, repo, "init", "-q")
-	runGitIn(t, repo, "config", "user.email", "test@example.com")
-	runGitIn(t, repo, "config", "user.name", "test")
-	writeFile(t, repo, "hello.txt", "hello\n")
-	runGitIn(t, repo, "add", "hello.txt")
-	runGitIn(t, repo, "commit", "-q", "-m", "one")
-	return repo
+	runGitIn(t, project, "init", "-q")
+	runGitIn(t, project, "config", "user.email", "test@example.com")
+	runGitIn(t, project, "config", "user.name", "test")
+	writeFile(t, project, "hello.txt", "hello\n")
+	runGitIn(t, project, "add", "hello.txt")
+	runGitIn(t, project, "commit", "-q", "-m", "one")
+	return project
 }
 
 // commit adds or updates file with content and returns the commit id.
-func commit(t *testing.T, repo, file, content, msg string) string {
+func commit(t *testing.T, project, file, content, msg string) string {
 	t.Helper()
-	writeFile(t, repo, file, content)
-	runGitIn(t, repo, "add", file)
-	runGitIn(t, repo, "commit", "-q", "-m", msg)
-	return runGitIn(t, repo, "rev-parse", "HEAD")
+	writeFile(t, project, file, content)
+	runGitIn(t, project, "add", file)
+	runGitIn(t, project, "commit", "-q", "-m", msg)
+	return runGitIn(t, project, "rev-parse", "HEAD")
 }
 
 // writeFile writes content to a file under dir, creating parent directories.
@@ -72,13 +72,13 @@ func TestResolve(t *testing.T) {
 	gitPath(t)
 	ctx := context.Background()
 
-	repo := newSourceRepo(t, t.TempDir())
-	first := runGitIn(t, repo, "rev-parse", "HEAD")
-	runGitIn(t, repo, "branch", "feature/x")
-	runGitIn(t, repo, "tag", "v1.0.0")
-	second := commit(t, repo, "hello.txt", "two\n", "two")
+	project := newSourceRepo(t, t.TempDir())
+	first := runGitIn(t, project, "rev-parse", "HEAD")
+	runGitIn(t, project, "branch", "feature/x")
+	runGitIn(t, project, "tag", "v1.0.0")
+	second := commit(t, project, "hello.txt", "two\n", "two")
 
-	m := Remote{URL: repo}
+	m := Remote{URL: project}
 
 	cases := []struct {
 		ref     string
@@ -114,12 +114,12 @@ func TestRemoteHeads(t *testing.T) {
 	gitPath(t)
 	ctx := context.Background()
 
-	repo := newSourceRepo(t, t.TempDir())
-	runGitIn(t, repo, "branch", "feature/x")
-	runGitIn(t, repo, "branch", "another")
-	runGitIn(t, repo, "tag", "v1.0.0")
+	project := newSourceRepo(t, t.TempDir())
+	runGitIn(t, project, "branch", "feature/x")
+	runGitIn(t, project, "branch", "another")
+	runGitIn(t, project, "tag", "v1.0.0")
 
-	m := Remote{URL: repo}
+	m := Remote{URL: project}
 
 	got, err := m.RemoteHeads(ctx)
 	if err != nil {
@@ -143,10 +143,10 @@ func TestDefaultBranch(t *testing.T) {
 	gitPath(t)
 	ctx := context.Background()
 
-	repo := newSourceRepo(t, t.TempDir())
-	runGitIn(t, repo, "branch", "feature/x")
+	project := newSourceRepo(t, t.TempDir())
+	runGitIn(t, project, "branch", "feature/x")
 
-	m := Remote{URL: repo}
+	m := Remote{URL: project}
 
 	got, err := m.DefaultBranch(ctx)
 	if err != nil {
@@ -154,7 +154,7 @@ func TestDefaultBranch(t *testing.T) {
 	}
 	// ls-remote --symref is the only source: there is no local clone that
 	// could carry refs/remotes/origin/HEAD.
-	want := runGitIn(t, repo, "symbolic-ref", "--short", "HEAD")
+	want := runGitIn(t, project, "symbolic-ref", "--short", "HEAD")
 	if got != want {
 		t.Fatalf("DefaultBranch() = %q, want %q", got, want)
 	}
@@ -185,17 +185,17 @@ func TestMaterialize(t *testing.T) {
 
 	forms := []struct {
 		name string
-		url  func(repo string) string
+		url  func(project string) string
 	}{
-		{"local path", func(repo string) string { return repo }},
-		{"file url", func(repo string) string { return "file://" + repo }},
+		{"local path", func(project string) string { return project }},
+		{"file url", func(project string) string { return "file://" + project }},
 	}
 
 	for _, form := range forms {
 		t.Run(form.name, func(t *testing.T) {
-			repo := newSourceRepo(t, t.TempDir())
-			url := form.url(repo)
-			sha := commit(t, repo, "sub/nested.txt", "nested\n", "two")
+			project := newSourceRepo(t, t.TempDir())
+			url := form.url(project)
+			sha := commit(t, project, "sub/nested.txt", "nested\n", "two")
 
 			resolved, err := (Remote{URL: url}).Resolve(ctx, "master")
 			if err != nil {
@@ -244,13 +244,13 @@ func TestMaterializeRefusesNonEmptyDest(t *testing.T) {
 	gitPath(t)
 	ctx := context.Background()
 
-	repo := newSourceRepo(t, t.TempDir())
-	sha := runGitIn(t, repo, "rev-parse", "HEAD")
+	project := newSourceRepo(t, t.TempDir())
+	sha := runGitIn(t, project, "rev-parse", "HEAD")
 
 	dest := t.TempDir()
 	writeFile(t, dest, "occupied.txt", "do not clobber\n")
 
-	_, err := Materialize(ctx, repo, "refs/heads/master", dest)
+	_, err := Materialize(ctx, project, "refs/heads/master", dest)
 	if err == nil {
 		t.Fatal("Materialize into non-empty dest succeeded, want refusal")
 	}
@@ -274,14 +274,14 @@ func TestMaterializeBuildsWhatTheFetchReturned(t *testing.T) {
 	gitPath(t)
 	ctx := context.Background()
 
-	repo := newSourceRepo(t, t.TempDir())
-	predicted := runGitIn(t, repo, "rev-parse", "HEAD")
+	project := newSourceRepo(t, t.TempDir())
+	predicted := runGitIn(t, project, "rev-parse", "HEAD")
 
 	// The ref moves after Resolve but before the fetch.
-	moved := commit(t, repo, "late.txt", "late content\n", "late")
+	moved := commit(t, project, "late.txt", "late content\n", "late")
 
 	dest := filepath.Join(t.TempDir(), "out")
-	got, err := Materialize(ctx, repo, "refs/heads/master", dest)
+	got, err := Materialize(ctx, project, "refs/heads/master", dest)
 	if err != nil {
 		t.Fatalf("Materialize: %v", err)
 	}

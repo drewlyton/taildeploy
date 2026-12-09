@@ -1,7 +1,7 @@
 // Package naming derives tailnet node names for deployments.
 //
 // A deployment's node name is its URL, so the name must be stable: the same
-// repository and ref must always produce the same name, on any machine, so a
+// project and ref must always produce the same name, on any machine, so a
 // redeploy reuses the existing node, its URL, and its certificate. It must
 // also be a valid DNS label, which the tailnet does not enforce for us — it
 // only sanitizes and may append a collision counter, which silently changes
@@ -85,16 +85,16 @@ func normalizeRef(ref string) string {
 	return ref
 }
 
-// NodeName derives a deterministic tailnet node name from a repository and a
+// NodeName derives a deterministic tailnet node name from a project and a
 // ref.
 //
-// The common case is "<repo>-<ref>" slugged. When that exceeds the DNS label
+// The common case is "<project>-<ref>" slugged. When that exceeds the DNS label
 // limit the tail is replaced by a digest of the original inputs, so two long
 // refs sharing a prefix still get distinct, stable names rather than one
 // silently suffixed by the control server.
-func NodeName(repo, ref string) string {
+func NodeName(project, ref string) string {
 	parts := make([]string, 0, 2)
-	if r := Slug(repo); r != "" {
+	if r := Slug(project); r != "" {
 		parts = append(parts, r)
 	}
 	if r := Slug(normalizeRef(ref)); r != "" {
@@ -111,12 +111,12 @@ func NodeName(repo, ref string) string {
 	if prefix == "" {
 		prefix = "tailsite"
 	}
-	return prefix + "-" + digest(repo, ref)
+	return prefix + "-" + digest(project, ref)
 }
 
 // digest is a stable short hash of the raw inputs. It is computed from the
 // unslugged values so two refs that slug identically still separate.
-func digest(repo, ref string) string {
-	sum := sha256.Sum256([]byte(repo + "\x00" + normalizeRef(ref)))
+func digest(project, ref string) string {
+	sum := sha256.Sum256([]byte(project + "\x00" + normalizeRef(ref)))
 	return hex.EncodeToString(sum[:])[:hashLen]
 }

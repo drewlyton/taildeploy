@@ -2,14 +2,14 @@
 # End-to-end driver for tailsite Phase 1.
 #
 # Builds the daemon, prepares the throwaway fixture repo (main + feature/x),
-# writes a resolved config, runs `tailsite up <repo> <ref>`, proves the
+# writes a resolved config, runs `tailsite up <project> <ref>`, proves the
 # application serves the built page on 127.0.0.1:<PORT0>, runs
 # `tailsite down <name>`, and asserts the app and node units are gone.
 #
 # Usage:
-#   TAILSITE_AUTH_KEY_FILE=... ./run.sh [repo] [ref]
+#   TAILSITE_AUTH_KEY_FILE=... ./run.sh [project] [ref]
 #
-# Defaults: repo=fixture, ref=feature/x (feature/x carries a distinguishable
+# Defaults: project=fixture, ref=feature/x (feature/x carries a distinguishable
 # paragraph so deploying-by-branch is actually proven, not just assumed).
 #
 # Requirements (checked here; the daemon adds its own Linger/tssp/state checks):
@@ -113,9 +113,9 @@ sed -e "s|@STATE_DIR@|$STATEROOT|g" \
   -e "s|@AUTH_KEY_FILE@|$TAILSITE_AUTH_KEY_FILE|g" \
   "$HERE/tailsite.toml" > "$CONFIG"
 
-# The repository list is daemon data, not config: write the fixture repo's
-# entry to <state_dir>/repos.json.
-bash "$HERE/write-repos.sh" "$STATEROOT" "file://$REPO_GIT"
+# The project list is daemon data, not config: write the fixture project's
+# entry to <state_dir>/projects.json.
+bash "$HERE/write-projects.sh" "$STATEROOT" "file://$REPO_GIT"
 
 # -- deploy ----------------------------------------------------------------
 log "tailsite up $REPO $REF"

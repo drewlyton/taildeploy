@@ -43,23 +43,23 @@ interface DerivedName {
 }
 
 /**
- * The name the daemon derives: the repo alone on the default branch,
- * "<repo>-<branch>" otherwise. When the branch is unknown (the picker is empty
- * and the remote's default has not been reported) the repo alone is shown,
+ * The name the daemon derives: the project alone on the default branch,
+ * "<project>-<branch>" otherwise. When the branch is unknown (the picker is empty
+ * and the remote's default has not been reported) the project alone is shown,
  * which is the common case.
  */
 export function deriveName(
-  repo: string,
+  project: string,
   branch: string,
   defaultBranch: string | undefined,
 ): DerivedName {
-  const repoSlug = slug(repo)
+  const projectSlug = slug(project)
   const branchSlug = slug(normalizeRef(branch))
   const isDefault =
     branch.trim() === '' ||
     (defaultBranch !== undefined && normalizeRef(branch) === normalizeRef(defaultBranch))
 
-  const parts = isDefault ? [repoSlug] : [repoSlug, branchSlug]
+  const parts = isDefault ? [projectSlug] : [projectSlug, branchSlug]
   let name = parts.filter((p) => p !== '').join('-').replace(/^-+|-+$/g, '')
   if (name === '') name = 'tailsite'
   if (name.length <= MAX_LABEL_LEN) return { name, truncated: false }

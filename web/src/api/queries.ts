@@ -19,17 +19,17 @@ const deploymentQuery = (name: string) =>
     refetchInterval: 5_000,
   })
 
-const reposQuery = queryOptions<string[]>({
-  queryKey: ['repos'],
-  queryFn: api.repos,
+const projectsQuery = queryOptions<string[]>({
+  queryKey: ['projects'],
+  queryFn: api.projects,
   staleTime: 5 * 60_000,
 })
 
-const refsQuery = (repo: string) =>
+const refsQuery = (project: string) =>
   queryOptions<RefsResponse>({
-    queryKey: ['refs', repo],
-    queryFn: () => api.refs(repo),
-    enabled: repo !== '',
+    queryKey: ['refs', project],
+    queryFn: () => api.refs(project),
+    enabled: project !== '',
     staleTime: 60_000,
   })
 
@@ -48,12 +48,12 @@ export function useDeployment(name: string) {
   return useQuery(deploymentQuery(name))
 }
 
-export function useRepos() {
-  return useQuery(reposQuery)
+export function useProjects() {
+  return useQuery(projectsQuery)
 }
 
-export function useRefs(repo: string) {
-  return useQuery(refsQuery(repo))
+export function useRefs(project: string) {
+  return useQuery(refsQuery(project))
 }
 
 export function useMe() {

@@ -15,13 +15,13 @@ unit-testable on any machine.
 |---|---|---|
 | Node naming | `internal/naming` | **Done.** Validated against 4893 real branch names. |
 | Config parsing and validation | `internal/config` | TOML host settings; build/run defaults; strict parse. |
-| Repository list | `internal/repos` | `repos.json`: names, URLs, per-repo overrides. |
+| Project list | `internal/projects` | `projects.json`: names, URLs, per-project overrides. |
 | Port allocation | `internal/ports` | A contiguous block per deployment, stable across releases, persisted to `<state>/ports.json`. |
 | Deployment store | `internal/store` | One JSON record per deployment. Atomic writes. Terminal states authoritative. |
 | Git | `internal/git` | `ls-remote` ref resolution; a shallow fetch of one ref into a kept working tree. |
 | Build | `internal/build` | Run the build command in the checkout, produce a release, write an atomic `.built` marker. |
 
-**Exit:** a CLI command that takes a repo, a ref, and a target directory, and
+**Exit:** a CLI command that takes a project, a ref, and a target directory, and
 produces a built release on disk with a marker, with tests passing and nothing
 installed beyond `git` and Go.
 
@@ -38,7 +38,7 @@ The whole architectural bet. One `process` deployment, end to end, from a CLI.
 | Orchestration | `cmd/tailsite` | The startup order in [03-runtime.md](03-runtime.md): allocate, node, read URL, app, probe, live. |
 | Port probing | `internal/units` | TCP accept on `PORT0`, or the health path if configured, with a timeout. |
 
-**Exit:** `tailsite up <repo> <ref>` brings up a real application on a real
+**Exit:** `tailsite up <project> <ref>` brings up a real application on a real
 tailnet at a `https://` URL, and `tailsite down <name>` takes it away. Restart
 the daemon; the URL is unchanged.
 
@@ -79,11 +79,11 @@ without the URL changing. Kill the daemon mid-build and nothing is corrupted.
 | Vite + React + TypeScript scaffold | See [06-ui.md](06-ui.md). |
 | Embedding and the dev proxy | `internal/web` with `//go:build !dev` and `//go:build dev`. |
 | Deployments list | Live, via SSE. |
-| Create deployment | Repo and branch pickers, build/start commands, ephemeral toggle. Must handle thousands of branches. |
+| Create deployment | Project and branch pickers, build/start commands, ephemeral toggle. Must handle thousands of branches. |
 | Deployment detail | URL, commit, state, actions, build and app logs. |
 | Build plumbing | `make web`, `make build`, `make dev`. `go build ./...` must work with no Node present. |
 
-**Exit:** open the daemon's tailnet URL in a browser, pick a repo and a branch,
+**Exit:** open the daemon's tailnet URL in a browser, pick a project and a branch,
 click Deploy, watch it reach live, click the URL it gives you, and land on the
 running application. No CLI involved.
 

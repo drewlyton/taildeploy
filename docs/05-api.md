@@ -11,12 +11,12 @@ Base path `/api`. All responses are `application/json` unless noted.
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/api/me` | Who the caller is, if identity injection is on |
-| `GET` | `/api/repos` | The repo names in `repos.json` |
-| `POST` | `/api/repos` | Add a repo to `repos.json` |
-| `GET` | `/api/repos/{repo}` | One repo entry, with its build/run overrides |
-| `PUT` | `/api/repos/{repo}` | Replace a repo entry |
-| `DELETE` | `/api/repos/{repo}` | Remove a repo entry |
-| `GET` | `/api/repos/{repo}/refs` | Remote head names and the default branch for a repo |
+| `GET` | `/api/projects` | The project names in `projects.json` |
+| `POST` | `/api/projects` | Add a project to `projects.json` |
+| `GET` | `/api/projects/{project}` | One project entry, with its build/run overrides |
+| `PUT` | `/api/projects/{project}` | Replace a project entry |
+| `DELETE` | `/api/projects/{project}` | Remove a project entry |
+| `GET` | `/api/projects/{project}/refs` | Remote head names and the default branch for a project |
 | `GET` | `/api/deployments` | All deployments |
 | `POST` | `/api/deployments` | Create one. **Returns immediately.** |
 | `GET` | `/api/deployments/{name}` | One deployment |
@@ -34,7 +34,7 @@ Base path `/api`. All responses are `application/json` unless noted.
 ```json
 {
   "name": "dashboard-staging",
-  "repo": "dashboard",
+  "project": "dashboard",
   "ref": "main",
   "commit": "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0",
   "build": {"command": ["npm", "ci"]},
@@ -56,14 +56,14 @@ Base path `/api`. All responses are `application/json` unless noted.
 ```
 
 - `build` and `run` are the effective scripts for this deployment: the create
-  request's, falling back to the repo's overrides in `repos.json`, then the host
+  request's, falling back to the project's overrides in `projects.json`, then the host
   `[defaults.*]`. They are persisted in the record, and a redeploy reads them
   back — the record, not the config, is what runs. Both commands are argv
   arrays, never shell strings. The release is the kept checkout; there is no
   separate artifact path, but `run.command` may name the release root with
   `${RELEASE}` and the checkout with `${SRC}` — see
   [04-config.md](04-config.md) for the full placeholder list. `run.env` is
-  non-secret configuration declared per repo (or per request); its values are
+  non-secret configuration declared per project (or per request); its values are
   passed to the unit as `systemd-run --setenv=NAME=value` and are visible in
   this record, so secrets belong in the deployment's env file, never here.
   Precedence is documented in [04-config.md](04-config.md).
@@ -92,7 +92,7 @@ Base path `/api`. All responses are `application/json` unless noted.
 ```
 POST /api/deployments
 {
-  "repo": "dashboard",
+  "project": "dashboard",
   "branch": "feature/foo",
   "name": "optional-override",
   "ephemeral": true,
@@ -103,13 +103,13 @@ POST /api/deployments
 }
 ```
 
-`repo` is the only required field.
+`project` is the only required field.
 
 - `branch` is a branch or tag. Omitted, the remote's **default branch** is used,
   resolved with `git ls-remote --symref <url> HEAD`. The resolved branch is
   stored in `ref`.
 - `name` overrides the derived name. Omitted, it is derived deterministically:
-  the repo slug alone on the default branch (`dashboard`), `<repo>-<branch>`
+  the project slug alone on the default branch (`dashboard`), `<project>-<branch>`
   otherwise (`dashboard-feature-foo`). The name is the URL label, so it must be
   a clean DNS label, and `ui` is reserved for the daemon's own node.
 - `ephemeral` defaults to `true`.
@@ -117,7 +117,7 @@ POST /api/deployments
   in days and defaults to `7` when omitted or zero; a negative value is a
   `422`. `expires_at` is computed by the server and returned. `ttl_days` is
   ignored when `temporary` is false.
-- `build` and `run` override the repo's overrides in `repos.json`, which in
+- `build` and `run` override the project's overrides in `projects.json`, which in
   turn override the host `[defaults.*]`; an omitted field falls back. `run.env`
   is merged key by key. The effective `run.command` must be non-empty — a
   deployment is a process on a local port — or the request is a `422`. A
@@ -128,7 +128,7 @@ POST /api/deployments
   [04-config.md](04-config.md)). A `run.env` name that is not
   `[A-Za-z_][A-Za-z0-9_]*`, or a value with a control character, is a `422` too.
   The UI sends `run.env` for its environment editor, and omits the key entirely
-  when every row is empty so the repo's declared env still applies.
+  when every row is empty so the project's declared env still applies.
 
 Responds `201` with the deployment in state `building`, **before the build
 starts.** A build takes minutes and this is triggered by a button; blocking on
@@ -157,16 +157,16 @@ on the way back; a release already built for the resolved commit is reused. A
 `resume` on any state but `stopped` is a `409`, so a live or in-flight
 deployment is never silently restarted. An unknown name is `404`.
 
-## Listing repos
+## Listing projects
 
-`GET /api/repos` returns `{"repos": [...]}`: the names in
-`<state_dir>/repos.json`, in file order. That file is daemon data, not the TOML
-config. It is managed with `tailsite repo add|ls|rm` and with the write
+`GET /api/projects` returns `{"projects": [...]}`: the names in
+`<state_dir>/projects.json`, in file order. That file is daemon data, not the TOML
+config. It is managed with `tailsite project add|ls|rm` and with the write
 endpoints below. See [04-config.md](04-config.md).
 
 The list is names only: the create form's picker needs nothing else, and
 keeping it that way leaves that contract unchanged. A management screen reads
-one entry with `GET /api/repos/{repo}`.
+one entry with `GET /api/projects/{project}`.
 
 ## Listing refs
 
@@ -179,7 +179,7 @@ thousands of heads, so the UI must filter client-side or ask for a prefix — an
 unpaginated list is a requirement, not an oversight, because the picker needs
 full-text search across all of them. It returns an empty array, never `null`.
 
-`default` is the repo's default branch, without the `refs/heads/` prefix, read
+`default` is the remote's default branch, without the `refs/heads/` prefix, read
 with `git ls-remote --symref <url> HEAD` — the same read the creation path uses
 to resolve an omitted `branch`. It is `""` when the remote has no HEAD branch,
 such as an empty repository; an empty repository is a valid answer, not an
@@ -187,17 +187,17 @@ error. A UI presenting the default as the effective choice must use this field
 rather than guessing `main` or `master`, because the two always agree by
 construction.
 
-An unknown repo is `404`. A remote read (ls-remote) or HEAD read failure is `500`; the message is
+An unknown project is `404`. A remote read (ls-remote) or HEAD read failure is `500`; the message is
 the fixed `internal error` and never names a URL or a path.
 
-## Managing repositories
+## Managing projects
 
-The repository list is daemon data, not the TOML config: `<state_dir>/repos.json`
-holds the allowlist a create resolves against plus the per-repo build/run
-overrides. It is written by the CLI (`tailsite repo add|ls|rm`) and by the
+The project list is daemon data, not the TOML config: `<state_dir>/projects.json`
+holds the allowlist a create resolves against plus the per-project build/run
+overrides. It is written by the CLI (`tailsite project add|ls|rm`) and by the
 endpoints below, which are the surface a UI manages it with. Every write is
 atomic and takes the same advisory lock the CLI takes, so a running daemon and a
-`repo` command cannot lose an update, and the next create sees a new entry
+`project` command cannot lose an update, and the next create sees a new entry
 without a restart.
 
 The entry shape on the wire:
@@ -211,12 +211,12 @@ The entry shape on the wire:
 }
 ```
 
-`build` and `run` are omitted when the repo declares no override, so a client can
+`build` and `run` are omitted when the project declares no override, so a client can
 tell "no override" from "an override with an empty command". A field left out
-of a block falls back to the host `[defaults.*]`, exactly as a repo entry with no
+of a block falls back to the host `[defaults.*]`, exactly as a project entry with no
 override does.
 
-### `POST /api/repos`
+### `POST /api/projects`
 
 Add one entry. `name` and `url` are required; `build` and `run` are optional
 overrides. Answers `201` with the entry.
@@ -224,19 +224,19 @@ overrides. Answers `201` with the entry.
 - A duplicate `name` is a `409`.
 - A missing or unusable `name`, a missing `url`, or a `run` systemd could not
   carry — a relative first argument, an illegal `run.env` key or value — is a
-  `422`. These are the create path's rules applied at write time, so a repo that
+  `422`. These are the create path's rules applied at write time, so a project that
   could never produce a runnable deployment is refused here rather than failing
   every create for it.
 - The URL is **not fetched**. A write does not depend on the remote being
   reachable; an unreachable remote fails later, at refs or create.
 
-### `GET /api/repos/{repo}`
+### `GET /api/projects/{project}`
 
-One entry, including its overrides. An unknown name is `404`. `GET /api/repos`
+One entry, including its overrides. An unknown name is `404`. `GET /api/projects`
 stays a list of names; a management screen reads the entries it displays with
 this endpoint.
 
-### `PUT /api/repos/{repo}`
+### `PUT /api/projects/{project}`
 
 Replace the entry, preserving its position in the list. It is a whole-entry
 write: an omitted `build` or `run` clears that override, so the object a client
@@ -244,13 +244,13 @@ read back with `GET` round-trips. A `name` in the body must be absent or equal t
 the path — an edit cannot rename — and is a `422` otherwise. An unknown name is a
 `404`, a missing `url` is a `422`. Answers `200` with the entry.
 
-### `DELETE /api/repos/{repo}`
+### `DELETE /api/projects/{project}`
 
 Remove the entry and answer `204`. An unknown name is `404`, matching
 `DELETE /api/deployments/{name}`. It does not consult deployments: every
 deployment record carries the repo URL it was created with, so a live deployment
-keeps being polled and redeployed after its repo is removed. Only re-driving a
-record that predates the repo URL needs the entry, and such a record is honestly
+keeps being polled and redeployed after its project is removed. Only re-driving a
+record that predates the project URL needs the entry, and such a record is honestly
 recorded stopped.
 
 Mutations are logged with the caller's login when identity injection is on, as
@@ -343,8 +343,8 @@ record nothing when it is off.
 
 | Status | Code | When |
 |---|---|---|
-| 400 | `bad_request` | Malformed JSON, missing required field (`repo`) |
-| 404 | `not_found` | Unknown deployment or repo |
+| 400 | `bad_request` | Malformed JSON, missing required field (`project`) |
+| 404 | `not_found` | Unknown deployment or project |
 | 409 | `conflict` | Name already in use, or already in the requested state |
 | 422 | `invalid` | Well-formed but not deployable — unknown branch, empty `run.command`, relative `run.command[0]`, illegal `run.env`, negative `ttl_days`, bad name |
 | 503 | `no_ports` | No contiguous block available |
@@ -367,7 +367,7 @@ exists. If an endpoint is added for the API's sake and the UI cannot use it,
 it is probably the wrong endpoint.
 
 1. A list that can be polled or invalidated cheaply.
-2. A way to enumerate repos and refs.
+2. A way to enumerate projects and refs.
 3. A way to create a deployment without blocking.
 4. Per-deployment logs, both build and application, streamable.
 5. A state-change stream so the list updates without polling every row.

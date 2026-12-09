@@ -244,9 +244,9 @@ grep -q '^poll_interval = "2s"$' "$CONFIG" ||
 awk '/^\[/ { exit } /^listen[[:space:]]*=/ { found = 1 } END { exit(found ? 0 : 1) }' "$CONFIG" ||
   die "listen is not a top-level key in the resolved config"
 
-# The repository list is daemon data, not config: write the fixture repo's
-# entry to <state_dir>/repos.json.
-bash "$HERE/write-repos.sh" "$STATEROOT" "file://$REPO_GIT"
+# The project list is daemon data, not config: write the fixture project's
+# entry to <state_dir>/projects.json.
+bash "$HERE/write-projects.sh" "$STATEROOT" "file://$REPO_GIT"
 
 # -- serve -----------------------------------------------------------------
 log "tailsite serve (API on $BASE)"
@@ -257,7 +257,7 @@ log "daemon healthy on $BASE"
 
 # -- b. create a temporary deployment ----------------------------------------
 log "POST /api/deployments $TEMP_NAME (temporary, ttl_days=1)"
-TEMP_BODY="$(printf '{"repo":"fixture","branch":"main","name":"%s","temporary":true,"ttl_days":1}' "$TEMP_NAME")"
+TEMP_BODY="$(printf '{"project":"fixture","branch":"main","name":"%s","temporary":true,"ttl_days":1}' "$TEMP_NAME")"
 TEMP_STATUS="$(curl -sS -o "$STATE/create-temp.json" -w '%{http_code}' \
   -X POST -H 'Content-Type: application/json' -d "$TEMP_BODY" "$BASE/api/deployments")"
 [[ "$TEMP_STATUS" == 201 ]] || die "POST /api/deployments returned $TEMP_STATUS, want 201"
@@ -327,7 +327,7 @@ log "resume OK: URL unchanged, expires_at renewed to $RESUMED_EXP"
 
 # -- f. create a persistent deployment --------------------------------------
 log "POST /api/deployments $PERSIST_NAME (persistent)"
-PERSIST_BODY="$(printf '{"repo":"fixture","branch":"main","name":"%s"}' "$PERSIST_NAME")"
+PERSIST_BODY="$(printf '{"project":"fixture","branch":"main","name":"%s"}' "$PERSIST_NAME")"
 PERSIST_STATUS="$(curl -sS -o "$STATE/create-persist.json" -w '%{http_code}' \
   -X POST -H 'Content-Type: application/json' -d "$PERSIST_BODY" "$BASE/api/deployments")"
 [[ "$PERSIST_STATUS" == 201 ]] || die "POST /api/deployments returned $PERSIST_STATUS, want 201"
