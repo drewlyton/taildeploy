@@ -6,23 +6,29 @@ import { useDeployments } from '../api/queries'
 import { errorMessage } from '../api/client'
 import { StateBadge } from '../components/StateBadge'
 import { Alert, AlertDescription, AlertTitle } from '../components/ui/alert'
+import { Badge } from '../components/ui/badge'
 import { Button } from '../components/ui/button'
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from '../components/ui/card'
+import { Skeleton } from '../components/ui/skeleton'
 import { age, expiresIn, shortCommit, stripScheme } from '../lib/format'
 import { rootRoute } from './__root'
 
 /*
- * The deployments list. See docs/06-ui.md.
+ * The sites list. See docs/06-ui.md.
  *
  * Two properties drive the shape here. First, the URL is the object of value,
- * so it gets its own column and opens in a new tab without the row's click
- * swallowing it. Second, the list is polled every 10s, so the table keeps a
- * fixed layout and reserves every cell's line: a refresh must not move a row.
+ * so it gets its own link on the card and opens in a new tab without the
+ * card's click swallowing it. Second, the list is polled every 10s, so the
+ * order is stable and the URL line is always present: a refresh must not move
+ * a card.
  */
-
-/** Column labels and widths, in order. Fixed widths because the table is
- * `table-fixed`, which is what stops a poll from reflowing the columns. */
-const COLUMNS = ['Name', 'Repo', 'Ref', 'Commit', 'State', 'URL', 'Updated'] as const
-const COL_WIDTHS = ['22%', '13%', '13%', '9%', '11%', '22%', '10%'] as const
 
 /** Newest first by creation time, falling back to the last update, with the
  * name as a stable tie-break so equal timestamps never reorder on a poll. */
@@ -35,86 +41,69 @@ function byNewest(a: Deployment, b: Deployment): number {
   return a.name.localeCompare(b.name)
 }
 
-/** The shared frame: caption, column group, header. Rows are the children, and
- * the skeleton passes placeholder rows through the same shell so the header
- * does not appear and disappear. */
-function TableShell({ children }: { children: ReactNode }) {
+/** The grid: one column on narrow screens, two from `lg`. The same shell wraps
+ * the skeleton, so the page does not jump when the data arrives. */
+function CardList({ children }: { children: ReactNode }) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-border bg-card shadow-sm">
-      <table className="w-full min-w-[54rem] table-fixed border-collapse text-sm">
-        <caption className="sr-only">
-          Sites, newest first: name, repo, ref, commit, state, URL, and when each
-          was last updated.
-        </caption>
-        <colgroup>
-          {COL_WIDTHS.map((width, i) => (
-            <col key={i} style={{ width }} />
-          ))}
-        </colgroup>
-        <thead>
-          <tr className="border-b border-border text-left">
-            {COLUMNS.map((label) => (
-              <th
-                key={label}
-                scope="col"
-                className="px-3 py-2.5 text-xs font-medium text-muted-foreground"
-              >
-                {label}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>{children}</tbody>
-      </table>
-    </div>
+    <ul
+      aria-label="Sites, newest first"
+      className="grid list-none grid-cols-1 gap-4 lg:grid-cols-2"
+    >
+      {children}
+    </ul>
   )
 }
 
-function DeploymentRow({ d }: { d: Deployment }) {
+function SiteCard({ d }: { d: Deployment }) {
   const navigate = useNavigate()
   const open = () => {
     void navigate({ to: '/d/$name', params: { name: d.name } })
   }
 
+  // When the site tracks no branch it is pinned to a commit, and the
+  // commit is what the branch line shows.
+  const hasRef = d.ref !== ''
+
   return (
-    <tr
+    <Card
       onClick={open}
-      className="cursor-pointer border-b border-border/60 transition-colors last:border-b-0 hover:bg-muted/40"
+      className="cursor-pointer gap-3 transition-colors hover:bg-muted/40"
     >
-      <td className="px-3 py-3">
-        {/* A real link, so Tab and Enter reach the detail screen. The row's
+      <CardHeader>
+        {/* A real link, so Tab and Enter reach the detail screen. The card's
             onClick is an extra mouse affordance, not the only way in. */}
-        <Link
-          to="/d/$name"
-          params={{ name: d.name }}
-          onClick={(e) => e.stopPropagation()}
-          className="block truncate font-medium text-foreground underline-offset-4 hover:underline"
-        >
-          {d.name}
-        </Link>
-      </td>
-      <td className="px-3 py-3">
-        <span className="block truncate text-muted-foreground">{d.repo}</span>
-      </td>
-      <td className="px-3 py-3">
-        {d.ref === '' ? (
-          <span className="text-muted-foreground">pinned</span>
-        ) : (
-          <span className="block truncate font-mono text-xs">{d.ref}</span>
-        )}
-      </td>
-      <td className="px-3 py-3">
-        <span className="font-mono text-xs tabular">{shortCommit(d.commit)}</span>
-      </td>
-      <td className="px-3 py-3">
-        <StateBadge state={d.state} />
-        {/* The failure belongs in the row: a user scanning the list should not
-            have to open a deployment to learn why it failed. */}
-        {d.state === 'failed' && d.error !== '' && (
-          <p className="mt-1 text-xs text-muted-foreground">{d.error}</p>
-        )}
-      </td>
-      <td className="px-3 py-3">
+        <CardTitle className="min-w-0">
+          <Link
+            to="/d/$name"
+            params={{ name: d.name }}
+            onClick={(e) => e.stopPropagation()}
+            className="block truncate text-foreground underline-offset-4 hover:underline"
+          >
+            {d.name}
+          </Link>
+        </CardTitle>
+        {/* The branch, or the commit when the site is pinned to one, so this
+            line is never blank. */}
+        <CardDescription className="truncate font-mono text-xs">
+          {hasRef ? d.ref : shortCommit(d.commit)}
+        </CardDescription>
+      </CardHeader>
+
+      <CardContent className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant="outline" className="max-w-full">
+            <span className="truncate">{d.repo}</span>
+          </Badge>
+          <StateBadge state={d.state} />
+          {/* The commit rides as a badge when the line above shows a branch,
+              so the detail is on the card without duplicating it. */}
+          {hasRef && (
+            <Badge variant="outline" className="font-mono tabular">
+              {shortCommit(d.commit)}
+            </Badge>
+          )}
+        </div>
+
         {d.url === '' ? (
           <span className="text-xs text-muted-foreground">—</span>
         ) : (
@@ -130,47 +119,63 @@ function DeploymentRow({ d }: { d: Deployment }) {
             {stripScheme(d.url)}
           </a>
         )}
-        {/* A temporary deployment's deadline belongs in the row: a user scanning
-            the list should see which rows will expire without opening each one.
-            It rides inside the URL cell so the fixed column widths do not move. */}
+
+        {/* The failure belongs on the card: a user scanning the list should
+            not have to open a site to learn why it failed. */}
+        {d.state === 'failed' && d.error !== '' && (
+          <p className="line-clamp-3 text-xs break-words text-muted-foreground">{d.error}</p>
+        )}
+
+        {/* A temporary site's deadline belongs on the card: a user scanning
+            the list should see which sites will expire without opening each
+            one. */}
         {d.temporary && (
           <p
-            className="mt-1 text-xs text-muted-foreground"
+            className="text-xs text-muted-foreground"
             title={d.expires_at === '' ? undefined : d.expires_at}
           >
             {expiresIn(d.expires_at)}
           </p>
         )}
-      </td>
-      <td className="px-3 py-3">
-        <span className="text-xs text-muted-foreground tabular">{age(d.updated_at)}</span>
-      </td>
-    </tr>
+      </CardContent>
+
+      <CardFooter className="mt-auto text-xs text-muted-foreground">
+        <span className="tabular">Updated {age(d.updated_at)}</span>
+      </CardFooter>
+    </Card>
   )
 }
 
-/** Placeholder rows for the first load. They render inside the same shell as
- * the real table, so the page does not jump when the data arrives. */
-function SkeletonTable() {
+/** Placeholder cards for the first load. They render in the same grid, with
+ * the same card frame, so the page does not jump when the data arrives. */
+function SkeletonCards() {
   return (
-    <TableShell>
-      {Array.from({ length: 4 }).map((_, row) => (
-        <tr key={row} className="border-b border-border/60 last:border-b-0">
-          {COLUMNS.map((label) => (
-            <td key={label} className="px-3 py-3">
-              <span
-                aria-hidden="true"
-                className="block h-4 w-3/4 animate-pulse rounded bg-muted"
-              />
-            </td>
-          ))}
-        </tr>
+    <CardList>
+      {Array.from({ length: 4 }).map((_, i) => (
+        <li key={i}>
+          <Card className="gap-3">
+            <CardHeader>
+              <Skeleton className="h-5 w-1/2" />
+              <Skeleton className="h-3 w-1/3" />
+            </CardHeader>
+            <CardContent className="flex flex-col gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <Skeleton className="h-5 w-28" />
+                <Skeleton className="h-5 w-20" />
+              </div>
+              <Skeleton className="h-3 w-2/3" />
+            </CardContent>
+            <CardFooter className="mt-auto">
+              <Skeleton className="h-3 w-16" />
+            </CardFooter>
+          </Card>
+        </li>
       ))}
-    </TableShell>
+    </CardList>
   )
 }
 
-/** An empty table communicates nothing, so the empty state explains the tool. */
+/** An empty list communicates nothing, so the empty state explains the tool. */
 function EmptyState() {
   return (
     <div className="flex flex-col items-center gap-5 rounded-xl border border-dashed border-border bg-card px-6 py-16 text-center">
@@ -223,15 +228,17 @@ export function Deployments() {
       )}
 
       {query.isPending ? (
-        <SkeletonTable />
+        <SkeletonCards />
       ) : isEmpty ? (
         <EmptyState />
       ) : hasData ? (
-        <TableShell>
+        <CardList>
           {rows.map((d) => (
-            <DeploymentRow key={d.name} d={d} />
+            <li key={d.name}>
+              <SiteCard d={d} />
+            </li>
           ))}
-        </TableShell>
+        </CardList>
       ) : null}
     </div>
   )

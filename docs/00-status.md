@@ -75,6 +75,15 @@ header that also opens the mobile Sheet. The collapsed choice is cookie-persiste
 Dark mode stays OS-driven and there is no user menu. See
 [09-decisions.md](09-decisions.md) ("The navigation shell is shadcn's Sidebar").
 
+**The Sites screen is now a card grid.** The home list replaced its table with
+a responsive grid of cards (one column on narrow screens, two from `lg`): the
+name as a link to detail, the branch — or the pinned commit — in monospace,
+repository/state/commit badges, the URL as its own new-tab link, and the
+last-updated age. A failed site keeps its error on the card and a temporary one
+keeps its countdown, so the list still answers both while scanning. The
+newest-first sort, the skeleton, the empty state, and the retry alert are
+unchanged.
+
 **The first real tailnet run — done, including the rebuilt UI.** With a real
 auth key and a real node, three deployments of one internal repository were
 driven entirely from the browser: create (repo, searchable ref, argv commands,
