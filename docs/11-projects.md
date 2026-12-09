@@ -15,7 +15,7 @@ hand.
 |---|---|
 | **Project** | The top-level, operator-managed primitive. A name, a source, and the defaults that make that source deployable: a build, a run, and a lifecycle. **Flat**: one project is one deployable target, and a monorepo is several projects sharing one source. |
 | **Source** | A clone URL. An attribute of a project, not a primitive. Two projects may name the same source. Nothing dedupes or coordinates between them. |
-| **Deployment** | One instance of a project at a resolved ref: a node, a stable port block, and the effective build, run, and lifecycle, captured in its record. `deployment` is the domain and API term. The UI calls it a **site**. |
+| **Deployment** | One instance of a project at a resolved ref: a node, a stable port block, and the effective build, run, and lifecycle, captured in its record. `deployment` is the domain, API, and UI term. |
 
 The old term **repo** is gone as a noun for the primitive. It survives only in
 `repo_url`, which really is a repository URL.
@@ -235,8 +235,8 @@ invalidates.
 
 **Exit:** `make test`, `make vet`, `go build -tags dev ./...`, and
 `hack/e2e/run-api.sh` against a real host, now driving `/api/projects`. A
-monorepo of two projects over one source deploys two sites, each with its own
-build/run, in `hack/e2e`.
+monorepo of two projects over one source deploys two deployments, each with its
+own build/run, in `hack/e2e`.
 
 **Not run:** the harness needs a real host; the Go and TypeScript checks are
 green, the harness run is outstanding.
@@ -259,9 +259,9 @@ project with no request fields that lands `temporary: true, ttl_days: 7` and an
 ### Stage C — the projects management screen (not built)
 
 A projects screen: add, edit, and delete a project with its build/run and
-lifecycle fields. Labels say "site". The create form's prefill from the project
-entry landed with Stage B, so the lifecycle defaults are shown before they are
-inherited.
+lifecycle fields. Labels say "deployment". The create form's prefill from the
+project entry landed with Stage B, so the lifecycle defaults are shown before
+they are inherited.
 
 ### Stage D — settle the docs (done)
 

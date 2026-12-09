@@ -178,9 +178,9 @@ export function NewDeployment() {
   // submission, it only makes the branch slug part of the preview.
   const derived = deriveName(project, branch, refs.data?.default)
   const trimmedName = name.trim()
-  // The name the site will actually get: what the user typed, or the derived
-  // one. The collapsed trigger shows it, so the URL label stays visible while
-  // the field that sets it is hidden.
+  // The name the deployment will actually get: what the user typed, or the
+  // derived one. The collapsed trigger shows it, so the URL label stays visible
+  // while the field that sets it is hidden.
   const effectiveName = trimmedName !== '' ? trimmedName : derived.name
   const nameErr = trimmedName === '' ? undefined : nameError(trimmedName)
   const noProjects = projects.isSuccess && projectList.length === 0
@@ -277,7 +277,7 @@ export function NewDeployment() {
       <form onSubmit={onSubmit} className="flex flex-col">
         <Card>
           <CardHeader>
-            <CardTitle>New site</CardTitle>
+            <CardTitle>New deployment</CardTitle>
             <CardDescription>
               Build a project at a ref and publish it as a node on the tailnet.
             </CardDescription>
@@ -354,8 +354,8 @@ export function NewDeployment() {
                 />
               </div>
               <p id="branch-hint" className="text-sm text-muted-foreground">
-                Left empty, the remote's default branch is used, and the site is
-                named after the project alone.
+                Left empty, the remote's default branch is used, and the
+                deployment is named after the project alone.
               </p>
             </div>
           </CardContent>
@@ -545,9 +545,9 @@ export function NewDeployment() {
                   </div>
                 </div>
                 <p id="env-hint" className="text-sm text-muted-foreground">
-                  Left empty, the project's configured environment is used. These values
-                  are not secret: they are stored with the site and read back by
-                  the API.
+                  Left empty, the project's configured environment is used. These
+                  values are not secret: they are stored with the deployment and
+                  read back by the API.
                 </p>
               </div>
 
@@ -616,7 +616,7 @@ export function NewDeployment() {
                   <Label htmlFor="temporary">Temporary</Label>
                 </div>
                 <p id="temporary-hint" className="text-sm text-muted-foreground">
-                  A temporary site expires on a deadline and is stopped
+                  A temporary deployment expires on a deadline and is stopped
                   automatically. This is different from an ephemeral node, which is
                   reaped only once it goes offline.
                 </p>
@@ -638,9 +638,9 @@ export function NewDeployment() {
                       }
                     />
                     <p id="ttl-hint" className="text-sm text-muted-foreground">
-                      A whole number of days. The site is stopped automatically
-                      when this much time has passed; the deadline is fixed when it is
-                      created.
+                      A whole number of days. The deployment is stopped
+                      automatically when this much time has passed; the deadline
+                      is fixed when it is created.
                     </p>
                     {ttlErr !== undefined && (
                       <p id="ttl-error" role="alert" className="text-sm text-destructive">
@@ -656,7 +656,7 @@ export function NewDeployment() {
           <CardFooter className="flex-col items-stretch gap-3">
             {create.isError && (
               <Alert variant="destructive">
-                <AlertTitle>Could not create the site</AlertTitle>
+                <AlertTitle>Could not create the deployment</AlertTitle>
                 <AlertDescription>{errorMessage(create.error)}</AlertDescription>
               </Alert>
             )}
@@ -665,8 +665,8 @@ export function NewDeployment() {
               Deploy
             </Button>
             <p className="text-sm text-muted-foreground">
-              The build runs in the background, so you are taken to the site
-              straight away to watch it.
+              The build runs in the background, so you are taken to the
+              deployment straight away to watch it.
             </p>
           </CardFooter>
         </Card>

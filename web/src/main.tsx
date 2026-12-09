@@ -25,9 +25,9 @@ createRoot(container).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       {/* Toaster sits above the router, not inside a route: deleting or
-          creating a site navigates as it succeeds, and the confirmation has to
-          survive that navigation. Mounted once here, it outlives the route that
-          raised the toast. */}
+          creating a deployment navigates as it succeeds, and the confirmation
+          has to survive that navigation. Mounted once here, it outlives the
+          route that raised the toast. */}
       <Toaster>
         <RouterProvider router={router} />
       </Toaster>

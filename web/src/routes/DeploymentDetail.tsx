@@ -143,7 +143,7 @@ export function DeploymentDetail() {
           to="/"
           className="w-fit text-sm text-muted-foreground transition-colors hover:text-foreground"
         >
-          ← Sites
+          ← Deployments
         </Link>
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-2xl font-semibold tracking-tight">{d.name}</h1>
@@ -167,7 +167,7 @@ export function DeploymentDetail() {
       {failed && (
         <Alert variant="destructive">
           <TriangleAlertIcon />
-          <AlertTitle>This site failed</AlertTitle>
+          <AlertTitle>This deployment failed</AlertTitle>
           <AlertDescription>
             <p className="font-mono text-xs break-words whitespace-pre-wrap">{d.error}</p>
             <p className="mt-2">{failureHint(d.error)}</p>
@@ -224,7 +224,7 @@ export function DeploymentDetail() {
             disabled={pending || busy || d.state === 'stopped'}
             title={
               d.state === 'stopped'
-                ? 'A stopped site cannot be restarted. Resume it instead.'
+                ? 'A stopped deployment cannot be restarted. Resume it instead.'
                 : undefined
             }
           >
@@ -267,7 +267,7 @@ export function DeploymentDetail() {
       <ConfirmDialog
         open={confirmResume}
         onOpenChange={setConfirmResume}
-        title="Resume site"
+        title="Resume deployment"
         description={
           <>
             Resume <strong>{d.name}</strong>? It is rebuilt from its current ref and
@@ -285,11 +285,11 @@ export function DeploymentDetail() {
       <ConfirmDialog
         open={confirmStop}
         onOpenChange={setConfirmStop}
-        title="Stop site"
+        title="Stop deployment"
         description={
           <>
             Stop <strong>{d.name}</strong>? The application and its node are taken
-            down. The site stays and can be resumed at the same URL.
+            down. The deployment stays and can be resumed at the same URL.
           </>
         }
         confirmLabel="Stop"
@@ -302,7 +302,7 @@ export function DeploymentDetail() {
       <ConfirmDialog
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
-        title="Delete site"
+        title="Delete deployment"
         description={
           <>
             Delete <strong>{d.name}</strong>? This stops the application, removes
@@ -396,7 +396,7 @@ function LoadingDetail() {
   return (
     <div className="flex flex-col gap-6" aria-busy="true">
       <span role="status" className="sr-only">
-        Loading site…
+        Loading deployment…
       </span>
       <div className="h-8 w-56 animate-pulse rounded-md bg-muted" />
       <div className="h-20 w-full animate-pulse rounded-xl bg-muted" />
@@ -423,12 +423,12 @@ function LoadFailure({
   if (notFound) {
     return (
       <div className="mx-auto mt-16 max-w-md text-center">
-        <h1 className="text-xl font-semibold">No site named “{name}”</h1>
+        <h1 className="text-xl font-semibold">No deployment named “{name}”</h1>
         <p className="mt-2 text-sm text-muted-foreground">
           It may have been removed, or the name may be misspelled.
         </p>
         <Link to="/" className={buttonVariants({ className: 'mt-6' })}>
-          Back to sites
+          Back to deployments
         </Link>
       </div>
     )
@@ -438,7 +438,7 @@ function LoadFailure({
     <div className="mx-auto mt-16 flex max-w-md flex-col gap-4">
       <Alert variant="destructive">
         <TriangleAlertIcon />
-        <AlertTitle>Could not load this site</AlertTitle>
+        <AlertTitle>Could not load this deployment</AlertTitle>
         <AlertDescription>{message}</AlertDescription>
       </Alert>
       <Button type="button" variant="outline" className="w-fit" onClick={onRetry}>

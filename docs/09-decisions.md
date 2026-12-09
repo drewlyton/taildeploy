@@ -147,8 +147,8 @@ tailwind-merge behaviour behind one dependency, in a frontend whose dependency
 count is deliberately kept small.
 
 **Cost.** Every `<Button asChild>` / `<Badge asChild>` in app code went away,
-and the links that looked like buttons — the Sites screen's two, the 404 and
-load-failure back links, and the URL field's Open — are now anchors carrying
+and the links that looked like buttons — the Deployments screen's two, the 404
+and load-failure back links, and the URL field's Open — are now anchors carrying
 `buttonVariants()` rather than Buttons. `SidebarMenuButton` renders its link
 through `render` instead. A Base UI `Select` also takes `null`, not `""`, for
 an unselected value. The registry's components are the registry's, not ours, so
@@ -192,8 +192,9 @@ be a design change recorded here first, not a class added to a document element.
 `npx shadcn@latest add sidebar -y -o`, which also brought its dependencies
 (`sheet`, `tooltip`, `separator`, `skeleton`, `use-mobile`). `App.tsx` renders
 `TooltipProvider` → `SidebarProvider` → `Sidebar collapsible="icon"` →
-`SidebarInset`. The two destinations (`/` "Sites", `/new` "New site") are
-`SidebarMenuButton`s in a `SidebarGroup` inside `SidebarContent`, and the
+`SidebarInset`. The two destinations (`/` "Deployments", `/new` "New
+deployment") are `SidebarMenuButton`s in a `SidebarGroup` inside
+`SidebarContent`, and the
 sidebar has no header above them. The `/api/me` identity and the collapse
 control share the `SidebarFooter`, trigger last. The active state comes from the
 router (`useMatchRoute`, exact) and the anchor is the button's
@@ -241,7 +242,7 @@ because the sidebar is frontend-only.
 ## Confirmation toasts are Base UI's Toast, above the router
 
 **Decision.** A user-initiated action that succeeds raises a toast: create a
-site, redeploy, restart, resume, stop, and delete. The component is the
+deployment, redeploy, restart, resume, stop, and delete. The component is the
 base-nova registry's `toast` (`npx shadcn@latest add toast -y -o` from `web/`),
 which is Base UI's Toast (`@base-ui/react/toast`) and ships a module-level
 `toast` manager plus a `Toaster` that renders the provider, portal, and
@@ -254,8 +255,8 @@ component, is added by the CLI with its imports rewritten, and adds no
 dependency. sonner would be a second toast library and a second styling system
 beside the registry's, for the same behaviour.
 
-**Why above the router.** Create navigates to the new site's detail screen on
-success and delete navigates back to the list. A `Toaster` inside a route would
+**Why above the router.** Create navigates to the new deployment's detail screen
+on success and delete navigates back to the list. A `Toaster` inside a route would
 unmount with that route mid-toast; mounting it once above `RouterProvider`
 means the confirmation outlives the navigation that raises it.
 

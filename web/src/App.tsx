@@ -83,7 +83,7 @@ export function AppLayout() {
  * The two destinations. `isActive` comes from the router rather than the link's
  * own `activeProps`, because the shadcn button needs to know it is active for
  * its styling and its tooltip. `matchRoute` is exact by default, which is what
- * keeps "Sites" from lighting up on `/new` and `/d/$name`.
+ * keeps "Deployments" from lighting up on `/new` and `/d/$name`.
  */
 function Navigation() {
   const matchRoute = useMatchRoute()
@@ -102,21 +102,21 @@ function Navigation() {
           <SidebarMenuItem>
             <SidebarMenuButton
               isActive={matchRoute({ to: '/' }) !== false}
-              tooltip="Sites"
+              tooltip="Deployments"
               render={<Link to="/" onClick={closeOnNavigate} />}
             >
               <LayoutGridIcon />
-              <span>Sites</span>
+              <span>Deployments</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
           <SidebarMenuItem>
             <SidebarMenuButton
               isActive={matchRoute({ to: '/new' }) !== false}
-              tooltip="New site"
+              tooltip="New deployment"
               render={<Link to="/new" onClick={closeOnNavigate} />}
             >
               <PlusIcon />
-              <span>New site</span>
+              <span>New deployment</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>

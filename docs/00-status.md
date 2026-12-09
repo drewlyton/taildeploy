@@ -86,27 +86,28 @@ inline nav were replaced by the registry's `Sidebar` (added with
 `npx shadcn@latest add sidebar -y -o`, which also brought `sheet`, `tooltip`,
 `separator`, `skeleton`, and `use-mobile`). `App.tsx` renders
 `TooltipProvider` → `SidebarProvider` → `Sidebar collapsible="icon"` →
-`SidebarInset`: no header, the two destinations (`/`
-"Sites", `/new` "New site") as `SidebarMenuButton`s whose active state comes
-from the router and whose anchor is the button's `render={<Link … />}`, and the
-`/api/me` identity plus the collapse trigger sharing a `SidebarFooter`. The app
+`SidebarInset`: no header, the two destinations (`/` "Deployments", `/new` "New
+deployment") as `SidebarMenuButton`s whose active state comes from the router
+and whose anchor is the button's `render={<Link … />}`, and the `/api/me`
+identity plus the collapse trigger sharing a `SidebarFooter`. The app
 bar that opens the mobile Sheet is `md:hidden`, so a wide viewport has no bar at
 all. The collapsed choice is cookie-persisted
 (read back by `initialSidebarOpen`, since the generated provider only writes it).
 Dark mode stays OS-driven and there is no user menu. See
 [09-decisions.md](09-decisions.md) ("The navigation shell is shadcn's Sidebar").
 
-**The Sites screen is a card grid.** The home list is a responsive grid of cards
-(one column on narrow screens, two from `lg`): the name with the state badge at
-the right of that same line, a project badge (and the commit, when the branch
-line carries the ref), a branch line in monospace with the age on its right,
-then, below the rule, the URL on the left and a **Visit** button on the right. A
-failed site keeps its error on the card and a temporary one keeps its countdown,
-so the list still answers both while scanning. The newest-first sort, the empty
-state, and the retry alert are unchanged; the skeleton was rebuilt to the same
-shape. The state badge has no minimum width any more, so it hugs its label. A
-card is exactly two links: the block above the rule opens the site's own screen,
-and the strip below it opens the deployed URL in a new tab.
+**The Deployments screen is a card grid.** The home list is a responsive grid
+of cards (one column on narrow screens, two from `lg`): the name with the state
+badge at the right of that same line, a project badge (and the commit, when the
+branch line carries the ref), a branch line in monospace with the age on its
+right, then, below the rule, the URL on the left and a **Visit** button on the
+right. A failed deployment keeps its error on the card and a temporary one
+keeps its countdown, so the list still answers both while scanning. The
+newest-first sort, the empty state, and the retry alert are unchanged; the
+skeleton was rebuilt to the same shape. The state badge has no minimum width
+any more, so it hugs its label. A card is exactly two links: the block above the
+rule opens the deployment's own screen, and the strip below it opens the
+deployed URL in a new tab.
 
 **The create form now leads with its default path.** Project and Branch stay
 visible; the build and start commands, the environment rows, the name override,
@@ -114,14 +115,14 @@ and the ephemeral/temporary toggles moved behind one closed-by-default **Custom
 options** `Collapsible` (`npx shadcn@latest add collapsible -y -o`). Only a
 project is required and every revealed field has a server-side fallback, so
 project + branch + Deploy is a complete request. The closed trigger still shows
-the name the site will get — the URL label — and counts the non-default values
-inside, so collapsing hides neither the label nor a value the user set; the
-section is forced open while an inner field is invalid, and a close request is
-ignored while that is true, so Deploy is never disabled with its reason hidden
+the name the deployment will get — the URL label — and counts the non-default
+values inside, so collapsing hides neither the label nor a value the user set;
+the section is forced open while an inner field is invalid, and a close request
+is ignored while that is true, so Deploy is never disabled with its reason hidden
 and the section never snaps shut as the field is fixed. See [06-ui.md](06-ui.md).
 
 **Action feedback is now a toast.** A user action that succeeds — create a
-site, redeploy, restart, resume, stop, delete — raises a Base UI Toast, added
+deployment, redeploy, restart, resume, stop, delete — raises a Base UI Toast, added
 from the base-nova registry with `npx shadcn@latest add toast -y -o` and
 rendered once in `main.tsx`, above the router, so the confirmation survives the
 navigation create and delete perform. Toasts are success-only: a failed action

@@ -22,13 +22,13 @@ import { age, expiresIn, shortCommit, stripScheme } from '../lib/format'
 import { rootRoute } from './__root'
 
 /*
- * The sites list. See docs/06-ui.md.
+ * The deployments list. See docs/06-ui.md.
  *
  * Two properties drive the shape here. First, a card is exactly two links: the
- * block above the rule opens the site's own screen, and the strip below it --
- * the one the URL lives in -- opens the deployed URL in a new tab. Second, the
- * list is polled every 10s, so the order is stable and every line of a card is
- * always present: a refresh must not move a card.
+ * block above the rule opens the deployment's own screen, and the strip below
+ * it -- the one the URL lives in -- opens the deployed URL in a new tab.
+ * Second, the list is polled every 10s, so the order is stable and every line
+ * of a card is always present: a refresh must not move a card.
  */
 
 /** Newest first by creation time, falling back to the last update, with the
@@ -47,7 +47,7 @@ function byNewest(a: Deployment, b: Deployment): number {
 function CardList({ children }: { children: ReactNode }) {
   return (
     <ul
-      aria-label="Sites, newest first"
+      aria-label="Deployments, newest first"
       className="grid list-none grid-cols-1 gap-4 lg:grid-cols-2"
     >
       {children}
@@ -55,18 +55,19 @@ function CardList({ children }: { children: ReactNode }) {
   )
 }
 
-function SiteCard({ d }: { d: Deployment }) {
-  // When the site tracks no branch it is pinned to a commit, and the commit is
-  // what the branch line shows.
+function DeploymentCard({ d }: { d: Deployment }) {
+  // When the deployment tracks no branch it is pinned to a commit, and the
+  // commit is what the branch line shows.
   const hasRef = d.ref !== ''
 
   return (
     <Card className="h-full gap-0 pt-0">
-      {/* A card is exactly two links. This is the first: the site's own screen.
-          The whole block is the link -- down to the rule, and its padding and
-          the gap between its two parts included -- so no click lands in a dead
-          strip. Nothing inside it is interactive, and its accessible name is
-          the site name rather than every value printed in it. */}
+      {/* A card is exactly two links. This is the first: the deployment's own
+          screen. The whole block is the link -- down to the rule, and its
+          padding and the gap between its two parts included -- so no click
+          lands in a dead strip. Nothing inside it is interactive, and its
+          accessible name is the deployment name rather than every value
+          printed in it. */}
       <Link
         to="/d/$name"
         params={{ name: d.name }}
@@ -101,7 +102,7 @@ function SiteCard({ d }: { d: Deployment }) {
           </div>
 
           {/* The failure belongs on the card: a user scanning the list should
-              not have to open a site to learn why it failed. */}
+              not have to open a deployment to learn why it failed. */}
           {d.state === 'failed' && d.error !== '' && (
             <p className="line-clamp-3 text-xs break-words text-muted-foreground">
               {d.error}
@@ -119,9 +120,9 @@ function SiteCard({ d }: { d: Deployment }) {
             </span>
           </div>
 
-          {/* A temporary site's deadline belongs on the card: a user scanning
-              the list should see which sites will expire without opening each
-              one. */}
+          {/* A temporary deployment's deadline belongs on the card: a user
+              scanning the list should see which deployments will expire
+              without opening each one. */}
           {d.temporary && (
             <p
               className="text-xs text-muted-foreground"
@@ -212,14 +213,14 @@ function EmptyState() {
   return (
     <div className="flex flex-col items-center gap-5 rounded-xl border border-dashed border-border bg-card px-6 py-16 text-center">
       <div className="max-w-md space-y-1">
-        <h2 className="text-base font-medium">No sites yet</h2>
+        <h2 className="text-base font-medium">No deployments yet</h2>
         <p className="text-sm text-muted-foreground">
           Point taildeploy at a project and a branch. It builds it, runs it, and
           publishes it on your tailnet at its own address.
         </p>
       </div>
       <Link to="/new" className={buttonVariants()}>
-        New site
+        New deployment
       </Link>
     </div>
   )
@@ -236,12 +237,12 @@ export function Deployments() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-4">
-        <h1 className="text-xl font-semibold tracking-tight">Sites</h1>
+        <h1 className="text-xl font-semibold tracking-tight">Deployments</h1>
         {/* A link that looks like a button. Base UI's Button would apply
             role="button" to the anchor and take the link role away from it, so
             the anchor carries the button's classes instead. */}
         <Link to="/new" className={buttonVariants()}>
-          New site
+          New deployment
         </Link>
       </div>
 
@@ -249,7 +250,7 @@ export function Deployments() {
           throw away a list the user is reading. */}
       {query.isError && (
         <Alert variant="destructive">
-          <AlertTitle>Could not load sites</AlertTitle>
+          <AlertTitle>Could not load deployments</AlertTitle>
           <AlertDescription className="flex flex-col gap-3">
             <span>{errorMessage(query.error)}</span>
             <Button
@@ -274,7 +275,7 @@ export function Deployments() {
         <CardList>
           {rows.map((d) => (
             <li key={d.name}>
-              <SiteCard d={d} />
+              <DeploymentCard d={d} />
             </li>
           ))}
         </CardList>

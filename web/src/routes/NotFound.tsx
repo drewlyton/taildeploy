@@ -14,7 +14,7 @@ export function NotFound() {
         That page does not exist.
       </p>
       <Link to="/" className={buttonVariants({ className: 'mt-6' })}>
-        Back to sites
+        Back to deployments
       </Link>
     </div>
   )
