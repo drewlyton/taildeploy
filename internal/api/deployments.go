@@ -16,6 +16,8 @@ type createRequest struct {
 	Branch    string     `json:"branch"`
 	Name      string     `json:"name"`
 	Ephemeral *bool      `json:"ephemeral"`
+	Temporary bool       `json:"temporary"`
+	TTLDays   int        `json:"ttl_days"`
 	Build     spec.Build `json:"build"`
 	Run       spec.Run   `json:"run"`
 }
@@ -69,6 +71,8 @@ func (a *API) handleCreateDeployment(w http.ResponseWriter, r *http.Request) {
 		Branch:    req.Branch,
 		Name:      req.Name,
 		Ephemeral: req.Ephemeral,
+		Temporary: req.Temporary,
+		TTLDays:   req.TTLDays,
 		Build:     req.Build,
 		Run:       req.Run,
 	})
@@ -110,6 +114,7 @@ func mapCreateError(err error) error {
 	case errors.Is(err, deploy.ErrInvalidName),
 		errors.Is(err, deploy.ErrNoCommand),
 		errors.Is(err, deploy.ErrRelativeCommand),
+		errors.Is(err, deploy.ErrInvalidTTL),
 		errors.Is(err, deploy.ErrInvalidEnv):
 		return errInvalidf("%v", err)
 	default:
@@ -169,6 +174,69 @@ func (a *API) handleRedeploy(w http.ResponseWriter, r *http.Request) {
 	go func() {
 		_ = a.jobs.Run(name, func() error {
 			_, err := a.redeployFn(ctx, name)
+			return err
+		})
+	}()
+}
+
+// handleResume answers POST /deployments/{name}/resume. It atomically reserves
+// the building state for a stopped deployment (the guard inside store.Update's
+// fn, so a concurrent action is not raced) and dispatches the re-up
+// asynchronously, mirroring redeploy. It is the deliberate revival a stopped
+// deployment lacked: the expiry reaper stops a temporary deployment without
+// deleting it, and this is how the user brings it back.
+func (a *API) handleResume(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+
+	rec, err := a.store.Get(name)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			a.serveError(w, errNotFoundf("no deployment named %q", name))
+			return
+		}
+		a.serveError(w, err)
+		return
+	}
+	if rec.State != store.StateStopped {
+		a.serveError(w, errConflictf("deployment %q is %s, only a stopped deployment can be resumed", name, rec.State))
+		return
+	}
+
+	now := a.now()
+	building, err := a.store.Update(name, true, func(cur *store.Deployment) error {
+		if cur.State != store.StateStopped {
+			return errConflict
+		}
+		cur.State = store.StateBuilding
+		cur.Error = ""
+		cur.UpdatedAt = now
+		return nil
+	})
+	if err != nil {
+		if errors.Is(err, errConflict) {
+			if cur, gerr := a.store.Get(name); gerr == nil {
+				a.serveError(w, errConflictf("deployment %q is %s, only a stopped deployment can be resumed", name, cur.State))
+				return
+			}
+		}
+		if errors.Is(err, store.ErrNotFound) {
+			a.serveError(w, errNotFoundf("no deployment named %q", name))
+			return
+		}
+		a.serveError(w, err)
+		return
+	}
+
+	a.hub.Transition(name, string(store.StateBuilding), building.URL, building.Commit, now)
+
+	writeJSON(w, http.StatusOK, present(building))
+
+	a.logCaller(r, "resume", name)
+
+	ctx := context.Background()
+	go func() {
+		_ = a.jobs.Run(name, func() error {
+			_, err := a.resumeFn(ctx, name)
 			return err
 		})
 	}()

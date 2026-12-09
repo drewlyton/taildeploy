@@ -42,7 +42,7 @@ func TestPresentWireShape(t *testing.T) {
 	if err := json.Unmarshal(data, &m); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"name", "repo", "ref", "commit", "build", "run", "ephemeral", "state", "url", "ports", "tag", "tracked", "error", "created_at", "updated_at", "built_at"}
+	want := []string{"name", "repo", "ref", "commit", "build", "run", "ephemeral", "temporary", "ttl_days", "expires_at", "state", "url", "ports", "tag", "tracked", "error", "created_at", "updated_at", "built_at"}
 	if len(m) != len(want) {
 		t.Fatalf("field count = %d, want %d; fields = %v", len(m), len(want), reflect.ValueOf(m).MapKeys())
 	}
@@ -59,6 +59,13 @@ func TestPresentWireShape(t *testing.T) {
 	// built_at must be "" for the zero time, never "0001-01-01T00:00:00Z".
 	if m["built_at"] != "" {
 		t.Errorf("built_at = %q, want empty string", m["built_at"])
+	}
+	// expires_at must be "" for a persistent deployment's zero expiry.
+	if m["expires_at"] != "" {
+		t.Errorf("expires_at = %q, want empty string", m["expires_at"])
+	}
+	if m["temporary"] != false || m["ttl_days"] != float64(0) {
+		t.Errorf("temporary/ttl_days = %v/%v, want false/0", m["temporary"], m["ttl_days"])
 	}
 	if m["created_at"] != fixedTime.Format("2006-01-02T15:04:05Z07:00") {
 		t.Errorf("created_at = %q, want %q", m["created_at"], fixedTime.Format("2006-01-02T15:04:05Z07:00"))

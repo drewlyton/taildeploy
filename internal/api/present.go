@@ -19,6 +19,9 @@ type deploymentJSON struct {
 	Build     spec.Build `json:"build"`
 	Run       spec.Run   `json:"run"`
 	Ephemeral bool       `json:"ephemeral"`
+	Temporary bool       `json:"temporary"`
+	TTLDays   int        `json:"ttl_days"`
+	ExpiresAt string     `json:"expires_at"`
 	State     string     `json:"state"`
 	URL       string     `json:"url"`
 	Ports     []int      `json:"ports"`
@@ -46,6 +49,9 @@ func present(d store.Deployment) deploymentJSON {
 		Build:     d.Build,
 		Run:       d.Run,
 		Ephemeral: d.Ephemeral,
+		Temporary: d.Temporary,
+		TTLDays:   d.TTLDays,
+		ExpiresAt: formatTimeOrEmpty(d.ExpiresAt),
 		State:     string(d.State),
 		URL:       d.URL,
 		Ports:     ports,
