@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
+	"github.com/drewlyton/taildeploy/internal/fsutil"
 	"github.com/drewlyton/taildeploy/internal/spec"
 )
 
@@ -186,7 +187,7 @@ func (c *Config) Validate() error {
 	if c.StateDir == "" {
 		return errors.New("state_dir: is required")
 	}
-	if err := ensureWritableDir(c.StateDir); err != nil {
+	if err := fsutil.WritableDir(c.StateDir); err != nil {
 		return fmt.Errorf("state_dir: %v", err)
 	}
 
@@ -227,25 +228,4 @@ func mergeRunFile(base Run, over runFile) Run {
 		base.Health = *over.Health
 	}
 	return base
-}
-
-// ensureWritableDir creates dir if needed and proves it is writable by writing
-// and removing a temporary file. Creating then testing matters because a
-// directory may exist without write permission, and a missing one may exist
-// somewhere whose parent refuses to give it to us.
-func ensureWritableDir(dir string) error {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("cannot create %s: %w", dir, err)
-	}
-	f, err := os.CreateTemp(dir, ".taildeploy-writecheck-*")
-	if err != nil {
-		return fmt.Errorf("%s is not writable: %w", dir, err)
-	}
-	name := f.Name()
-	if err := f.Close(); err != nil {
-		_ = os.Remove(name)
-		return fmt.Errorf("%s is not writable: %w", dir, err)
-	}
-	_ = os.Remove(name)
-	return nil
 }

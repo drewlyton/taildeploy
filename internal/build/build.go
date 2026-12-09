@@ -20,6 +20,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/drewlyton/taildeploy/internal/fsutil"
 )
 
 const (
@@ -119,10 +121,10 @@ func Run(ctx context.Context, buildsDir, repo, commit string, spec Spec, force b
 	if err != nil {
 		return Result{}, fmt.Errorf("build: encode meta: %w", err)
 	}
-	if err := writeFileAtomic(filepath.Join(root, metaName), data); err != nil {
+	if err := fsutil.WriteFileAtomic(filepath.Join(root, metaName), data); err != nil {
 		return Result{}, fmt.Errorf("build: write meta: %w", err)
 	}
-	if err := writeFileAtomic(marker, nil); err != nil {
+	if err := fsutil.WriteFileAtomic(marker, nil); err != nil {
 		return Result{}, fmt.Errorf("build: write marker: %w", err)
 	}
 
@@ -195,40 +197,6 @@ func readMeta(path string) (Meta, error) {
 		return Meta{}, err
 	}
 	return m, nil
-}
-
-// writeFileAtomic writes data to path via a temp file in the same directory
-// followed by rename, so readers never observe a partially-written file.
-// path's directory must already exist.
-func writeFileAtomic(path string, data []byte) error {
-	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, filepath.Base(path)+".tmp-*")
-	if err != nil {
-		return err
-	}
-	name := tmp.Name()
-	defer func() {
-		if name != "" {
-			_ = os.Remove(name)
-		}
-	}()
-
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(name, path); err != nil {
-		return err
-	}
-	name = ""
-	return nil
 }
 
 var _ io.Writer = (*combiner)(nil)

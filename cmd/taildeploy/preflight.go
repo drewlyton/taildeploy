@@ -2,13 +2,13 @@ package main
 
 import (
 	"fmt"
-	"os"
 	"os/exec"
 	"os/user"
 	"path/filepath"
 	"strings"
 
 	"github.com/drewlyton/taildeploy/internal/config"
+	"github.com/drewlyton/taildeploy/internal/fsutil"
 )
 
 // preflight checks the environment a deployment needs before any unit is
@@ -66,28 +66,8 @@ func (p preflight) verify(cfg *config.Config) error {
 		return fmt.Errorf("preflight: tssp not found on PATH: %w", err)
 	}
 
-	if err := writableDir(filepath.Join(cfg.StateDir, "nodes")); err != nil {
+	if err := fsutil.WritableDir(filepath.Join(cfg.StateDir, "nodes")); err != nil {
 		return fmt.Errorf("preflight: node state dir: %w", err)
 	}
-	return nil
-}
-
-// writableDir creates dir if needed and proves it is writable by writing and
-// removing a file, mirroring config's own state_dir check for the node state
-// directory.
-func writableDir(dir string) error {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("cannot create %s: %w", dir, err)
-	}
-	f, err := os.CreateTemp(dir, ".taildeploy-writecheck-*")
-	if err != nil {
-		return fmt.Errorf("%s is not writable: %w", dir, err)
-	}
-	name := f.Name()
-	if err := f.Close(); err != nil {
-		_ = os.Remove(name)
-		return fmt.Errorf("%s is not writable: %w", dir, err)
-	}
-	_ = os.Remove(name)
 	return nil
 }

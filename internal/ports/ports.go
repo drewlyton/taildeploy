@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/drewlyton/taildeploy/internal/fsutil"
 	"github.com/drewlyton/taildeploy/internal/lockfile"
 )
 
@@ -211,47 +212,16 @@ func (a *Allocator) load() (map[string][]int, error) {
 	return db, nil
 }
 
-// persist writes the database atomically via a temporary file and rename, with
-// fsync so a crash never leaves a torn ports.json.
+// persist writes the database atomically via fsutil.WriteFileAtomic, so a
+// crash never leaves a torn ports.json.
 func (a *Allocator) persist(db map[string][]int) error {
 	data, err := json.MarshalIndent(db, "", "  ")
 	if err != nil {
 		return fmt.Errorf("ports: encode: %w", err)
 	}
 	data = append(data, '\n')
-
-	tmp, err := os.CreateTemp(a.stateDir, "ports-*.tmp")
-	if err != nil {
-		return fmt.Errorf("ports: create temp in %s: %w", a.stateDir, err)
-	}
-	tmpName := tmp.Name()
-	defer func() {
-		if tmpName != "" {
-			_ = os.Remove(tmpName)
-		}
-	}()
-
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return fmt.Errorf("ports: write temp: %w", err)
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return fmt.Errorf("ports: sync temp: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("ports: close temp: %w", err)
-	}
-	if err := os.Rename(tmpName, a.path); err != nil {
-		return fmt.Errorf("ports: rename into place: %w", err)
-	}
-	tmpName = "" // renamed; the deferred remove must not unlink it
-
-	// fsync the directory so the rename itself is durable wherever the
-	// filesystem supports it. A failure here does not undo the write.
-	if dir, err := os.Open(a.stateDir); err == nil {
-		_ = dir.Sync()
-		_ = dir.Close()
+	if err := fsutil.WriteFileAtomic(a.path, data); err != nil {
+		return fmt.Errorf("ports: write %s: %w", a.path, err)
 	}
 	return nil
 }

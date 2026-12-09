@@ -22,6 +22,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/drewlyton/taildeploy/internal/fsutil"
 	"github.com/drewlyton/taildeploy/internal/lockfile"
 	"github.com/drewlyton/taildeploy/internal/spec"
 )
@@ -236,50 +237,8 @@ func (s *Store) write(list []Repo) error {
 		return fmt.Errorf("repos: encode: %w", err)
 	}
 	data = append(data, '\n')
-	if err := writeFileAtomic(s.dir, fileName, data); err != nil {
+	if err := fsutil.WriteFileAtomic(filepath.Join(s.dir, fileName), data); err != nil {
 		return fmt.Errorf("repos: write %s: %w", fileName, err)
-	}
-	return nil
-}
-
-// writeFileAtomic writes data to base within dir via a temp file in the same
-// directory, fsyncs the file, renames it over base, and fsyncs the directory so
-// the rename is durable. It mirrors internal/store's writer.
-func writeFileAtomic(dir, base string, data []byte) error {
-	tmp, err := os.CreateTemp(dir, "."+base+"-*.tmp")
-	if err != nil {
-		return fmt.Errorf("temp file in %s: %w", dir, err)
-	}
-	name := tmp.Name()
-	remove := func() {
-		tmp.Close()
-		os.Remove(name)
-	}
-
-	if _, err := tmp.Write(data); err != nil {
-		remove()
-		return fmt.Errorf("write %s: %w", name, err)
-	}
-	if err := tmp.Sync(); err != nil {
-		remove()
-		return fmt.Errorf("fsync %s: %w", name, err)
-	}
-	if err := tmp.Close(); err != nil {
-		os.Remove(name)
-		return fmt.Errorf("close %s: %w", name, err)
-	}
-	if err := os.Rename(name, filepath.Join(dir, base)); err != nil {
-		os.Remove(name)
-		return fmt.Errorf("rename over %s: %w", base, err)
-	}
-
-	d, err := os.Open(dir)
-	if err != nil {
-		return fmt.Errorf("open dir %s: %w", dir, err)
-	}
-	defer d.Close()
-	if err := d.Sync(); err != nil {
-		return fmt.Errorf("fsync dir %s: %w", dir, err)
 	}
 	return nil
 }
