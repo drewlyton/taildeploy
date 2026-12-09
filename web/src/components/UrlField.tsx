@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { CheckIcon, CopyIcon, ExternalLinkIcon } from 'lucide-react'
-import { Button } from './ui/button'
+import { Button, buttonVariants } from './ui/button'
 import type { State } from '../api/types'
 
 /**
@@ -48,14 +48,17 @@ export function UrlField({ url, state }: { url: string; state: State }) {
           {copied ? <CheckIcon /> : <CopyIcon />}
           {copied ? 'Copied' : 'Copy'}
         </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          render={<a href={url} target="_blank" rel="noreferrer" />}
+        {/* A link that looks like a button. Base UI's Button applies
+            role="button", which would take the link role away from the anchor. */}
+        <a
+          href={url}
+          target="_blank"
+          rel="noreferrer"
+          className={buttonVariants({ variant: 'outline', size: 'sm' })}
         >
           <ExternalLinkIcon />
           Open
-        </Button>
+        </a>
       </div>
     </div>
   )

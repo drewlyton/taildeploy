@@ -7,7 +7,7 @@ import { errorMessage } from '../api/client'
 import { StateBadge } from '../components/StateBadge'
 import { Alert, AlertDescription, AlertTitle } from '../components/ui/alert'
 import { Badge } from '../components/ui/badge'
-import { Button } from '../components/ui/button'
+import { Button, buttonVariants } from '../components/ui/button'
 import {
   Card,
   CardContent,
@@ -186,7 +186,9 @@ function EmptyState() {
           publishes it on your tailnet at its own address.
         </p>
       </div>
-      <Button render={<Link to="/new" />}>New site</Button>
+      <Link to="/new" className={buttonVariants()}>
+        New site
+      </Link>
     </div>
   )
 }
@@ -203,7 +205,12 @@ export function Deployments() {
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-4">
         <h1 className="text-xl font-semibold tracking-tight">Sites</h1>
-        <Button render={<Link to="/new" />}>New site</Button>
+        {/* A link that looks like a button. Base UI's Button would apply
+            role="button" to the anchor and take the link role away from it, so
+            the anchor carries the button's classes instead. */}
+        <Link to="/new" className={buttonVariants()}>
+          New site
+        </Link>
       </div>
 
       {/* Shown above any data that is already on screen: a failed poll must not

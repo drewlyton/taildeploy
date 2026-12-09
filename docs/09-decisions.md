@@ -134,19 +134,25 @@ TypeScript 7 removed) and in `vite.config.ts`'s `resolve.alias`.
 
 **Why Base UI.** It is the primitives layer the current shadcn flavor targets,
 so the registry's components work as published and the repo stops maintaining a
-hand-copied subset that drifts from the registry. Base UI has no `asChild`; it
-composes with a `render` prop, which is a smaller API — one prop rather than a
-`Slot` dependency and a `Comp` indirection at every call site. `cn` is the same
-clsx + tailwind-merge behaviour behind one dependency, in a frontend whose
-dependency count is deliberately kept small.
+hand-copied subset that drifts from the registry. Base UI has no `asChild`; a
+component that has to render another element takes its `render` prop, which is
+a smaller API — one prop rather than a `Slot` dependency and a `Comp`
+indirection at every call site. A link that should only *look* like a button is
+the one case that must not use it: Base UI's Button always applies
+`role="button"`, which would take the link role away from the anchor, so that
+anchor carries `buttonVariants()` instead. `cn` is the same clsx +
+tailwind-merge behaviour behind one dependency, in a frontend whose dependency
+count is deliberately kept small.
 
-**Cost.** Every `<Button asChild>` / `<Badge asChild>` in app code became
-`render={<Link … />}` (`UrlField`, `Deployments`, `DeploymentDetail`,
-`NotFound`), and a Base UI `Select` takes `null`, not `""`, for an unselected
-value. The registry's components are the registry's, not ours, so a visual tweak
-is a diff against the generated file rather than a rewrite of a component we
-own — the hand-written palette and the layout above the components are
-unchanged.
+**Cost.** Every `<Button asChild>` / `<Badge asChild>` in app code went away,
+and the links that looked like buttons — the Sites screen's two, the 404 and
+load-failure back links, and the URL field's Open — are now anchors carrying
+`buttonVariants()` rather than Buttons. `SidebarMenuButton` renders its link
+through `render` instead. A Base UI `Select` also takes `null`, not `""`, for
+an unselected value. The registry's components are the registry's, not ours, so
+a visual tweak is a diff against the generated file rather than a rewrite of a
+component we own — the hand-written palette and the layout above the components
+are unchanged.
 
 **Not changed.** The subset is still the app's components only; no form and no
 data-table is pulled in (`sidebar` and `toast` are the two registry components
@@ -198,8 +204,8 @@ sidebar replaces that
 with one accessible, responsive frame: icon-only collapse with tooltips keeps
 every destination reachable without opening the mobile Sheet, the Sheet is the
 same component tree at a small width rather than a second navigation to
-maintain, and routing uses `render` exactly as the buttons and badges already
-do. It is the registry's component, added by the CLI, consistent with the
+maintain, and routing uses `render` rather than nesting an `<a>` in a `<button>`.
+It is the registry's component, added by the CLI, consistent with the
 base-nova decision above.
 
 **What happened to the header.** The old `sticky` header with the wordmark, the

@@ -160,6 +160,10 @@ export function NewDeployment() {
   // submission, it only makes the branch slug part of the preview.
   const derived = deriveName(repo, branch, refs.data?.default)
   const trimmedName = name.trim()
+  // The name the site will actually get: what the user typed, or the derived
+  // one. The collapsed trigger shows it, so the URL label stays visible while
+  // the field that sets it is hidden.
+  const effectiveName = trimmedName !== '' ? trimmedName : derived.name
   const nameErr = trimmedName === '' ? undefined : nameError(trimmedName)
   const noRepos = repos.isSuccess && repoList.length === 0
 
@@ -348,24 +352,33 @@ export function NewDeployment() {
                 />
               }
             >
-              <span className="flex flex-col gap-0.5">
+              <span className="flex min-w-0 flex-col gap-0.5">
                 <span>Custom options</span>
                 <span className="text-xs font-normal text-muted-foreground">
                   {customCount === 0
-                    ? "The repository's own build, run, environment, and name are used."
+                    ? "The repository's own build, run, and environment are used."
                     : `${customCount} value${customCount === 1 ? '' : 's'} you set.`}
                 </span>
               </span>
-              <span className="flex items-center gap-2">
+              <span className="flex min-w-0 items-center gap-2">
+                {/* The name is the URL label, so it stays on screen even while
+                    the field that sets it is collapsed: the form's promise is
+                    that you can see what you will get before committing. */}
+                <code
+                  className="max-w-40 truncate font-mono text-xs font-normal text-muted-foreground"
+                  title={effectiveName}
+                >
+                  {effectiveName}
+                </code>
                 {customCount > 0 && (
                   <span
                     aria-hidden="true"
-                    className="size-1.5 rounded-full bg-primary"
+                    className="size-1.5 shrink-0 rounded-full bg-primary"
                   />
                 )}
                 <ChevronDownIcon
                   className={cn(
-                    'transition-transform',
+                    'shrink-0 transition-transform',
                     sectionOpen && 'rotate-180',
                   )}
                 />

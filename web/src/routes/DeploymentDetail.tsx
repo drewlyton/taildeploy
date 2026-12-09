@@ -12,7 +12,7 @@ import { UrlField } from '../components/UrlField'
 import { LogPane } from '../components/LogPane'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { toast } from '../components/ui/toast'
-import { Button } from '../components/ui/button'
+import { Button, buttonVariants } from '../components/ui/button'
 import {
   Card,
   CardContent,
@@ -427,9 +427,9 @@ function LoadFailure({
         <p className="mt-2 text-sm text-muted-foreground">
           It may have been removed, or the name may be misspelled.
         </p>
-        <Button className="mt-6" render={<Link to="/" />}>
+        <Link to="/" className={buttonVariants({ className: 'mt-6' })}>
           Back to sites
-        </Button>
+        </Link>
       </div>
     )
   }

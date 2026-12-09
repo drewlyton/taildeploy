@@ -1,6 +1,11 @@
 import { Link } from '@tanstack/react-router'
-import { Button } from '../components/ui/button'
+import { buttonVariants } from '../components/ui/button'
 
+/**
+ * The 404 screen. The "back" control is a link, not a Button: Base UI's Button
+ * always applies `role="button"`, which would take the link role away from the
+ * anchor. So the anchor carries the button's classes instead.
+ */
 export function NotFound() {
   return (
     <div className="mx-auto mt-16 max-w-md text-center">
@@ -8,9 +13,9 @@ export function NotFound() {
       <p className="mt-2 text-sm text-muted-foreground">
         That page does not exist.
       </p>
-      <Button className="mt-6" render={<Link to="/" />}>
+      <Link to="/" className={buttonVariants({ className: 'mt-6' })}>
         Back to sites
-      </Button>
+      </Link>
     </div>
   )
 }

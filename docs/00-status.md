@@ -90,19 +90,19 @@ name as a link to detail, the branch — or the pinned commit — in monospace,
 repository/state/commit badges, the URL as its own new-tab link, and the
 last-updated age. A failed site keeps its error on the card and a temporary one
 keeps its countdown, so the list still answers both while scanning. The
-newest-first sort, the skeleton, the empty state, and the retry alert are
-unchanged.
+newest-first sort, the empty state, and the retry alert are unchanged; the
+skeleton was rebuilt as placeholder cards in the same grid.
 
 **The create form now leads with its default path.** Repository and Branch stay
 visible; the build and start commands, the environment rows, the name override,
 and the ephemeral/temporary toggles moved behind one closed-by-default **Custom
 options** `Collapsible` (`npx shadcn@latest add collapsible -y -o`). Only a
 repository is required and every revealed field has a server-side fallback, so
-repo + branch + Deploy is a complete request. Two rules keep it honest: the
-trigger counts the non-default values the section holds, so a collapsed section
-never hides input, and the section is forced open while an inner field is
-invalid, so Deploy is never disabled with its reason hidden. See
-[06-ui.md](06-ui.md).
+repo + branch + Deploy is a complete request. The closed trigger still shows
+the name the site will get — the URL label — and counts the non-default values
+inside, so collapsing hides neither the label nor a value the user set; the
+section is forced open while an inner field is invalid, so Deploy is never
+disabled with its reason hidden. See [06-ui.md](06-ui.md).
 
 **Action feedback is now a toast.** A user action that succeeds — create a
 site, redeploy, restart, resume, stop, delete — raises a Base UI Toast, added
