@@ -45,8 +45,8 @@ import {
  * an empty field is a valid choice rather than an incomplete one: an empty
  * branch means the remote's default, empty commands mean the project's configured
  * argv, an empty name means the deterministic derived name, and no environment
- * rows mean the project's declared env. The form shows the derived name live so
- * the user can see what the URL label will be before committing to it.
+ * rows mean the project's declared env. The Name field shows the derived name
+ * it would otherwise get, so the URL label is visible where it is set.
  *
  * `build.command` and `run.command` are argv arrays, never shell strings, so the
  * command fields are split on whitespace and the hints say so explicitly.
@@ -156,10 +156,6 @@ function NewDeploymentForm({
   // submission, it only makes the branch slug part of the preview.
   const derived = deriveName(project, branch, refs.data?.default)
   const trimmedName = name.trim()
-  // The name the deployment will actually get: what the user typed, or the
-  // derived one. The collapsed trigger shows it, so the URL label stays visible
-  // while the field that sets it is hidden.
-  const effectiveName = trimmedName !== '' ? trimmedName : derived.name
   const nameErr = trimmedName === '' ? undefined : nameError(trimmedName)
   // Only run.command is checked: build.command is never an ExecStart token, so
   // the relative-path rule does not apply to it.
@@ -388,15 +384,6 @@ function NewDeploymentForm({
             </span>
           </span>
           <span className="flex min-w-0 items-center gap-2">
-            {/* The name is the URL label, so it stays on screen even while
-                the field that sets it is collapsed: the form's promise is
-                that you can see what you will get before committing. */}
-            <code
-              className="max-w-40 truncate font-mono text-xs font-normal text-muted-foreground"
-              title={effectiveName}
-            >
-              {effectiveName}
-            </code>
             {customCount > 0 && (
               <span
                 aria-hidden="true"

@@ -115,9 +115,8 @@ visible; the build and start commands, the environment rows, the name override,
 and the ephemeral/temporary toggles moved behind one closed-by-default **Custom
 options** `Collapsible` (`npx shadcn@latest add collapsible -y -o`). Only a
 project is required and every revealed field has a server-side fallback, so
-project + branch + Deploy is a complete request. The closed trigger still shows
-the name the deployment will get — the URL label — and counts the non-default
-values inside, so collapsing hides neither the label nor a value the user set;
+project + branch + Deploy is a complete request. The closed trigger still counts
+the non-default values inside, so collapsing does not hide a value the user set;
 the section is forced open while an inner field is invalid, and a close request
 is ignored while that is true, so Deploy is never disabled with its reason hidden
 and the section never snaps shut as the field is fixed. See [06-ui.md](06-ui.md).
