@@ -454,7 +454,7 @@ export function ProjectForm(props: Props) {
           </div>
 
           <div className="flex flex-col gap-2">
-            <Label htmlFor="project-start-command">Start command (optional)</Label>
+            <Label htmlFor="project-start-command">Start command</Label>
             <Textarea
               id="project-start-command"
               className="font-mono"
