@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import type { ReactNode } from 'react'
-import { Link, createRoute, useNavigate } from '@tanstack/react-router'
+import { Link, createRoute } from '@tanstack/react-router'
 import { ExternalLinkIcon } from 'lucide-react'
 import type { Deployment } from '../api/types'
 import { useDeployments } from '../api/queries'
@@ -24,11 +24,11 @@ import { rootRoute } from './__root'
 /*
  * The sites list. See docs/06-ui.md.
  *
- * Two properties drive the shape here. First, the URL is the object of value,
- * so it has its own row and, with the Visit control beside it, opens in a new
- * tab without the card's click swallowing it. Second, the list is polled every
- * 10s, so the order is stable and every line of a card is always present: a
- * refresh must not move a card.
+ * Two properties drive the shape here. First, a card is exactly two links: the
+ * block above the rule opens the site's own screen, and the strip below it --
+ * the one the URL lives in -- opens the deployed URL in a new tab. Second, the
+ * list is polled every 10s, so the order is stable and every line of a card is
+ * always present: a refresh must not move a card.
  */
 
 /** Newest first by creation time, falling back to the last update, with the
@@ -56,108 +56,116 @@ function CardList({ children }: { children: ReactNode }) {
 }
 
 function SiteCard({ d }: { d: Deployment }) {
-  const navigate = useNavigate()
-  const open = () => {
-    void navigate({ to: '/d/$name', params: { name: d.name } })
-  }
-
-  // When the site tracks no branch it is pinned to a commit, and the
-  // commit is what the branch line shows.
+  // When the site tracks no branch it is pinned to a commit, and the commit is
+  // what the branch line shows.
   const hasRef = d.ref !== ''
 
   return (
-    <Card
-      onClick={open}
-      className="h-full cursor-pointer gap-3 transition-colors hover:bg-muted/40"
-    >
-      <CardHeader>
-        {/* A real link, so Tab and Enter reach the detail screen. The card's
-            onClick is an extra mouse affordance, not the only way in. */}
-        <CardTitle className="min-w-0">
-          <Link
-            to="/d/$name"
-            params={{ name: d.name }}
-            onClick={(e) => e.stopPropagation()}
-            className="block truncate text-foreground underline-offset-4 hover:underline"
-          >
-            {d.name}
-          </Link>
-        </CardTitle>
-        {/* The state sits on the right of the title line, in the registry's own
-            CardAction slot, so it hugs the top-right corner. */}
-        <CardAction>
-          <StateBadge state={d.state} />
-        </CardAction>
-      </CardHeader>
+    <Card className="h-full gap-0 pt-0">
+      {/* A card is exactly two links. This is the first: the site's own screen.
+          The whole block is the link -- down to the rule, and its padding and
+          the gap between its two parts included -- so no click lands in a dead
+          strip. Nothing inside it is interactive, and its accessible name is
+          the site name rather than every value printed in it. */}
+      <Link
+        to="/d/$name"
+        params={{ name: d.name }}
+        aria-label={d.name}
+        className="flex flex-col gap-3 pt-(--card-spacing) pb-3 transition-colors hover:bg-muted/40"
+      >
+        <CardHeader>
+          <CardTitle className="min-w-0">
+            <span className="block truncate text-foreground">
+              {d.name}
+            </span>
+          </CardTitle>
+          {/* The state sits on the right of the title line, in the registry's
+              own CardAction slot, so it hugs the top-right corner. */}
+          <CardAction>
+            <StateBadge state={d.state} />
+          </CardAction>
+        </CardHeader>
 
-      <CardContent className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="outline" className="max-w-full">
-            <span className="truncate">{d.repo}</span>
-          </Badge>
-          {/* The commit rides as a badge when the branch line below carries the
-              ref, so the detail is on the card without duplicating it. */}
-          {hasRef && (
-            <Badge variant="outline" className="font-mono tabular">
-              {shortCommit(d.commit)}
+        <CardContent className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant="outline" className="max-w-full">
+              <span className="truncate">{d.repo}</span>
             </Badge>
+            {/* The commit rides as a badge when the branch line below carries
+                the ref, so the detail is on the card without duplicating it. */}
+            {hasRef && (
+              <Badge variant="outline" className="font-mono tabular">
+                {shortCommit(d.commit)}
+              </Badge>
+            )}
+          </div>
+
+          {/* The failure belongs on the card: a user scanning the list should
+              not have to open a site to learn why it failed. */}
+          {d.state === 'failed' && d.error !== '' && (
+            <p className="line-clamp-3 text-xs break-words text-muted-foreground">
+              {d.error}
+            </p>
           )}
-        </div>
 
-        {/* The failure belongs on the card: a user scanning the list should
-            not have to open a site to learn why it failed. */}
-        {d.state === 'failed' && d.error !== '' && (
-          <p className="line-clamp-3 text-xs break-words text-muted-foreground">{d.error}</p>
-        )}
+          {/* What is running, and when it last changed: the branch (or the
+              pinned commit) on the left, the age on the right. */}
+          <div className="flex items-center justify-between gap-3">
+            <span className="truncate font-mono text-xs">
+              {hasRef ? d.ref : shortCommit(d.commit)}
+            </span>
+            <span className="shrink-0 text-xs text-muted-foreground tabular">
+              Updated {age(d.updated_at)}
+            </span>
+          </div>
 
-        {/* What is running, and when it last changed: the branch (or the
-            pinned commit) on the left, the age on the right. */}
-        <div className="flex items-center justify-between gap-3">
-          <span className="truncate font-mono text-xs">
-            {hasRef ? d.ref : shortCommit(d.commit)}
-          </span>
-          <span className="shrink-0 text-xs text-muted-foreground tabular">
-            Updated {age(d.updated_at)}
-          </span>
-        </div>
+          {/* A temporary site's deadline belongs on the card: a user scanning
+              the list should see which sites will expire without opening each
+              one. */}
+          {d.temporary && (
+            <p
+              className="text-xs text-muted-foreground"
+              title={d.expires_at === '' ? undefined : d.expires_at}
+            >
+              {expiresIn(d.expires_at)}
+            </p>
+          )}
+        </CardContent>
+      </Link>
 
-        {/* A temporary site's deadline belongs on the card: a user scanning
-            the list should see which sites will expire without opening each
-            one. */}
-        {d.temporary && (
-          <p
-            className="text-xs text-muted-foreground"
-            title={d.expires_at === '' ? undefined : d.expires_at}
-          >
-            {expiresIn(d.expires_at)}
-          </p>
-        )}
-      </CardContent>
-
-      {/* The address, and the one control that acts on it. */}
-      <CardFooter className="mt-auto items-center justify-between gap-3">
+      {/* The second link, below the rule: the whole strip opens the deployed
+          URL in a new tab. The strip owns its own padding, so the space round
+          the address is part of the target. The "Visit" chip inside it is a
+          span, not a button: a button inside an anchor is not a thing, and the
+          strip is already the interactive element. */}
+      <CardFooter className="mt-auto items-center p-0">
         {d.url === '' ? (
-          <span className="text-xs text-muted-foreground">—</span>
+          <span className="p-(--card-spacing) text-xs text-muted-foreground">—</span>
         ) : (
-          <>
+          <a
+            href={d.url}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={`Visit ${d.url}`}
+            className="flex w-full items-center justify-between gap-3 p-(--card-spacing) transition-colors hover:bg-muted/60"
+          >
             <span
               className="min-w-0 truncate font-mono text-xs text-muted-foreground"
               title={d.url}
             >
               {stripScheme(d.url)}
             </span>
-            <a
-              href={d.url}
-              target="_blank"
-              rel="noreferrer"
-              aria-label={`Visit ${d.url}`}
-              onClick={(e) => e.stopPropagation()}
-              className={buttonVariants({ variant: 'outline', size: 'sm' })}
+            <span
+              className={buttonVariants({
+                variant: 'outline',
+                size: 'sm',
+                className: 'shrink-0',
+              })}
             >
               <ExternalLinkIcon />
               Visit
-            </a>
-          </>
+            </span>
+          </a>
         )}
       </CardFooter>
     </Card>

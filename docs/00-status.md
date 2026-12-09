@@ -93,7 +93,9 @@ then, below the rule, the URL on the left and a **Visit** button on the right. A
 failed site keeps its error on the card and a temporary one keeps its countdown,
 so the list still answers both while scanning. The newest-first sort, the empty
 state, and the retry alert are unchanged; the skeleton was rebuilt to the same
-shape. The state badge has no minimum width any more, so it hugs its label.
+shape. The state badge has no minimum width any more, so it hugs its label. A
+card is exactly two links: the block above the rule opens the site's own screen,
+and the strip below it opens the deployed URL in a new tab.
 
 **The create form now leads with its default path.** Repository and Branch stay
 visible; the build and start commands, the environment rows, the name override,
