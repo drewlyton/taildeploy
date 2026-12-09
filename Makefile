@@ -1,7 +1,7 @@
 GO  ?= go
 NPM ?= npm
 
-.PHONY: all build web dev dev-web dev-daemon test test-race vet fmt tidy clean
+.PHONY: all build web clean-web dev dev-web dev-daemon test test-race vet fmt tidy clean
 
 all: build
 
@@ -9,9 +9,19 @@ all: build
 build: web
 	$(GO) build -o bin/taildeploy ./cmd/taildeploy
 
-## web: install and build the frontend into internal/web/dist.
-web:
+## web: clear the previous frontend build, then build it into internal/web/dist.
+web: clean-web
 	cd web && $(NPM) ci --no-fund --no-audit && $(NPM) run build
+
+## clean-web: drop the previous frontend build, keeping the committed placeholder.
+##
+## vite's emptyOutDir is false so the placeholder survives a build, which means
+## each build's hashed assets accumulate rather than being replaced -- and
+## //go:embed all:dist bakes every one of them into the binary. Clearing the
+## previous output first is what keeps a shipped binary to the current UI: a
+## plain rebuild here left twelve stale bundles embedded.
+clean-web:
+	rm -rf internal/web/dist/assets internal/web/dist/index.html
 
 ## test: Go tests. Does not need Node.
 test:
@@ -50,9 +60,8 @@ dev-web:
 dev-daemon:
 	$(GO) run -tags dev ./cmd/taildeploy serve
 
-clean:
+clean: clean-web
 	rm -rf bin
-	rm -rf internal/web/dist/assets internal/web/dist/index.html
 	rm -f web/tsconfig.tsbuildinfo
 
 help:
