@@ -266,6 +266,14 @@ func (o *Orchestrator) up(ctx context.Context, project projects.Project, ref, na
 	// <buildsDir>/<project>/<commit>/build.log (created or truncated), which the
 	// API tails. When an existing .built marker is reused the file is left
 	// untouched.
+	// Pin the resolved release for the whole operation. It is unreferenced
+	// between the moment the build writes .built (or, for a release this call
+	// reuses, the moment it decides to use it) and the moment setStarting below
+	// records it; a sweep in that window would delete what this call is about to
+	// run.
+	release := o.reserveRelease(project.Name, commit)
+	defer release()
+
 	marker := build.Exists(o.buildsDir, project.Name, commit)
 	if !marker || req.forceBuild {
 		// Refuse to start a build that cannot finish for want of disk: give the
@@ -276,12 +284,6 @@ func (o *Orchestrator) up(ctx context.Context, project projects.Project, ref, na
 			return store.Deployment{}, o.markFailed(ctx, name, project, ref, commit, nil, existing != nil, err)
 		}
 		o.logf("reconcile: %s: building %s@%s", name, project.Name, commit)
-		// Pin the release against a garbage sweep for the whole operation. It
-		// is unreferenced from the moment the build writes .built until
-		// setStarting below records it, and a sweep in that window would
-		// delete what this call just built.
-		done := o.reserveRelease(project.Name, commit)
-		defer done()
 		srcDir := filepath.Join(o.buildsDir, project.Name, commit, "src")
 		// One build at a time across every deployment: a push storm that moves
 		// many refs on one poll tick must not saturate the box. The lock covers
