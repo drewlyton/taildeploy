@@ -57,11 +57,23 @@ function fromTri(value: boolean | undefined): Tri {
  * turn it into four arguments. So the argv the entry was loaded with is kept
  * verbatim and used for as long as the line is untouched; the line's argv rule
  * applies only once the user edits it, which is what the field's hint says.
+ *
+ * `spaced` is the part the preserve rule cannot save the user from: the loaded
+ * command has an argument that itself contains whitespace, so the moment the
+ * line is edited that argument is gone. The field says so rather than letting
+ * it disappear on the first keystroke.
  */
 function useArgv(initial: string[] | undefined) {
   const loaded = argvLine(initial)
   const [text, setText] = useState(loaded)
-  return { text, onChange: setText, value: text === loaded ? initial : argv(text) }
+  const spaced = initial !== undefined && initial.some((arg) => /\s/.test(arg))
+  return {
+    text,
+    onChange: setText,
+    value: text === loaded ? initial : argv(text),
+    spaced,
+    untouched: text === loaded,
+  }
 }
 
 function rowsFromEnv(env: Record<string, string> | undefined): EnvRow[] {
@@ -134,21 +146,9 @@ export function ProjectForm(props: Props) {
   const [url, setUrl] = useState(initial?.url ?? '')
   // Each command field carries both what the line says and the argv it means;
   // see useArgv for why the loaded argv is not re-derived from the line.
-  const {
-    text: buildBefore,
-    onChange: setBuildBefore,
-    value: buildBeforeArgv,
-  } = useArgv(initial?.build?.before)
-  const {
-    text: buildCommand,
-    onChange: setBuildCommand,
-    value: buildCommandArgv,
-  } = useArgv(initial?.build?.command)
-  const {
-    text: startCommand,
-    onChange: setStartCommand,
-    value: startCommandArgv,
-  } = useArgv(initial?.run?.command)
+  const buildBefore = useArgv(initial?.build?.before)
+  const buildCommand = useArgv(initial?.build?.command)
+  const startCommand = useArgv(initial?.run?.command)
   const [portsInput, setPortsInput] = useState(
     initial?.run?.ports ? String(initial.run.ports) : '',
   )
@@ -188,7 +188,7 @@ export function ProjectForm(props: Props) {
   const trimmedName = name.trim()
   const nameErr = props.mode === 'create' ? projectNameError(trimmedName) : undefined
   const urlErr = url.trim() === '' ? 'A source URL is required.' : undefined
-  const startErr = runCommandError(startCommandArgv)
+  const startErr = runCommandError(startCommand.value)
   const portsErr = portsError(portsInput)
   // The lifetime is read only when the project says it is temporary; the
   // constant for temporary is off, so "inherit" never shows the field. An
@@ -235,12 +235,12 @@ export function ProjectForm(props: Props) {
     // A block travels only when it declares something: an omitted block clears
     // the override, so an empty one must not be sent.
     const build: Build = {}
-    if (buildBeforeArgv !== undefined) build.before = buildBeforeArgv
-    if (buildCommandArgv !== undefined) build.command = buildCommandArgv
+    if (buildBefore.value !== undefined) build.before = buildBefore.value
+    if (buildCommand.value !== undefined) build.command = buildCommand.value
     if (build.before !== undefined || build.command !== undefined) body.build = build
 
     const run: Run = {}
-    if (startCommandArgv !== undefined) run.command = startCommandArgv
+    if (startCommand.value !== undefined) run.command = startCommand.value
     const ports = portsInput.trim() === '' ? undefined : Number(portsInput.trim())
     if (ports !== undefined) run.ports = ports
     // Sent verbatim: the server stores whatever a project declares, and
@@ -345,9 +345,13 @@ export function ProjectForm(props: Props) {
               placeholder="npm ci"
               autoComplete="off"
               spellCheck={false}
-              value={buildBefore}
-              onChange={(e) => setBuildBefore(e.target.value)}
-              aria-describedby="build-before-hint"
+              value={buildBefore.text}
+              onChange={(e) => buildBefore.onChange(e.target.value)}
+              aria-describedby={
+                buildBefore.spaced
+                  ? 'build-before-hint build-before-caveat'
+                  : 'build-before-hint'
+              }
             />
             <p id="build-before-hint" className="text-sm text-muted-foreground">
               A single argv run once before the build command — not a list of
@@ -355,6 +359,10 @@ export function ProjectForm(props: Props) {
               token per argument, so quoting and pipes do not work. Left empty,
               the host default is used.
             </p>
+            <ArgvCaveat
+              id="build-before-caveat"
+              field={buildBefore}
+            />
           </div>
 
           <div className="flex flex-col gap-2">
@@ -365,14 +373,19 @@ export function ProjectForm(props: Props) {
               placeholder="npm run build"
               autoComplete="off"
               spellCheck={false}
-              value={buildCommand}
-              onChange={(e) => setBuildCommand(e.target.value)}
-              aria-describedby="build-command-hint"
+              value={buildCommand.text}
+              onChange={(e) => buildCommand.onChange(e.target.value)}
+              aria-describedby={
+                buildCommand.spaced
+                  ? 'build-command-hint build-command-caveat'
+                  : 'build-command-hint'
+              }
             />
             <p id="build-command-hint" className="text-sm text-muted-foreground">
               An argv, not a shell string: space-separated with one token per
               argument. Left empty, the host default is used.
             </p>
+            <ArgvCaveat id="build-command-caveat" field={buildCommand} />
           </div>
 
           <div className="flex flex-col gap-2">
@@ -383,12 +396,12 @@ export function ProjectForm(props: Props) {
               placeholder="npm start"
               autoComplete="off"
               spellCheck={false}
-              value={startCommand}
-              onChange={(e) => setStartCommand(e.target.value)}
+              value={startCommand.text}
+              onChange={(e) => startCommand.onChange(e.target.value)}
               aria-invalid={startErr !== undefined}
-              aria-describedby={
-                startErr !== undefined ? 'start-hint start-error' : 'start-hint'
-              }
+              aria-describedby={`start-hint${
+                startErr !== undefined ? ' start-error' : ''
+              }${startCommand.spaced ? ' start-caveat' : ''}`}
             />
             <p id="start-hint" className="text-sm text-muted-foreground">
               An argv, not a shell string: space-separated with one token per
@@ -400,6 +413,7 @@ export function ProjectForm(props: Props) {
             {startErr !== undefined && (
               <FieldError id="start-error">{startErr}</FieldError>
             )}
+            <ArgvCaveat id="start-caveat" field={startCommand} />
           </div>
 
           <div className="flex flex-col gap-2">
@@ -561,6 +575,40 @@ function LifecycleField({
         {hint}
       </p>
     </div>
+  )
+}
+
+/**
+ * What a command field says when the entry it loaded carries an argument that
+ * itself contains whitespace — `["/bin/sh","-c","… && …"]` is the documented
+ * escape hatch for a package in a monorepo, and the one-line editor cannot
+ * express it. While the line is untouched the loaded argv is used verbatim, so
+ * the note is a caution; once it is edited the line's rule applies and the
+ * argument is gone, so the note becomes the error it is. Neither blocks the
+ * save: rewriting a command on purpose is allowed.
+ */
+function ArgvCaveat({ id, field }: { id: string; field: ReturnType<typeof useArgv> }) {
+  if (!field.spaced) return null
+  return (
+    <p
+      id={id}
+      role={field.untouched ? undefined : 'alert'}
+      className={field.untouched ? 'text-sm text-warning' : 'text-sm text-destructive'}
+    >
+      {field.untouched ? (
+        <>
+          This command has an argument containing spaces, and is stored as one
+          argument. It is kept exactly as it is; editing this line splits it on
+          spaces, and that argument would not survive.
+        </>
+      ) : (
+        <>
+          This line will be saved split on spaces, so the argument that
+          contained spaces is gone. Paste the original command back, or edit
+          the project over the API.
+        </>
+      )}
+    </p>
   )
 }
 
