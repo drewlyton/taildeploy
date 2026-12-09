@@ -792,3 +792,36 @@ the two unambiguously-wrong cases fail, and the rest is visible in the log.
 is not re-checked. It reads the unit's cgroup for discovery, and the other
 deployments' blocks come from the same `ports.Allocator.Snapshot()` the
 allocator writes, so no second source of port truth is introduced.
+
+---
+
+## A preview serves a development build of the panel
+
+**Decision.** A repository whose build produces an admin panel may build it in
+development mode, so the panel a preview serves is a Vite development build:
+`NODE_ENV=development ./tool/pnpm --dir control/adminhttp/panel build`. For
+`corp` this is the `before` step of its `repos.json` entry. Vite derives
+`import.meta.env.DEV` from `NODE_ENV` (`DEV = !(NODE_ENV === "production")`), so
+the built bundle behaves as a local dev instance without running Vite's dev
+server.
+
+**Why.** taildeploy exists to test changes and hand out branch previews, so a
+preview should behave like the developer's local `devcontrol`, not like
+production. Dev-only affordances — the onboarding survey's Skip link,
+`serverUrl()` pointing at the deployment's own host instead of
+`login.tailscale.com`, dev feature-flag overrides, the debug tooling, Stripe
+test keys — are all gated on `import.meta.env.DEV`; without this a preview
+silently hid them.
+
+**Why not the Vite dev server.** devcontrol can serve the panel through a live
+Vite dev server (`-webdev ""` plus `TS_DEBUG_RUN_JS_DEV_SERVER=1`), which adds
+hot reload but is a long-lived per-deployment process serving unbuilt source.
+That does not fit "build the commit, serve the artifact" and is heavier for a
+preview. A development *build* keeps the artifact model: the deployment is
+still one commit, built once.
+
+**Cost.** A preview is not a production bundle — React's development runtime,
+dev warnings, an unminified bundle — which is the point, but it means the
+preview is not a faithful production smoke test. The mode lives in per-repo
+`repos.json`, not in code, so it is a convention an operator applies, not
+something taildeploy enforces.

@@ -49,6 +49,25 @@ and a detail screen with the URL (copy/open), the actions, and streaming build
 and application logs. The stack decision is recorded in
 [09-decisions.md](09-decisions.md); [06-ui.md](06-ui.md) describes what was built.
 
+**The first real tailnet run — done, including the rebuilt UI.** With a real
+auth key and a real node, three deployments of one internal repository were
+driven entirely from the browser: create (repo, searchable ref, argv commands,
+env, ephemeral), watch `building → live` over `/api/events`, open the URL from a
+second device, stream both logs, redeploy, stop, delete, and recreate. The
+second device reached every node URL and the daemon's own UI. Two things only a
+real run shows held: the three instances ran isolated, each with its own port
+block and its own WebFinger port (`-webfinger-addr 127.0.0.1:${PORT3}`), and
+every node carried the applied tag `tag:dev-preview`.
+
+A preview's panel is now built in **development mode** (see
+[09-decisions.md](09-decisions.md), "A preview serves a development build of the
+panel"), so a preview behaves like a local `devcontrol` rather than like
+production. The mode is a per-repo `repos.json` build setting.
+
+Two record-keeping bugs surfaced on that run and are fixed: the record keeps the
+tag the node actually applied (not only the configured one), and a reused
+release records the commit's real build time instead of a zero timestamp.
+
 **Cleanup — dead code and drift removed.** An audit removed the speculative
 surfaces that had accumulated: the unbuilt persistent-systemd-unit renderer in
 `internal/units` (reachable only from its own tests), the unreached
@@ -92,18 +111,21 @@ observable changed; `deadcode` and `staticcheck` are clean.
 
 ## Not started
 
-- secrets, persistent services, TTL, tag drift, honest deletion (Phase 6)
+- secrets, persistent services, TTL, honest deletion (Phase 6)
+- reviving a stopped deployment from the UI or the API (see below)
 
 A second deployment kind is not planned. v1 has exactly one: a process on an
 allocated local port. See Phase 5 in [01-plan.md](01-plan.md).
 
 ## Next three things
 
-1. **The first real tailnet run.** `hack/e2e/run-api.sh` with a real auth key,
-   opened from a second device (the one hop a single host cannot check), now
-   including the rebuilt UI.
-2. **Hardening.** Secrets, persistent services, a TTL, tag drift, and honest
-   deletion (Phase 6).
+1. **Stop is a one-way door.** A stopped deployment cannot be revived from the
+   UI or the API: `Redeploy` refuses it and `Restart` is disabled, so the only
+   recovery is delete-then-recreate. `Orchestrator.Revive` was removed in the
+   cleanup, so revival is a fresh piece of work.
+2. **Temporary vs persistent.** An optional TTL that stops an expired
+   deployment (redeployable afterwards), and a reboot story: a non-temporary
+   deployment comes back automatically when the host does.
 3. **A recorded decision before any second kind.** If `static` or `external` is
    ever wanted, it starts as an entry in [09-decisions.md](09-decisions.md) and a
    real requirement, never a stub. Until then, v1 keeps one kind.
@@ -133,10 +155,6 @@ allocated local port. See Phase 5 in [01-plan.md](01-plan.md).
   see [09-decisions.md](09-decisions.md).
 - **`PATH` is captured from the daemon's environment.** Correct for the CLI;
   under `serve` it is the service's `PATH`, which the operator must configure.
-- **The record stores the configured tag, not the one control applied.** An auth
-  key that carries a tag produces a node tagged even when the config names none,
-  and the record shows `tag: ""`. The mismatch check only fires when a tag is
-  configured. This is the Phase 6 "tag drift" task.
 - **Journal reads are invocation-scoped for a reason.** Journal history survives
   a stop and start of a unit, so reading the `ready:` line without
   `_SYSTEMD_INVOCATION_ID` once reported a URL for a node that never joined. Do

@@ -106,7 +106,8 @@ and leaves the working one alone.
 | `ports` | The allocated block, persisted. |
 | `url` | Learned once from the node, then never recomputed. |
 | `state` | See below. |
-| `tag` | The configured ACL tag. The applied tags are not stored (Phase 6 tag drift). |
+| `tag` | The ACL tag applied to the node: the configured `tag` when one is set, otherwise the tags the node reported. `CheckTag` fails the deployment when a configured tag is missing from the applied set. |
+| `created_at`, `updated_at`, `built_at` | Timestamps. `built_at` is the release's build time, read from its `meta.json`, so a reused release keeps the time it was actually built. |
 
 ## States
 
