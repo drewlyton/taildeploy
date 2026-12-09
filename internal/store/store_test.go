@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/drewlyton/tailsite/internal/spec"
+	"github.com/drewlyton/taildeploy/internal/spec"
 )
 
 func openStore(t *testing.T) *Store {

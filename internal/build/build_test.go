@@ -11,11 +11,11 @@ import (
 )
 
 // TestMain lets the test binary double as the fake build command. When
-// TAILSITE_TEST_HELPER is set, the process acts as a build step instead of
+// TAILDEPLOY_TEST_HELPER is set, the process acts as a build step instead of
 // running the tests, so tests exercise Run's argv handling (no shell) with a
 // real subprocess and a real exit code.
 func TestMain(m *testing.M) {
-	if os.Getenv("TAILSITE_TEST_HELPER") != "" {
+	if os.Getenv("TAILDEPLOY_TEST_HELPER") != "" {
 		helperMain()
 	}
 	os.Exit(m.Run())
@@ -29,7 +29,7 @@ func helperMain() {
 		step = os.Args[1]
 	}
 
-	switch os.Getenv("TAILSITE_TEST_HELPER") {
+	switch os.Getenv("TAILDEPLOY_TEST_HELPER") {
 	case "ok":
 		// Append to a counter file to prove how many times the command ran.
 		if c := os.Getenv("COUNTER"); c != "" {
@@ -55,7 +55,7 @@ func helperMain() {
 // setHelper configures the environment so a spawned helper runs in mode.
 func setHelper(t *testing.T, mode string) {
 	t.Helper()
-	t.Setenv("TAILSITE_TEST_HELPER", mode)
+	t.Setenv("TAILDEPLOY_TEST_HELPER", mode)
 }
 
 // newRoot returns a fresh buildsDir plus a ready checkout dir (Root/src) with
@@ -237,7 +237,7 @@ func TestRunBeforeThenCommand(t *testing.T) {
 	buildsDir, root, dir := newRoot(t, "app", "abc123")
 
 	markDir := root
-	t.Setenv("TAILSITE_TEST_HELPER", "ok")
+	t.Setenv("TAILDEPLOY_TEST_HELPER", "ok")
 	t.Setenv("MARK", markDir)
 
 	res, err := Run(ctx, buildsDir, "app", "abc123", Spec{

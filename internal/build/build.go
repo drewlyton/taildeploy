@@ -21,7 +21,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/drewlyton/tailsite/internal/fsutil"
+	"github.com/drewlyton/taildeploy/internal/fsutil"
 )
 
 const (

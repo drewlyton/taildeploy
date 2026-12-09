@@ -214,7 +214,7 @@ function EmptyState() {
       <div className="max-w-md space-y-1">
         <h2 className="text-base font-medium">No sites yet</h2>
         <p className="text-sm text-muted-foreground">
-          Point tailsite at a project and a branch. It builds it, runs it, and
+          Point taildeploy at a project and a branch. It builds it, runs it, and
           publishes it on your tailnet at its own address.
         </p>
       </div>

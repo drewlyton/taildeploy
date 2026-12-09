@@ -7,7 +7,7 @@ all: build
 
 ## build: the frontend, then the binary with it embedded.
 build: web
-	$(GO) build -o bin/tailsite ./cmd/tailsite
+	$(GO) build -o bin/taildeploy ./cmd/taildeploy
 
 ## web: install and build the frontend into internal/web/dist.
 web:
@@ -41,14 +41,14 @@ dev:
 	@echo "Vite on :5173, daemon on :8080. Ctrl-C stops both."
 	@trap 'kill 0' INT TERM; \
 	 ( cd web && $(NPM) run dev ) & \
-	 $(GO) run -tags dev ./cmd/tailsite serve
+	 $(GO) run -tags dev ./cmd/taildeploy serve
 
 ## dev-web / dev-daemon: the same two processes, for separate terminals.
 dev-web:
 	cd web && $(NPM) run dev
 
 dev-daemon:
-	$(GO) run -tags dev ./cmd/tailsite serve
+	$(GO) run -tags dev ./cmd/taildeploy serve
 
 clean:
 	rm -rf bin

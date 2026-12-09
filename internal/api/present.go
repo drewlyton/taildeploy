@@ -3,8 +3,8 @@ package api
 import (
 	"time"
 
-	"github.com/drewlyton/tailsite/internal/spec"
-	"github.com/drewlyton/tailsite/internal/store"
+	"github.com/drewlyton/taildeploy/internal/spec"
+	"github.com/drewlyton/taildeploy/internal/store"
 )
 
 // deploymentJSON is store.Deployment re-presented for the wire. The field names

@@ -49,9 +49,9 @@ is already granted.
 
 One binary, three surfaces:
 
-1. `tailsite serve` — the daemon. Reads config, reconciles, serves the API and
+1. `taildeploy serve` — the daemon. Reads config, reconciles, serves the API and
    the UI.
-2. `tailsite build|up|down|ls|open|project|serve` — the CLI. `up`, `down`, and
+2. `taildeploy build|up|down|ls|open|project|serve` — the CLI. `up`, `down`, and
    `open` drive the same code path the API uses (`internal/deploy` and
    `internal/reconcile`), not the API itself.
 3. A React application at the daemon's own node: pick a project and a branch, set
@@ -135,7 +135,7 @@ text in [07-reconciler.md](07-reconciler.md).
 ## Repository layout
 
 ```
-cmd/tailsite/       CLI and daemon entry point
+cmd/taildeploy/       CLI and daemon entry point
 internal/config/      TOML host settings and build/run defaults
 internal/projects/       the project list (projects.json): add, get, list, remove
 internal/spec/        shared Build/Run value types and their merge
@@ -156,7 +156,7 @@ internal/api/         HTTP JSON + SSE
 internal/web/         embedded SPA, plus the dev proxy
 web/                  the React application
 hack/spike/           a shell harness that brings up a deployment with no
-                      tailsite code, as executable evidence
+                      taildeploy code, as executable evidence
 ```
 
 ## Node naming
@@ -170,7 +170,7 @@ normalize_ref(r):   strip a leading refs/heads/, refs/tags/, or refs/remotes/
 default_branch():   git ls-remote --symref <url> HEAD (the only way to learn HEAD without a clone)
 name(project, branch): if branch is the default branch -> slug(project)
                     else -> slug(project) + "-" + slug(normalize_ref(branch))
-                    if empty -> "tailsite"
+                    if empty -> "taildeploy"
                     if over 63 chars -> trim to 55, trim trailing "-",
                                         append "-" + first 7 hex chars of sha256(project + "\0" + normalize_ref(branch))
 ```

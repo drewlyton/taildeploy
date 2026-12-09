@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# End-to-end driver for tailsite: the temporary-deployment TTL.
+# End-to-end driver for taildeploy: the temporary-deployment TTL.
 #
-# Runs `tailsite serve` against real systemd with only tssp replaced in
-# offline mode (TAILSITE_E2E_STUB=1, exactly like run-api.sh) and proves the
+# Runs `taildeploy serve` against real systemd with only tssp replaced in
+# offline mode (TAILDEPLOY_E2E_STUB=1, exactly like run-api.sh) and proves the
 # temporary-deployment contract:
 #
 #   - a deployment created with {"temporary":true,"ttl_days":N} carries that
@@ -23,19 +23,19 @@
 # its own allocations start at 30000 and can never collide with it.
 #
 # Usage:
-#   TAILSITE_E2E_STUB=1 ./run-ttl.sh            # offline: only tssp replaced
-#   TAILSITE_AUTH_KEY_FILE=... ./run-ttl.sh     # real node
+#   TAILDEPLOY_E2E_STUB=1 ./run-ttl.sh            # offline: only tssp replaced
+#   TAILDEPLOY_AUTH_KEY_FILE=... ./run-ttl.sh     # real node
 #
-#   TAILSITE_E2E_LISTEN=127.0.0.1:18080 ./run-ttl.sh   # port override
+#   TAILDEPLOY_E2E_LISTEN=127.0.0.1:18080 ./run-ttl.sh   # port override
 #
 # Requirements (checked here; the daemon adds its own Linger/tssp/state checks):
 #   - go, node, git, curl, stat, tssp on PATH
 #   - systemd user units with Linger=yes
-#   - TAILSITE_AUTH_KEY_FILE -> a reusable auth key, mode 0600 (offline mode
+#   - TAILDEPLOY_AUTH_KEY_FILE -> a reusable auth key, mode 0600 (offline mode
 #     creates a throwaway one because the stub never reads it)
 #
-# MUST NOT run while another tailsite daemon is running. The daemon's own UI
-# node unit is unavoidably named `tailsite-ui-node` (the name is not
+# MUST NOT run while another taildeploy daemon is running. The daemon's own UI
+# node unit is unavoidably named `taildeploy-ui-node` (the name is not
 # configurable), so this harness would re-register the other daemon's UI node.
 # Stop any running daemon first.
 #
@@ -48,11 +48,11 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 STATE="$HERE/.state-ttl"
-BIN="$STATE/tailsite"
-CONFIG="$STATE/tailsite.toml"
+BIN="$STATE/taildeploy"
+CONFIG="$STATE/taildeploy.toml"
 STATEROOT="$STATE/state"
 
-LISTEN="${TAILSITE_E2E_LISTEN:-127.0.0.1:18080}"
+LISTEN="${TAILDEPLOY_E2E_LISTEN:-127.0.0.1:18080}"
 HTTP_PORT="${LISTEN##*:}"
 BASE="http://$LISTEN"
 
@@ -60,12 +60,12 @@ TEMP_NAME="e2ettl-temp"
 PERSIST_NAME="e2ettl-persist"
 TEMP_RECORD="$STATEROOT/deployments/$TEMP_NAME/deployment.json"
 
-UI_UNIT="tailsite-ui-node"
+UI_UNIT="taildeploy-ui-node"
 UNITS=(
-  "tailsite-$TEMP_NAME-app"
-  "tailsite-$TEMP_NAME-node"
-  "tailsite-$PERSIST_NAME-app"
-  "tailsite-$PERSIST_NAME-node"
+  "taildeploy-$TEMP_NAME-app"
+  "taildeploy-$TEMP_NAME-node"
+  "taildeploy-$PERSIST_NAME-app"
+  "taildeploy-$PERSIST_NAME-node"
 )
 
 SERVE_PID=""
@@ -169,18 +169,18 @@ wait_state() {
 }
 
 # -- offline mode ----------------------------------------------------------
-# TAILSITE_E2E_STUB=1 replaces tssp on PATH with a stub that prints the same
+# TAILDEPLOY_E2E_STUB=1 replaces tssp on PATH with a stub that prints the same
 # ready: line. The whole path is exercised against real systemd; only Tailscale
 # itself is replaced. A dummy auth key is created because the config requires a
 # 0600 file, which the stub never reads.
-if [[ "${TAILSITE_E2E_STUB:-}" == 1 ]]; then
+if [[ "${TAILDEPLOY_E2E_STUB:-}" == 1 ]]; then
   export PATH="$HERE/stub-tssp:$PATH"
-  if [[ -z "${TAILSITE_AUTH_KEY_FILE:-}" ]]; then
+  if [[ -z "${TAILDEPLOY_AUTH_KEY_FILE:-}" ]]; then
     STUB_KEY="$(mktemp)"
     printf 'stub\n' > "$STUB_KEY"
     chmod 600 "$STUB_KEY"
-    TAILSITE_AUTH_KEY_FILE="$STUB_KEY"
-    export TAILSITE_AUTH_KEY_FILE
+    TAILDEPLOY_AUTH_KEY_FILE="$STUB_KEY"
+    export TAILDEPLOY_AUTH_KEY_FILE
   fi
   printf '\033[1m==> offline mode: tssp replaced by %s/stub-tssp/tssp\033[0m\n' "$HERE"
 fi
@@ -189,15 +189,15 @@ fi
 for tool in go node git curl stat tssp; do
   command -v "$tool" >/dev/null 2>&1 || die "required tool not on PATH: $tool"
 done
-: "${TAILSITE_AUTH_KEY_FILE:?set TAILSITE_AUTH_KEY_FILE to a reusable auth key, mode 0600}"
-[[ -f "$TAILSITE_AUTH_KEY_FILE" ]] ||
-  die "auth key file not found: $TAILSITE_AUTH_KEY_FILE"
-[[ "$(stat -c '%a' "$TAILSITE_AUTH_KEY_FILE")" == 600 ]] ||
-  die "auth key file must be mode 0600: $TAILSITE_AUTH_KEY_FILE"
-[[ -d "$ROOT/cmd/tailsite" ]] ||
-  die "cmd/tailsite does not exist yet; this harness needs the daemon"
+: "${TAILDEPLOY_AUTH_KEY_FILE:?set TAILDEPLOY_AUTH_KEY_FILE to a reusable auth key, mode 0600}"
+[[ -f "$TAILDEPLOY_AUTH_KEY_FILE" ]] ||
+  die "auth key file not found: $TAILDEPLOY_AUTH_KEY_FILE"
+[[ "$(stat -c '%a' "$TAILDEPLOY_AUTH_KEY_FILE")" == 600 ]] ||
+  die "auth key file must be mode 0600: $TAILDEPLOY_AUTH_KEY_FILE"
+[[ -d "$ROOT/cmd/taildeploy" ]] ||
+  die "cmd/taildeploy does not exist yet; this harness needs the daemon"
 [[ "$LISTEN" == *:* && "$HTTP_PORT" =~ ^[0-9]+$ ]] ||
-  die "TAILSITE_E2E_LISTEN must be host:port (got '$LISTEN')"
+  die "TAILDEPLOY_E2E_LISTEN must be host:port (got '$LISTEN')"
 
 # -- fresh throwaway state -------------------------------------------------
 rm -rf "$STATE"
@@ -214,8 +214,8 @@ node -e 'const fs=require("fs"); const a=[]; for(let p=20000;p<=29999;p++) a.pus
 [[ -s "$STATEROOT/ports.json" ]] || die "failed to pre-seed ports.json"
 
 # -- build the daemon ------------------------------------------------------
-log "building tailsite"
-(cd "$ROOT" && go build -o "$BIN" ./cmd/tailsite)
+log "building taildeploy"
+(cd "$ROOT" && go build -o "$BIN" ./cmd/taildeploy)
 
 # -- throwaway fixture repo ------------------------------------------------
 log "preparing fixture repo (main + feature/x)"
@@ -229,8 +229,8 @@ REPO_GIT="$(bash "$HERE/setup.sh" "$STATE/work")"
 # makes the TTL reaper run promptly.
 log "writing resolved config (listen=$LISTEN, poll_interval=2s)"
 sed -e "s|@STATE_DIR@|$STATEROOT|g" \
-  -e "s|@AUTH_KEY_FILE@|$TAILSITE_AUTH_KEY_FILE|g" \
-  "$HERE/tailsite.toml" |
+  -e "s|@AUTH_KEY_FILE@|$TAILDEPLOY_AUTH_KEY_FILE|g" \
+  "$HERE/taildeploy.toml" |
   awk -v listen="$LISTEN" -v port="$HTTP_PORT" '
     { print }
     /^auth_key_file[[:space:]]*=/ {
@@ -249,7 +249,7 @@ awk '/^\[/ { exit } /^listen[[:space:]]*=/ { found = 1 } END { exit(found ? 0 : 
 bash "$HERE/write-projects.sh" "$STATEROOT" "file://$REPO_GIT"
 
 # -- serve -----------------------------------------------------------------
-log "tailsite serve (API on $BASE)"
+log "taildeploy serve (API on $BASE)"
 "$BIN" -config "$CONFIG" serve >"$SERVE_LOG" 2>&1 &
 SERVE_PID=$!
 poll_ready

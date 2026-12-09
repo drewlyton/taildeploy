@@ -1,9 +1,9 @@
 {
-  "name": "tailsite-web",
+  "name": "taildeploy-web",
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "description": "Management UI for tailsite. Built into the Go binary.",
+  "description": "Management UI for taildeploy. Built into the Go binary.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

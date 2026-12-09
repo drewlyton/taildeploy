@@ -10,7 +10,7 @@ and the whole system is drivable with `curl`: create a deployment (201 before
 the build), watch it move `building → starting → live` over `/api/events`,
 stream its build and app logs, restart/redeploy/stop/delete it, and kill the
 daemon while its deployments keep running. [`hack/e2e/run-api.sh`](../hack/e2e/run-api.sh)
-is the harness; `TAILSITE_E2E_STUB=1` proves the whole path against real
+is the harness; `TAILDEPLOY_E2E_STUB=1` proves the whole path against real
 systemd with only `tssp` stubbed.
 
 Creation was then unified: one receiver (`internal/deploy`) serves both the API
@@ -21,9 +21,9 @@ unused `[[service]]` config layer was deleted. See
 [09-decisions.md](09-decisions.md) ("One creation request; the record carries
 build and run").
 
-Config and project data were then split: `tailsite.toml` is host and operator
+Config and project data were then split: `taildeploy.toml` is host and operator
 settings only, and `<state_dir>/projects.json` holds the project list and its
-per-project overrides, managed with `tailsite project add|ls|rm`
+per-project overrides, managed with `taildeploy project add|ls|rm`
 (`internal/projects`, atomic writes under the same lockfile scheme as
 `internal/store`). A create resolves the project there and persists the repo URL
 in the record, so a redeploy survives the project being removed. `config.Load`
@@ -40,7 +40,7 @@ override is refused when it is written. See [09-decisions.md](09-decisions.md)
 
 **A project, not a repo, is the primitive, done.** `internal/projects` replaces
 `internal/repos`, `projects.json` replaces `repos.json`, the API serves
-`/api/projects`, the CLI is `tailsite project add|ls|rm`, and a deployment record
+`/api/projects`, the CLI is `taildeploy project add|ls|rm`, and a deployment record
 and a create request name a `project`. Flat by design: one project is one
 deployable target, so a monorepo is several projects sharing one source. A
 project also carries the deployment's lifecycle defaults (ephemeral, temporary,
@@ -162,7 +162,7 @@ observable changed; `deadcode` and `staticcheck` are clean.
 
 **Resume — done, and verified end to end.** A deliberately stopped deployment
 can now be brought back explicitly: `POST /api/deployments/{name}/resume`,
-`tailsite resume <name>`, and the UI's Resume button, all through one seam.
+`taildeploy resume <name>`, and the UI's Resume button, all through one seam.
 `Orchestrator.BeginResume` atomically claims the stopped record
 (`stopped → building`, the only write in the system that may leave `stopped`)
 and `Orchestrator.Resume` then converges it through the same `up` every other
@@ -181,7 +181,7 @@ expired temporary deployment through the shared per-name job slot — so a build
 or swap in flight settles first — without deleting anything, and the stopped
 deployment is brought back with the same `Resume` above, which reuses its node
 and URL. Non-temporary deployments survive a reboot: the daemon is installed as
-an enabled systemd user unit (`tailsite service install`), and
+an enabled systemd user unit (`taildeploy service install`), and
 `reconcile.Recover` re-drives every non-temporary deployment meant to be up
 through the same `up` path a create uses, while a temporary one is honestly
 recorded `stopped`. The UI has a Temporary toggle with a days field and shows
@@ -207,13 +207,13 @@ temporary deployment expires...", "Reboot: an enabled daemon recovers...").
 | `internal/units` | Transient systemd control, the readiness probe, and listener discovery. |
 | `internal/nodes` | Node lifecycle; reads the URL and the applied tags from the journal. |
 | `internal/reconcile` | The one "make it live" path: build, node, app, probe, live. Plus the poll loop (`Converge`), the TTL reaper (`StopExpired`), crash recovery (`Recover`), the explicit revival (`BeginResume`/`Resume`), and the per-name `Loop`. |
-| `cmd/tailsite` | `build`, `up`, `down`, `resume`, `ls`, `open`, `project` (`add`/`ls`/`rm`), `service` (`install`/`uninstall`), and `serve` (the daemon on its own node), with a Linger/tssp preflight. |
+| `cmd/taildeploy` | `build`, `up`, `down`, `resume`, `ls`, `open`, `project` (`add`/`ls`/`rm`), `service` (`install`/`uninstall`), and `serve` (the daemon on its own node), with a Linger/tssp preflight. |
 | `hack/e2e/` | The fixture project and the driver. Verified: a real node, reached from a second device. Offline mode (stub node) exercises the whole path against real systemd. |
 | `internal/web` + `web/` | The embedded SPA, served at the daemon; the Vite dev server is reverse-proxied under `-tags dev`. The screens are wired to the live API: list, create, detail (TanStack Router + Tailwind + shadcn/ui, base-nova over Base UI), including the temporary/expiry toggle and the resume/redeploy/restart/stop/delete actions. |
 | `internal/api` | The JSON and SSE contract in [05-api.md](05-api.md), plus async create/redeploy/resume, project management (`POST`/`PUT`/`DELETE /projects`, `GET /projects/{project}`), identity gating, and lock-free log streaming. |
 | `internal/events` | The one best-effort SSE fan-out hub; slow subscribers dropped, never blocking. |
 | `internal/jobs` | The per-name serialized job runner behind async create/redeploy/resume. |
-| the daemon's own node | `tailsite serve` starts its own node through `internal/nodes`, reads its URL once, serves API + UI, and shuts down gracefully leaving deployments running. |
+| the daemon's own node | `taildeploy serve` starts its own node through `internal/nodes`, reads its URL once, serves API + UI, and shuts down gracefully leaving deployments running. |
 | `hack/e2e/run-api.sh` | The curl-driven Phase 2 harness: create and manage deployments, list projects and refs, live state watching over SSE, log streaming, and deployments surviving the daemon. |
 | `hack/e2e/run-poll.sh` | The Phase 3 harness: a poll swap that keeps the URL, a failed build that leaves the release up, and a mid-build kill that recovery converges. |
 
@@ -271,7 +271,7 @@ allocated local port. See Phase 5 in [01-plan.md](01-plan.md).
 - **`hack/e2e/` and `hack/spike/` must not gain repository-specific values.** Real
   hostnames, clone URLs, and key paths go in `local/`, which is gitignored.
 - **There is no projects management screen.** A project and its build/run and
-  lifecycle defaults are managed with `tailsite project add|ls|rm` or the API
+  lifecycle defaults are managed with `taildeploy project add|ls|rm` or the API
   (`POST`/`PUT`/`DELETE /api/projects`), not the UI. The create form reads a
   project's defaults, but adding and editing a project is still CLI or API.
   Stage C in [11-projects.md](11-projects.md).

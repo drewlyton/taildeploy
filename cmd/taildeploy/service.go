@@ -8,14 +8,14 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/drewlyton/tailsite/internal/fsutil"
+	"github.com/drewlyton/taildeploy/internal/fsutil"
 )
 
 // daemonServiceName is the systemd *user* unit name for the daemon. It is a
 // fixed name, not per deployment: the daemon is one process, and it is the unit
 // that brings the reconciler (and therefore the persistent deployments) back
 // after a reboot.
-const daemonServiceName = "tailsite.service"
+const daemonServiceName = "taildeploy.service"
 
 // serviceOps is the environment `service install|uninstall` touches, behind
 // injectable operations so it is testable without a systemd session.
@@ -56,7 +56,7 @@ func defaultServiceOps() serviceOps {
 // install writes the daemon's user unit, enables it, and returns its path. It
 // does not start the unit: if the daemon is already running from a terminal,
 // starting it here would collide on the listen address. `systemctl --user start
-// tailsite` starts it now, and systemd starts it at boot because the unit is
+// taildeploy` starts it now, and systemd starts it at boot because the unit is
 // enabled and Linger is on.
 func (o serviceOps) install(configPath string) (string, error) {
 	exe, err := o.executable()
@@ -103,14 +103,14 @@ func (o serviceOps) uninstall() error {
 	return nil
 }
 
-// renderDaemonUnit is the persistent systemd user unit for `tailsite serve`.
+// renderDaemonUnit is the persistent systemd user unit for `taildeploy serve`.
 // It is a user unit (started by the user manager, which Linger keeps running
 // after logout and at boot), restarts on failure, and is wanted by
 // default.target so `enable` makes it start at boot.
 func renderDaemonUnit(execPath, configPath string) string {
 	var b strings.Builder
 	b.WriteString("[Unit]\n")
-	b.WriteString("Description=tailsite daemon\n")
+	b.WriteString("Description=taildeploy daemon\n")
 	b.WriteString("After=network-online.target\n")
 	b.WriteString("Wants=network-online.target\n")
 	b.WriteString("\n[Service]\n")

@@ -102,14 +102,14 @@ func NodeName(project, ref string) string {
 	}
 	name := strings.Trim(strings.Join(parts, "-"), "-")
 	if name == "" {
-		name = "tailsite"
+		name = "taildeploy"
 	}
 	if len(name) <= MaxLabelLen {
 		return name
 	}
 	prefix := strings.TrimRight(name[:MaxLabelLen-hashLen-1], "-")
 	if prefix == "" {
-		prefix = "tailsite"
+		prefix = "taildeploy"
 	}
 	return prefix + "-" + digest(project, ref)
 }

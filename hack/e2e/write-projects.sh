@@ -3,7 +3,7 @@
 #
 # The TOML config is host settings only; a project (its source URL and its
 # build/run overrides) is daemon data in projects.json. The harness writes the
-# fixture entry directly rather than going through `tailsite project add`,
+# fixture entry directly rather than going through `taildeploy project add`,
 # because that command sets only name and url — per-project build/run overrides
 # are set with the API (`PUT /api/projects/{project}`) or edited in the file.
 #

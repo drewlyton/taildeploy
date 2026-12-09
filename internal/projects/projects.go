@@ -3,7 +3,7 @@
 // A project is a name, a clone URL (its source), and optional build/run
 // overrides. The list lives in one JSON file, <state_dir>/projects.json, owned
 // by the daemon: the TOML config carries host settings only. A project is added,
-// replaced, or removed by the CLI (`tailsite project add|ls|rm`) and by the
+// replaced, or removed by the CLI (`taildeploy project add|ls|rm`) and by the
 // daemon's own API (`POST`/`PUT`/`DELETE /api/projects`), which is what lets a
 // UI manage the list. The daemon reads it at deployment-creation time, and never
 // caches it: every read hits the file, so a write is visible to the next create.
@@ -24,9 +24,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/drewlyton/tailsite/internal/fsutil"
-	"github.com/drewlyton/tailsite/internal/lockfile"
-	"github.com/drewlyton/tailsite/internal/spec"
+	"github.com/drewlyton/taildeploy/internal/fsutil"
+	"github.com/drewlyton/taildeploy/internal/lockfile"
+	"github.com/drewlyton/taildeploy/internal/spec"
 )
 
 // ErrNotFound is returned when a name has no entry in projects.json.

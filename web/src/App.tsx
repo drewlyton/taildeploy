@@ -68,7 +68,7 @@ export function AppLayout() {
               what opens it. */}
           <header className="sticky top-0 z-40 flex h-14 shrink-0 items-center gap-2 border-b border-border bg-background/90 px-4 backdrop-blur md:hidden">
             <SidebarTrigger className="-ml-1" />
-            <span className="text-sm font-semibold tracking-tight">tailsite</span>
+            <span className="text-sm font-semibold tracking-tight">taildeploy</span>
           </header>
           <div className="mx-auto w-full max-w-6xl px-4 py-6">
             <Outlet />

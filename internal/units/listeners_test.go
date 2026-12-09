@@ -17,7 +17,7 @@ func TestParseUnitShow(t *testing.T) {
 		wantPID int
 		wantCg  string
 	}{
-		{"running", "MainPID=571017\nControlGroup=/user.slice/user-1000.slice/user@1000.service/app.slice/tailsite-a-app.service\n", 571017, "/user.slice/user-1000.slice/user@1000.service/app.slice/tailsite-a-app.service"},
+		{"running", "MainPID=571017\nControlGroup=/user.slice/user-1000.slice/user@1000.service/app.slice/taildeploy-a-app.service\n", 571017, "/user.slice/user-1000.slice/user@1000.service/app.slice/taildeploy-a-app.service"},
 		{"not running", "MainPID=0\nControlGroup=\n", 0, ""},
 		{"reversed order", "ControlGroup=/x/y.service\nMainPID=42\n", 42, "/x/y.service"},
 		{"garbage lines ignored", "MainPID=notanumber\nControlGroup=/z\n", 0, "/z"},
@@ -94,7 +94,7 @@ func TestListeners(t *testing.T) {
 	proc := t.TempDir()
 	cgRoot := t.TempDir()
 
-	cg := "/user.slice/user-1000.slice/app.slice/tailsite-x-app.service"
+	cg := "/user.slice/user-1000.slice/app.slice/taildeploy-x-app.service"
 	if err := os.MkdirAll(filepath.Join(cgRoot, cg), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestListeners(t *testing.T) {
 		procRoot:   proc,
 		cgroupRoot: cgRoot,
 	}
-	got, err := m.Listeners(context.Background(), "tailsite-x-app")
+	got, err := m.Listeners(context.Background(), "taildeploy-x-app")
 	if err != nil {
 		t.Fatalf("Listeners: %v", err)
 	}

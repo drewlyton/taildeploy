@@ -14,14 +14,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/drewlyton/tailsite/internal/build"
-	"github.com/drewlyton/tailsite/internal/config"
-	"github.com/drewlyton/tailsite/internal/nodes"
-	"github.com/drewlyton/tailsite/internal/ports"
-	"github.com/drewlyton/tailsite/internal/projects"
-	"github.com/drewlyton/tailsite/internal/spec"
-	"github.com/drewlyton/tailsite/internal/store"
-	"github.com/drewlyton/tailsite/internal/units"
+	"github.com/drewlyton/taildeploy/internal/build"
+	"github.com/drewlyton/taildeploy/internal/config"
+	"github.com/drewlyton/taildeploy/internal/nodes"
+	"github.com/drewlyton/taildeploy/internal/ports"
+	"github.com/drewlyton/taildeploy/internal/projects"
+	"github.com/drewlyton/taildeploy/internal/spec"
+	"github.com/drewlyton/taildeploy/internal/store"
+	"github.com/drewlyton/taildeploy/internal/units"
 )
 
 // --- fakes -----------------------------------------------------------------
@@ -760,9 +760,9 @@ func TestUpAppExitsDuringStartupFailsFastWithJournalTail(t *testing.T) {
 	defer u.closeAll()
 	u.exitOnRunApp = true
 	u.journalByUnit = []string{
-		"Started tailsite-app-main-app.service",
+		"Started taildeploy-app-main-app.service",
 		"failed to create mock OIDC listener: listen tcp 127.0.0.1:31602: bind: address already in use",
-		"tailsite-app-main-app.service: Main process exited, code=exited, status=1/FAILURE",
+		"taildeploy-app-main-app.service: Main process exited, code=exited, status=1/FAILURE",
 	}
 	n := &fakeNodes{}
 	o, st, _ := newTestOrchestrator(t, cfg, u, n, processProject(repoURL))
@@ -934,18 +934,18 @@ func TestAssertListenersInBlock(t *testing.T) {
 
 			u := newFakeUnits()
 			defer u.closeAll()
-			u.extraPorts["tailsite-own-app"] = listeners
+			u.extraPorts["taildeploy-own-app"] = listeners
 			u.listenersErr = tc.listenersErr
 			var logs []string
 			o := &Orchestrator{units: u, ports: pa, logf: func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }}
 
-			err = o.assertListenersInBlock(context.Background(), "own", "tailsite-own-app", own)
+			err = o.assertListenersInBlock(context.Background(), "own", "taildeploy-own-app", own)
 			if tc.wantErr {
 				if err == nil {
 					t.Fatal("assertListenersInBlock = nil, want a failure")
 				}
 				msg := err.Error()
-				if !strings.Contains(msg, "tailsite-own-app") || !strings.Contains(msg, portRange(own)) {
+				if !strings.Contains(msg, "taildeploy-own-app") || !strings.Contains(msg, portRange(own)) {
 					t.Errorf("error %q must name the unit and the deployment's own block %s", msg, portRange(own))
 				}
 				for _, spec := range tc.specs {
@@ -1023,14 +1023,14 @@ func TestUpFailsWhenListeningInAnotherDeploymentBlock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	u.extraPorts["tailsite-app-main-app"] = []int{other[0]}
+	u.extraPorts["taildeploy-app-main-app"] = []int{other[0]}
 
 	_, err = o.Up(ctx, "app", "main", "")
 	if err == nil {
 		t.Fatal("Up succeeded, want failure for a socket in another deployment's block")
 	}
 	portText := fmt.Sprintf("listening on port %d", other[0])
-	for _, want := range []string{portText, `deployment "other"`, portRange(other), "tailsite-app-main-app"} {
+	for _, want := range []string{portText, `deployment "other"`, portRange(other), "taildeploy-app-main-app"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q does not contain %q", err, want)
 		}
@@ -1046,7 +1046,7 @@ func TestUpFailsWhenListeningInAnotherDeploymentBlock(t *testing.T) {
 	if !strings.Contains(rec.Error, portText) {
 		t.Errorf("recorded error = %q, want the offending socket named", rec.Error)
 	}
-	if !contains(u.stopped, "tailsite-app-main-app") {
+	if !contains(u.stopped, "taildeploy-app-main-app") {
 		t.Errorf("stopped = %v, want the application unit stopped", u.stopped)
 	}
 	if n.downCalls != 1 {
@@ -1072,7 +1072,7 @@ func TestUpAllowsEphemeralListenerOutsideBlock(t *testing.T) {
 		opts.Logf = func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }
 	})
 	o.readinessTimeout = 2 * time.Second
-	u.extraPorts["tailsite-app-main-app"] = []int{41530}
+	u.extraPorts["taildeploy-app-main-app"] = []int{41530}
 
 	rec, err := o.Up(ctx, "app", "main", "")
 	if err != nil {
@@ -1562,7 +1562,7 @@ func TestRestart(t *testing.T) {
 			if got.State != store.StateLive {
 				t.Errorf("returned state = %q, want live (unchanged)", got.State)
 			}
-			if want := []string{"tailsite-app-main-app"}; !reflect.DeepEqual(u.restarted, want) {
+			if want := []string{"taildeploy-app-main-app"}; !reflect.DeepEqual(u.restarted, want) {
 				t.Errorf("Restart called on = %v, want %v", u.restarted, want)
 			}
 			if rec, err := st.Get("app-main"); err != nil || rec.State != store.StateLive {
@@ -1835,7 +1835,7 @@ func TestDeleteRemovesRecordPortsAndNodeState(t *testing.T) {
 	if _, err := os.Stat(nodeDir); !os.IsNotExist(err) {
 		t.Errorf("node state dir still exists (stat err = %v)", err)
 	}
-	if want := []string{"tailsite-app-main-app"}; !reflect.DeepEqual(u.stopped, want) {
+	if want := []string{"taildeploy-app-main-app"}; !reflect.DeepEqual(u.stopped, want) {
 		t.Errorf("stopped units = %v, want %v", u.stopped, want)
 	}
 	if n.downCalls != 1 {

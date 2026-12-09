@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/drewlyton/tailsite/internal/store"
+	"github.com/drewlyton/taildeploy/internal/store"
 )
 
 // TestProjectWriteLifecycleFields pins that a project write carries the

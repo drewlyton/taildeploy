@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/drewlyton/tailsite/internal/projects"
-	"github.com/drewlyton/tailsite/internal/spec"
+	"github.com/drewlyton/taildeploy/internal/projects"
+	"github.com/drewlyton/taildeploy/internal/spec"
 )
 
 // TestCreateLifecycleResolution pins the whole lifecycle chain: the request

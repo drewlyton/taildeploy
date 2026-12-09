@@ -17,8 +17,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/drewlyton/tailsite/internal/fsutil"
-	"github.com/drewlyton/tailsite/internal/lockfile"
+	"github.com/drewlyton/taildeploy/internal/fsutil"
+	"github.com/drewlyton/taildeploy/internal/lockfile"
 )
 
 // MinPort is where the scan for a free block begins. It is a package variable

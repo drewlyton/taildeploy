@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/drewlyton/tailsite/internal/spec"
+	"github.com/drewlyton/taildeploy/internal/spec"
 )
 
 // TestStoreUpdateReplacesInPlace pins that Update replaces an entry without

@@ -325,7 +325,7 @@ export function NewDeployment() {
               {noProjects && (
                 <p id="project-hint" className="text-sm text-muted-foreground">
                   No projects are configured. Add one with{' '}
-                  <code className="font-mono">tailsite project add</code> or the API,
+                  <code className="font-mono">taildeploy project add</code> or the API,
                   then reload.
                 </p>
               )}

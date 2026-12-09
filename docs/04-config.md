@@ -2,25 +2,25 @@
 
 Two files, two owners.
 
-- **`tailsite.toml`** is host and operator configuration: where state lives,
+- **`taildeploy.toml`** is host and operator configuration: where state lives,
   what the daemon listens on, how it registers nodes, and the default build and
   run scripts every project inherits. It is read once at startup.
 - **`<state_dir>/projects.json`** is the project list: the names, clone URLs,
   and per-project build/run overrides a create request resolves against. It is
-  daemon data, written by `tailsite project add|ls|rm` and by the daemon's API
+  daemon data, written by `taildeploy project add|ls|rm` and by the daemon's API
   (`POST`/`PUT`/`DELETE /api/projects`) while the daemon runs.
 
 There are no declared deployments in either file. Every deployment is created on
 demand through the same request ([05-api.md](05-api.md)); the two files supply
 the project allowlist and the fallback build/run a request may override.
 
-## `tailsite.toml`
+## `taildeploy.toml`
 
 | Key | Default | Meaning |
 |---|---|---|
 | `state_dir` | required | Everything below lives here. Must be writable. |
 | `listen` | `127.0.0.1:8080` | Where the daemon serves the API and UI. Loopback only; the node fronts it. |
-| `ui_name` | `tailsite` | The daemon's own node name, so the UI is at `https://<ui_name>.<tailnet>.ts.net`. |
+| `ui_name` | `taildeploy` | The daemon's own node name, so the UI is at `https://<ui_name>.<tailnet>.ts.net`. |
 | `auth_key_file` | required | Path to a reusable auth key that may register nodes. Mode `0600`. |
 | `tag` | none | ACL tag applied to every deployment node. |
 | `identity` | `false` | Inject the caller's tailnet identity as headers. |
@@ -35,7 +35,7 @@ leftover `[[project]]` table (projects live in `projects.json` now) or a removed
 `output = ...` fails loudly instead of being silently ignored:
 
 ```
-parse tailsite.toml: unknown key(s): project, project.name, project.url
+parse taildeploy.toml: unknown key(s): project, project.name, project.url
 ```
 
 ### `[defaults.build]` and `[defaults.run]`
@@ -109,9 +109,9 @@ stale file must not silently present an empty project list over old records.
 The `project` command manages it:
 
 ```
-tailsite project add <name> <url>   # add an entry (name and url only)
-tailsite project ls                 # NAME<TAB>URL, in file order
-tailsite project rm <name>          # remove an entry
+taildeploy project add <name> <url>   # add an entry (name and url only)
+taildeploy project ls                 # NAME<TAB>URL, in file order
+taildeploy project rm <name>          # remove an entry
 ```
 
 `project add` sets only `name` and `url`. Per-project `build`/`run` overrides are set
@@ -259,18 +259,18 @@ configuration, and it is passed to the unit as a plain `--setenv` value.)
   every user on the box. Declared `env` is, and that is exactly why it is for
   non-secrets.
 
-`tailsite` never writes secret values. It references files the operator
+`taildeploy` never writes secret values. It references files the operator
 creates.
 
 ## Example
 
-`tailsite.toml`:
+`taildeploy.toml`:
 
 ```toml
-state_dir     = "/var/lib/tailsite"
+state_dir     = "/var/lib/taildeploy"
 listen        = "127.0.0.1:8080"
-ui_name       = "tailsite"
-auth_key_file = "/etc/tailsite/authkey"
+ui_name       = "taildeploy"
+auth_key_file = "/etc/taildeploy/authkey"
 tag           = "tag:preview"
 poll_interval = "30s"
 
@@ -281,7 +281,7 @@ command = ["npm", "ci"]
 ports = 1
 ```
 
-`/var/lib/tailsite/projects.json` (or via the CLI):
+`/var/lib/taildeploy/projects.json` (or via the CLI):
 
 ```json
 {
@@ -319,7 +319,7 @@ Startup must fail, with a message naming the offending key, when:
 - `auth_key_file` is missing, empty, or not mode `0600`
 - `listen` does not parse as `host:port`
 
-The `Linger=yes` requirement is checked at startup by `cmd/tailsite`'s
+The `Linger=yes` requirement is checked at startup by `cmd/taildeploy`'s
 preflight, not by config parsing (see [03-runtime.md](03-runtime.md)). A project
 whose effective `run.command` is empty is not a startup error: a create request
 can supply one.

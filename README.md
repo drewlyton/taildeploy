@@ -1,13 +1,13 @@
-# tailsite
+# taildeploy
 
 Easily deploy internal services and secure branch previews on your tailnet.
 
-Tailsite builds a project from a project and a ref and runs the result as a
+Taildeploy builds a project from a project and a ref and runs the result as a
 local process on a port, and publishes that port as its own
 node on your tailnet. From there, the app is reachable at
 `https://<name>.<tailnet>.ts.net`.
 
-As the branch moves, tailsite keeps the deployment up-to-date.
+As the branch moves, taildeploy keeps the deployment up-to-date.
 
 ## How it works
 
@@ -17,13 +17,13 @@ restart-on-failure, and journald logs all come for free.
 
 [`tssp`](https://github.com/drewlyton/tssp) does the tailnet side of the work. It
 registers the node under the deployment's name, terminates TLS for it, and
-proxies to the app's loopback port. tailsite launches it with flags, roughly:
+proxies to the app's loopback port. taildeploy launches it with flags, roughly:
 
 ## Requirements
 
 - Linux with `systemd --user`, and linger enabled for the service user
   (`loginctl enable-linger <user>`). Without it the units die at logout and are
-  not started at boot, so tailsite refuses to run rather than appear healthy.
+  not started at boot, so taildeploy refuses to run rather than appear healthy.
 - [`tssp`](https://github.com/drewlyton/tssp) v0.4.0 or later on `PATH`.
 - `git`.
 - A tailnet with MagicDNS and HTTPS certificates enabled, so that node URLs are
@@ -33,7 +33,7 @@ proxies to the app's loopback port. tailsite launches it with flags, roughly:
   up without it; nobody can reach them.
 - Go to build the daemon, Node only to build the web UI.
 
-At startup tailsite checks linger, that `tssp` is on `PATH`, and that the state
+At startup taildeploy checks linger, that `tssp` is on `PATH`, and that the state
 directory is writable. If any of those is wrong it exits with an error instead
 of starting.
 
@@ -43,19 +43,19 @@ No container runtime is required, and none is used.
 
 ```sh
 make build      # build the web UI, then the binary with it embedded
-install -m 0755 bin/tailsite /usr/local/bin/tailsite
+install -m 0755 bin/taildeploy /usr/local/bin/taildeploy
 ```
 
-`make build` produces `bin/tailsite`, a single binary with the UI embedded. To
+`make build` produces `bin/taildeploy`, a single binary with the UI embedded. To
 run the daemon at boot, install it as a systemd **user** unit:
 
 ```sh
-tailsite service install     # writes and enables ~/.config/systemd/user/tailsite.service
-systemctl --user start tailsite.service
+taildeploy service install     # writes and enables ~/.config/systemd/user/taildeploy.service
+systemctl --user start taildeploy.service
 ```
 
 `service install` writes and enables the unit but does not start it — if a
-`tailsite serve` is already running from a terminal, starting it here would
+`taildeploy serve` is already running from a terminal, starting it here would
 collide on the listen address. With `Linger=yes` the unit also starts at boot.
 
 ## Update
@@ -68,31 +68,31 @@ and restart the unit:
 ```sh
 git pull
 make build
-install -m 0755 bin/tailsite /usr/local/bin/tailsite   # the same path you installed to
-systemctl --user restart tailsite.service
+install -m 0755 bin/taildeploy /usr/local/bin/taildeploy   # the same path you installed to
+systemctl --user restart taildeploy.service
 ```
 
-Replace the binary at whatever path the unit names (or re-run `tailsite service
+Replace the binary at whatever path the unit names (or re-run `taildeploy service
 install` from a new location to point the unit at it). Restarting the daemon
 leaves the deployments alone — they are their own units — and it re-drives them
 from their records.
 
 ## Configure
 
-tailsite reads two files.
+taildeploy reads two files.
 
-**`tailsite.toml`** holds the host and operator settings. Copy the example and
+**`taildeploy.toml`** holds the host and operator settings. Copy the example and
 edit it:
 
 ```sh
-cp tailsite.toml.example tailsite.toml
+cp taildeploy.toml.example taildeploy.toml
 ```
 
 ```toml
-state_dir     = "/var/lib/tailsite"     # everything below lives here
+state_dir     = "/var/lib/taildeploy"     # everything below lives here
 listen        = "127.0.0.1:8080"        # where the daemon serves the API and UI
-ui_name       = "tailsite"              # the daemon's own node name
-auth_key_file = "/etc/tailsite/authkey" # reusable key, mode 0600
+ui_name       = "taildeploy"              # the daemon's own node name
+auth_key_file = "/etc/taildeploy/authkey" # reusable key, mode 0600
 tag           = "tag:preview"           # ACL tag applied to deployment nodes
 poll_interval = "30s"
 
@@ -103,17 +103,17 @@ command = ["npm", "ci"]                 # argv, never a shell string
 ports = 1
 ```
 
-The config path is `-config <path>`, else `$TAILSITE_CONFIG`, else
-`./tailsite.toml`. Parsing is strict: an unknown key is a fatal error naming the
+The config path is `-config <path>`, else `$TAILDEPLOY_CONFIG`, else
+`./taildeploy.toml`. Parsing is strict: an unknown key is a fatal error naming the
 key. The full reference is [docs/04-config.md](docs/04-config.md).
 
 **`<state_dir>/projects.json`** is the project list, with optional per-project
 build, run, and lifecycle defaults. Manage it with the CLI:
 
 ```sh
-tailsite project add dashboard git@github.com:example/dashboard.git
-tailsite project ls
-tailsite project rm dashboard
+taildeploy project add dashboard git@github.com:example/dashboard.git
+taildeploy project ls
+taildeploy project rm dashboard
 ```
 
 The config's `[defaults.*]` is the fallback, a project's `projects.json` entry
@@ -124,18 +124,18 @@ declares deployments; every deployment is created on demand.
 
 ```sh
 # deploy the default branch of "dashboard"; prints the public URL
-tailsite up dashboard
+taildeploy up dashboard
 
 # deploy a branch
-tailsite up dashboard feature/new-nav
+taildeploy up dashboard feature/new-nav
 
 # a preview that cleans itself up after 3 days
-tailsite up dashboard --temporary --days 3 --name nav-preview
+taildeploy up dashboard --temporary --days 3 --name nav-preview
 
-tailsite ls                  # NAME  STATE  URL
-tailsite open nav-preview    # print the stored URL
-tailsite down nav-preview    # stop it; the record, port block, and URL are kept
-tailsite resume nav-preview  # bring it back at the same URL
+taildeploy ls                  # NAME  STATE  URL
+taildeploy open nav-preview    # print the stored URL
+taildeploy down nav-preview    # stop it; the record, port block, and URL are kept
+taildeploy resume nav-preview  # bring it back at the same URL
 ```
 
 | Command                                                  | What it does                                                  |
@@ -158,12 +158,12 @@ label, so it has to be a clean DNS label.
 To reach the web UI, run the daemon:
 
 ```sh
-tailsite serve   # API + UI at https://<ui_name>.<tailnet>.ts.net
+taildeploy serve   # API + UI at https://<ui_name>.<tailnet>.ts.net
 ```
 
 ## The web UI
 
-`tailsite serve` publishes the daemon itself as a node and serves a React
+`taildeploy serve` publishes the daemon itself as a node and serves a React
 application there, so most of the time you never touch the CLI.
 
 - **Deployments** is a list with live state, URL, and commit, updated over SSE.
@@ -250,7 +250,7 @@ The frontend build is a prerequisite for shipping, never for compiling or
 testing the Go side.
 
 ```
-cmd/tailsite/   the CLI and the daemon
+cmd/taildeploy/   the CLI and the daemon
 internal/       config, projects, store, units, nodes, build, reconcile, api, web
 web/            the React application
 hack/e2e/       an end-to-end harness

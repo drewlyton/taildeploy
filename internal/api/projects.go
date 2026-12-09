@@ -5,10 +5,10 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/drewlyton/tailsite/internal/deploy"
-	"github.com/drewlyton/tailsite/internal/git"
-	"github.com/drewlyton/tailsite/internal/projects"
-	"github.com/drewlyton/tailsite/internal/spec"
+	"github.com/drewlyton/taildeploy/internal/deploy"
+	"github.com/drewlyton/taildeploy/internal/git"
+	"github.com/drewlyton/taildeploy/internal/projects"
+	"github.com/drewlyton/taildeploy/internal/spec"
 )
 
 // projectJSON is a projects.Project re-presented for the wire. It is deliberately its

@@ -9,10 +9,10 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/drewlyton/tailsite/internal/config"
-	"github.com/drewlyton/tailsite/internal/ports"
-	"github.com/drewlyton/tailsite/internal/projects"
-	"github.com/drewlyton/tailsite/internal/store"
+	"github.com/drewlyton/taildeploy/internal/config"
+	"github.com/drewlyton/taildeploy/internal/ports"
+	"github.com/drewlyton/taildeploy/internal/projects"
+	"github.com/drewlyton/taildeploy/internal/store"
 )
 
 // resumeFixture builds an orchestrator over a real (temporary) source project and

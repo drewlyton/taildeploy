@@ -67,7 +67,7 @@ func WritableDir(dir string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("cannot create %s: %w", dir, err)
 	}
-	f, err := os.CreateTemp(dir, ".tailsite-writecheck-*")
+	f, err := os.CreateTemp(dir, ".taildeploy-writecheck-*")
 	if err != nil {
 		return fmt.Errorf("%s is not writable: %w", dir, err)
 	}

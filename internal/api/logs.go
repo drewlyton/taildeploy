@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/drewlyton/tailsite/internal/store"
-	"github.com/drewlyton/tailsite/internal/units"
+	"github.com/drewlyton/taildeploy/internal/store"
+	"github.com/drewlyton/taildeploy/internal/units"
 )
 
 // buildLogPollInterval is how often the build-log tailer checks for new bytes.

@@ -8,11 +8,11 @@ import (
 func TestUnitName(t *testing.T) {
 	node := NodeSpec{Deployment: "myapp"}.UnitName()
 	app := AppSpec{Deployment: "myapp"}.UnitName()
-	if node != "tailsite-myapp-node" {
-		t.Errorf("node UnitName() = %q, want %q", node, "tailsite-myapp-node")
+	if node != "taildeploy-myapp-node" {
+		t.Errorf("node UnitName() = %q, want %q", node, "taildeploy-myapp-node")
 	}
-	if app != "tailsite-myapp-app" {
-		t.Errorf("app UnitName() = %q, want %q", app, "tailsite-myapp-app")
+	if app != "taildeploy-myapp-app" {
+		t.Errorf("app UnitName() = %q, want %q", app, "taildeploy-myapp-app")
 	}
 	// The package-level helpers must agree with the spec methods.
 	if got := NodeUnitName("myapp"); got != node {
@@ -36,12 +36,12 @@ func TestExpandArgs(t *testing.T) {
 			vars: map[string]string{
 				"PORT0":      "8080",
 				"PORT":       "8080",
-				"DATA":       "/var/lib/tailsite/data",
+				"DATA":       "/var/lib/taildeploy/data",
 				"PUBLIC_URL": "https://x.tail.ts.net",
-				"RELEASE":    "/var/lib/tailsite/builds/app/abc123",
-				"SRC":        "/var/lib/tailsite/builds/app/abc123/src",
+				"RELEASE":    "/var/lib/taildeploy/builds/app/abc123",
+				"SRC":        "/var/lib/taildeploy/builds/app/abc123/src",
 			},
-			want: []string{"8080", "8080", "/var/lib/tailsite/data", "https://x.tail.ts.net", "/var/lib/tailsite/builds/app/abc123", "/var/lib/tailsite/builds/app/abc123/src"},
+			want: []string{"8080", "8080", "/var/lib/taildeploy/data", "https://x.tail.ts.net", "/var/lib/taildeploy/builds/app/abc123", "/var/lib/taildeploy/builds/app/abc123/src"},
 		},
 		{
 			name: "release placeholder names the built artifact",
@@ -93,8 +93,8 @@ func TestSystemdNodeArgs(t *testing.T) {
 		Deployment:  "myapp",
 		Name:        "myapp-main",
 		Port:        32100,
-		StateDir:    "/var/lib/tailsite/nodes/myapp-main",
-		AuthKeyFile: "/etc/tailsite/authkey",
+		StateDir:    "/var/lib/taildeploy/nodes/myapp-main",
+		AuthKeyFile: "/etc/taildeploy/authkey",
 		Tag:         "tag:preview",
 		Identity:    true,
 		Ephemeral:   true,
@@ -102,8 +102,8 @@ func TestSystemdNodeArgs(t *testing.T) {
 	wantFull := []string{
 		"--serve", "127.0.0.1:32100",
 		"--hostname", "myapp-main",
-		"--state-dir", "/var/lib/tailsite/nodes/myapp-main",
-		"--authkey-file", "/etc/tailsite/authkey",
+		"--state-dir", "/var/lib/taildeploy/nodes/myapp-main",
+		"--authkey-file", "/etc/taildeploy/authkey",
 		"--https", "auto",
 		"--tag", "tag:preview",
 		"--identity",

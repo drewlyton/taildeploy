@@ -6,10 +6,10 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/drewlyton/tailsite/internal/deploy"
-	"github.com/drewlyton/tailsite/internal/reconcile"
-	"github.com/drewlyton/tailsite/internal/spec"
-	"github.com/drewlyton/tailsite/internal/store"
+	"github.com/drewlyton/taildeploy/internal/deploy"
+	"github.com/drewlyton/taildeploy/internal/reconcile"
+	"github.com/drewlyton/taildeploy/internal/spec"
+	"github.com/drewlyton/taildeploy/internal/store"
 )
 
 type createRequest struct {

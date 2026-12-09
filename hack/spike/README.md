@@ -1,6 +1,6 @@
 # Spike harness
 
-A shell harness that stands up the real runtime chain with **no tailsite code
+A shell harness that stands up the real runtime chain with **no taildeploy code
 involved**:
 
 ```
@@ -22,8 +22,8 @@ and this stops being evidence.
 ## Running it
 
 ```sh
-export TAILSITE_AUTH_KEY_FILE=~/.config/tailsite/authkey   # mode 0600
-export TAILSITE_TAG=tag:preview                              # optional
+export TAILDEPLOY_AUTH_KEY_FILE=~/.config/taildeploy/authkey   # mode 0600
+export TAILDEPLOY_TAG=tag:preview                              # optional
 
 ./e2e.sh up                     # a static file server as the application
 ./e2e.sh up -- <cmd> [args…]    # your own

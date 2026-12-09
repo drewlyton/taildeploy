@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/drewlyton/tailsite/internal/ports"
+	"github.com/drewlyton/taildeploy/internal/ports"
 )
 
 // TestMain moves this package's port allocations off the shared default so its

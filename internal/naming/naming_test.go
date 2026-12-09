@@ -35,8 +35,8 @@ func TestNodeName(t *testing.T) {
 		{"Design-Prototypes", "feature/Hero-V2", "design-prototypes-feature-hero-v2"},
 		{"corp", "", "corp"},
 		{"", "main", "main"},
-		{"", "", "tailsite"},
-		{"///", "...", "tailsite"},
+		{"", "", "taildeploy"},
+		{"///", "...", "taildeploy"},
 	} {
 		if got := NodeName(tc.project, tc.ref); got != tc.want {
 			t.Errorf("NodeName(%q, %q) = %q, want %q", tc.project, tc.ref, got, tc.want)

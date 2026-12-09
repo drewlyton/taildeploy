@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/drewlyton/tailsite/internal/config"
+	"github.com/drewlyton/taildeploy/internal/config"
 )
 
 func TestPreflightLingerMissingRefuses(t *testing.T) {

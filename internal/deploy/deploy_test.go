@@ -11,12 +11,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/drewlyton/tailsite/internal/config"
-	"github.com/drewlyton/tailsite/internal/git"
-	"github.com/drewlyton/tailsite/internal/ports"
-	"github.com/drewlyton/tailsite/internal/projects"
-	"github.com/drewlyton/tailsite/internal/spec"
-	"github.com/drewlyton/tailsite/internal/store"
+	"github.com/drewlyton/taildeploy/internal/config"
+	"github.com/drewlyton/taildeploy/internal/git"
+	"github.com/drewlyton/taildeploy/internal/ports"
+	"github.com/drewlyton/taildeploy/internal/projects"
+	"github.com/drewlyton/taildeploy/internal/spec"
+	"github.com/drewlyton/taildeploy/internal/store"
 )
 
 var fixedTime = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)

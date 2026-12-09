@@ -188,7 +188,7 @@ read, no `repos.json` fallback.
 | API | `/api/repos`, `/api/repos/{repo}`, `/api/repos/{repo}/refs` | `/api/projects`, `/api/projects/{project}`, `/api/projects/{project}/refs` |
 | Deployment JSON | `repo` | `project` |
 | Create request | `repo` | `project`; `temporary` becomes `*bool` |
-| CLI | `tailsite repo add\|ls\|rm` | `tailsite project add\|ls\|rm` |
+| CLI | `taildeploy repo add\|ls\|rm` | `taildeploy project add\|ls\|rm` |
 | Go | `internal/repos`, `repos.Repo` | `internal/projects`, `projects.Project` |
 | Sentinels | `deploy.ErrRepoRequired`, `ErrUnknownRepo` | `ErrProjectRequired`, `ErrUnknownProject` |
 | Build | `build.Run(…, repo, …)`, `Meta.Repo` | `… project …`, `Meta.Project` |

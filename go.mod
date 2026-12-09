@@ -1,4 +1,4 @@
-module github.com/drewlyton/tailsite
+module github.com/drewlyton/taildeploy
 
 go 1.22
 

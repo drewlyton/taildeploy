@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/drewlyton/tailsite/internal/nodes"
-	"github.com/drewlyton/tailsite/internal/store"
+	"github.com/drewlyton/taildeploy/internal/nodes"
+	"github.com/drewlyton/taildeploy/internal/store"
 )
 
 // errRecoverTerminal aborts a recover write when the record turned terminal

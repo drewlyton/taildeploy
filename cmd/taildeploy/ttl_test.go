@@ -68,9 +68,9 @@ func TestParseResumeAndService(t *testing.T) {
 }
 
 func TestRenderDaemonUnit(t *testing.T) {
-	unit := renderDaemonUnit("/opt/tailsite/bin/tailsite", "/etc/tailsite.toml")
+	unit := renderDaemonUnit("/opt/taildeploy/bin/taildeploy", "/etc/taildeploy.toml")
 	for _, want := range []string{
-		"ExecStart=/opt/tailsite/bin/tailsite -config /etc/tailsite.toml serve\n",
+		"ExecStart=/opt/taildeploy/bin/taildeploy -config /etc/taildeploy.toml serve\n",
 		"Restart=on-failure\n",
 		"WantedBy=default.target\n",
 	} {
@@ -80,8 +80,8 @@ func TestRenderDaemonUnit(t *testing.T) {
 	}
 
 	// A path with a space is quoted so systemd keeps it one argument.
-	quoted := renderDaemonUnit("/opt/my tools/tailsite", "/etc/tailsite.toml")
-	if !strings.Contains(quoted, `ExecStart="/opt/my tools/tailsite" -config /etc/tailsite.toml serve`) {
+	quoted := renderDaemonUnit("/opt/my tools/taildeploy", "/etc/taildeploy.toml")
+	if !strings.Contains(quoted, `ExecStart="/opt/my tools/taildeploy" -config /etc/taildeploy.toml serve`) {
 		t.Errorf("quoted ExecStart missing:\n%s", quoted)
 	}
 }
@@ -90,7 +90,7 @@ func TestServiceInstallAndUninstall(t *testing.T) {
 	var ran [][]string
 	var written map[string]string
 	ops := serviceOps{
-		executable: func() (string, error) { return "/opt/tailsite", nil },
+		executable: func() (string, error) { return "/opt/taildeploy", nil },
 		unitDir:    func() (string, error) { return t.TempDir(), nil },
 		run: func(argv ...string) error {
 			ran = append(ran, append([]string(nil), argv...))
@@ -106,14 +106,14 @@ func TestServiceInstallAndUninstall(t *testing.T) {
 		remove: os.Remove,
 	}
 
-	path, err := ops.install("/etc/tailsite.toml")
+	path, err := ops.install("/etc/taildeploy.toml")
 	if err != nil {
 		t.Fatalf("install: %v", err)
 	}
 	if filepath.Base(path) != daemonServiceName {
 		t.Errorf("unit path = %q, want basename %q", path, daemonServiceName)
 	}
-	if got := written[path]; !strings.Contains(got, "/opt/tailsite -config /etc/tailsite.toml serve") {
+	if got := written[path]; !strings.Contains(got, "/opt/taildeploy -config /etc/taildeploy.toml serve") {
 		t.Errorf("written unit = %q", got)
 	}
 	if len(ran) != 2 || ran[0][2] != "daemon-reload" || ran[1][2] != "enable" {

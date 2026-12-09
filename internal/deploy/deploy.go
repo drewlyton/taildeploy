@@ -21,14 +21,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/drewlyton/tailsite/internal/config"
-	"github.com/drewlyton/tailsite/internal/git"
-	"github.com/drewlyton/tailsite/internal/naming"
-	"github.com/drewlyton/tailsite/internal/ports"
-	"github.com/drewlyton/tailsite/internal/projects"
-	"github.com/drewlyton/tailsite/internal/spec"
-	"github.com/drewlyton/tailsite/internal/store"
-	"github.com/drewlyton/tailsite/internal/units"
+	"github.com/drewlyton/taildeploy/internal/config"
+	"github.com/drewlyton/taildeploy/internal/git"
+	"github.com/drewlyton/taildeploy/internal/naming"
+	"github.com/drewlyton/taildeploy/internal/ports"
+	"github.com/drewlyton/taildeploy/internal/projects"
+	"github.com/drewlyton/taildeploy/internal/spec"
+	"github.com/drewlyton/taildeploy/internal/store"
+	"github.com/drewlyton/taildeploy/internal/units"
 )
 
 // Request is one deployment creation request. Project is the only required field:

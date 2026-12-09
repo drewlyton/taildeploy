@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# End-to-end driver for tailsite Phase 2: the API contract, driven with curl.
+# End-to-end driver for taildeploy Phase 2: the API contract, driven with curl.
 #
-# Runs `tailsite serve`, then drives every endpoint in docs/05-api.md against
-# real systemd with only tssp replaced in offline mode (TAILSITE_E2E_STUB=1):
+# Runs `taildeploy serve`, then drives every endpoint in docs/05-api.md against
+# real systemd with only tssp replaced in offline mode (TAILDEPLOY_E2E_STUB=1):
 #
 #   health, projects, refs, deployments (empty list), async create (201 with
 #   "building" before the build finishes), watching a deployment move
@@ -15,13 +15,13 @@
 #   running after the daemon itself is SIGTERMed.
 #
 # Usage:
-#   TAILSITE_E2E_STUB=1 ./run-api.sh            # offline: only tssp replaced
-#   TAILSITE_AUTH_KEY_FILE=... ./run-api.sh     # real node
+#   TAILDEPLOY_E2E_STUB=1 ./run-api.sh            # offline: only tssp replaced
+#   TAILDEPLOY_AUTH_KEY_FILE=... ./run-api.sh     # real node
 #
 # Requirements (checked here; the daemon adds its own Linger/tssp/state checks):
 #   - go, node, git, curl, stat, tssp on PATH
 #   - systemd user units with Linger=yes
-#   - TAILSITE_AUTH_KEY_FILE -> a reusable auth key, mode 0600 (offline mode
+#   - TAILDEPLOY_AUTH_KEY_FILE -> a reusable auth key, mode 0600 (offline mode
 #     creates a throwaway one because the stub never reads it)
 #
 # What this CANNOT verify from a single host: a *second device* on the tailnet
@@ -35,12 +35,12 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 STATE="$HERE/.state"
-BIN="$STATE/tailsite"
-CONFIG="$STATE/tailsite.toml"
+BIN="$STATE/taildeploy"
+CONFIG="$STATE/taildeploy.toml"
 STATEROOT="$STATE/state"
 
 BASE="http://127.0.0.1:8080"
-UI_UNIT="tailsite-ui-node"
+UI_UNIT="taildeploy-ui-node"
 
 APP_UNITS=()
 NODE_UNITS=()
@@ -130,18 +130,18 @@ poll_live() {
 }
 
 # -- offline mode ----------------------------------------------------------
-# TAILSITE_E2E_STUB=1 replaces tssp on PATH with a stub that prints the same
+# TAILDEPLOY_E2E_STUB=1 replaces tssp on PATH with a stub that prints the same
 # ready: line. The whole path is exercised against real systemd; only Tailscale
 # itself is replaced. A dummy auth key is created because the config requires a
 # 0600 file, which the stub never reads.
-if [[ "${TAILSITE_E2E_STUB:-}" == 1 ]]; then
+if [[ "${TAILDEPLOY_E2E_STUB:-}" == 1 ]]; then
   export PATH="$HERE/stub-tssp:$PATH"
-  if [[ -z "${TAILSITE_AUTH_KEY_FILE:-}" ]]; then
+  if [[ -z "${TAILDEPLOY_AUTH_KEY_FILE:-}" ]]; then
     STUB_KEY="$(mktemp)"
     printf 'stub\n' > "$STUB_KEY"
     chmod 600 "$STUB_KEY"
-    TAILSITE_AUTH_KEY_FILE="$STUB_KEY"
-    export TAILSITE_AUTH_KEY_FILE
+    TAILDEPLOY_AUTH_KEY_FILE="$STUB_KEY"
+    export TAILDEPLOY_AUTH_KEY_FILE
   fi
   printf '\033[1m==> offline mode: tssp replaced by %s/stub-tssp/tssp\033[0m\n' "$HERE"
 fi
@@ -150,21 +150,21 @@ fi
 for tool in go node git curl stat tssp; do
   command -v "$tool" >/dev/null 2>&1 || die "required tool not on PATH: $tool"
 done
-: "${TAILSITE_AUTH_KEY_FILE:?set TAILSITE_AUTH_KEY_FILE to a reusable auth key, mode 0600}"
-[[ -f "$TAILSITE_AUTH_KEY_FILE" ]] ||
-  die "auth key file not found: $TAILSITE_AUTH_KEY_FILE"
-[[ "$(stat -c '%a' "$TAILSITE_AUTH_KEY_FILE")" == 600 ]] ||
-  die "auth key file must be mode 0600: $TAILSITE_AUTH_KEY_FILE"
-[[ -d "$ROOT/cmd/tailsite" ]] ||
-  die "cmd/tailsite does not exist yet; this harness needs the daemon"
+: "${TAILDEPLOY_AUTH_KEY_FILE:?set TAILDEPLOY_AUTH_KEY_FILE to a reusable auth key, mode 0600}"
+[[ -f "$TAILDEPLOY_AUTH_KEY_FILE" ]] ||
+  die "auth key file not found: $TAILDEPLOY_AUTH_KEY_FILE"
+[[ "$(stat -c '%a' "$TAILDEPLOY_AUTH_KEY_FILE")" == 600 ]] ||
+  die "auth key file must be mode 0600: $TAILDEPLOY_AUTH_KEY_FILE"
+[[ -d "$ROOT/cmd/taildeploy" ]] ||
+  die "cmd/taildeploy does not exist yet; this harness needs the daemon"
 
 # -- fresh throwaway state ------------------------------------------------
 rm -rf "$STATE"
 mkdir -p "$STATE/serve" "$STATEROOT"
 
 # -- build the daemon -----------------------------------------------------
-log "building tailsite"
-(cd "$ROOT" && go build -o "$BIN" ./cmd/tailsite)
+log "building taildeploy"
+(cd "$ROOT" && go build -o "$BIN" ./cmd/taildeploy)
 
 # -- throwaway fixture repo ------------------------------------------------
 log "preparing fixture repo (main + feature/x)"
@@ -175,15 +175,15 @@ REPO_GIT="$(bash "$HERE/setup.sh" "$STATE/work")"
 # 127.0.0.1:8080, exactly the $BASE this script drives.
 log "writing resolved config"
 sed -e "s|@STATE_DIR@|$STATEROOT|g" \
-  -e "s|@AUTH_KEY_FILE@|$TAILSITE_AUTH_KEY_FILE|g" \
-  "$HERE/tailsite.toml" > "$CONFIG"
+  -e "s|@AUTH_KEY_FILE@|$TAILDEPLOY_AUTH_KEY_FILE|g" \
+  "$HERE/taildeploy.toml" > "$CONFIG"
 
 # The project list is daemon data, not config: write the fixture project's
 # entry to <state_dir>/projects.json.
 bash "$HERE/write-projects.sh" "$STATEROOT" "file://$REPO_GIT"
 
 # -- serve ------------------------------------------------------------------
-log "tailsite serve (API on $BASE)"
+log "taildeploy serve (API on $BASE)"
 "$BIN" -config "$CONFIG" serve >"$STATE/serve.log" 2>&1 &
 SERVE_PID=$!
 
@@ -231,8 +231,8 @@ grep -q '"state":"building"' "$STATE/create.json" ||
 NAME="$(json_field "$STATE/create.json" name)"
 [[ -n "$NAME" ]] || die "create response has no name"
 [[ "$NAME" == "fixture-feature-x" ]] || die "derived name is $NAME, want fixture-feature-x"
-APP_UNITS+=("tailsite-$NAME-app")
-NODE_UNITS+=("tailsite-$NAME-node")
+APP_UNITS+=("taildeploy-$NAME-app")
+NODE_UNITS+=("taildeploy-$NAME-node")
 log "created $NAME (201, state=building, before the build finished)"
 
 # -- watch it move through its states ----------------------------------------
@@ -252,7 +252,7 @@ PORT0="$(node -e 'const fs=require("fs"); const o=JSON.parse(fs.readFileSync(pro
 log "fetching http://127.0.0.1:$PORT0/ (the app itself, not the node)"
 BODY="$(curl -fsS --max-time 15 "http://127.0.0.1:$PORT0/")" ||
   die "local fetch of the application failed"
-grep -qF "tailsite-e2e-build-marker:v1" <<<"$BODY" ||
+grep -qF "taildeploy-e2e-build-marker:v1" <<<"$BODY" ||
   die "build marker not found in the served page"
 grep -qF 'id="branch">feature/x</p>' <<<"$BODY" ||
   die "feature/x paragraph not found; was the wrong ref checked out?"
@@ -341,7 +341,7 @@ RESUMED_PORT0="$(node -e 'const fs=require("fs"); const o=JSON.parse(fs.readFile
   die "resume changed the port block: $RESUMED_PORT0, want the reused $PORT0"
 RESUMED_BODY="$(curl -fsS --max-time 15 "http://127.0.0.1:$PORT0/")" ||
   die "resumed deployment does not serve on $PORT0"
-grep -qF "tailsite-e2e-build-marker:v1" <<<"$RESUMED_BODY" ||
+grep -qF "taildeploy-e2e-build-marker:v1" <<<"$RESUMED_BODY" ||
   die "resumed deployment lost its built release"
 log "resume OK: same URL ($RESUMED_URL), same port block ($PORT0), app serving again"
 
@@ -360,10 +360,10 @@ MAIN_STATUS="$(curl -sS -o "$STATE/create-main.json" -w '%{http_code}' \
 MAIN_NAME="$(json_field "$STATE/create-main.json" name)"
 [[ "$MAIN_NAME" == "fixture" ]] || die "derived name is $MAIN_NAME, want fixture (the repo alone on its default branch)"
 poll_live "$MAIN_NAME" 0
-APP_UNITS+=("tailsite-$MAIN_NAME-app")
-NODE_UNITS+=("tailsite-$MAIN_NAME-node")
-MAIN_APP_UNIT="tailsite-$MAIN_NAME-app"
-MAIN_NODE_UNIT="tailsite-$MAIN_NAME-node"
+APP_UNITS+=("taildeploy-$MAIN_NAME-app")
+NODE_UNITS+=("taildeploy-$MAIN_NAME-node")
+MAIN_APP_UNIT="taildeploy-$MAIN_NAME-app"
+MAIN_NODE_UNIT="taildeploy-$MAIN_NAME-node"
 log "deployment $MAIN_NAME live (units $MAIN_APP_UNIT / $MAIN_NODE_UNIT)"
 
 log "SIGTERM the daemon; the deployment's app+node units must keep running"

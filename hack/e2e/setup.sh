@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Create (idempotently) a bare git repository from hack/e2e/app/ with the two
-# branches tailsite deploys by ref: `main` and `feature/x`.
+# branches taildeploy deploys by ref: `main` and `feature/x`.
 #
 # Prints the bare repo path on stdout. Deploy it as `file://<path>` (the e2e
 # config template does exactly that). The git reader also accepts the plain
@@ -29,7 +29,7 @@ if [[ ! -d "$APP" ]]; then
 fi
 
 if [[ -z "$WORK_DIR" ]]; then
-  WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/tailsite-e2e-repo.XXXXXX")"
+  WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/taildeploy-e2e-repo.XXXXXX")"
 fi
 mkdir -p "$WORK_DIR"
 BARE="$WORK_DIR/repo.git"
@@ -43,15 +43,15 @@ if [[ -d "$BARE" ]] &&
 fi
 
 rm -rf "$BARE"
-STAGE="$(mktemp -d "${TMPDIR:-/tmp}/tailsite-e2e-stage.XXXXXX")"
+STAGE="$(mktemp -d "${TMPDIR:-/tmp}/taildeploy-e2e-stage.XXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT
 
 # Synthetic identity so the throwaway fixture repo has no dependence on this
 # machine's git config. `.invalid` is a guaranteed-unused TLD.
-export GIT_AUTHOR_NAME="tailsite e2e"
-export GIT_AUTHOR_EMAIL="tailsite-e2e@example.invalid"
-export GIT_COMMITTER_NAME="tailsite e2e"
-export GIT_COMMITTER_EMAIL="tailsite-e2e@example.invalid"
+export GIT_AUTHOR_NAME="taildeploy e2e"
+export GIT_AUTHOR_EMAIL="taildeploy-e2e@example.invalid"
+export GIT_COMMITTER_NAME="taildeploy e2e"
+export GIT_COMMITTER_EMAIL="taildeploy-e2e@example.invalid"
 
 git init --bare --quiet "$BARE"
 

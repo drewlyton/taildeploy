@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/drewlyton/tailsite/internal/projects"
-	"github.com/drewlyton/tailsite/internal/spec"
+	"github.com/drewlyton/taildeploy/internal/projects"
+	"github.com/drewlyton/taildeploy/internal/spec"
 )
 
 // TestProjectWrites drives the whole project-management surface at the handler seam:

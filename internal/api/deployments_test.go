@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/drewlyton/tailsite/internal/projects"
-	"github.com/drewlyton/tailsite/internal/store"
+	"github.com/drewlyton/taildeploy/internal/projects"
+	"github.com/drewlyton/taildeploy/internal/store"
 )
 
 // TestCreateDeploymentIsAsync pins the load-bearing async-create invariant: the
@@ -443,7 +443,7 @@ func TestRestart(t *testing.T) {
 		if rr.Code != http.StatusOK {
 			t.Fatalf("status = %d, want 200; body %s", rr.Code, rr.Body.String())
 		}
-		if want := []string{"tailsite-app-main-app"}; !equalStrings(at.units.restartedUnits(), want) {
+		if want := []string{"taildeploy-app-main-app"}; !equalStrings(at.units.restartedUnits(), want) {
 			t.Errorf("restarted = %v, want %v", at.units.restartedUnits(), want)
 		}
 	})

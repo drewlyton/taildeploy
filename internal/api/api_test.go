@@ -17,16 +17,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/drewlyton/tailsite/internal/config"
-	"github.com/drewlyton/tailsite/internal/events"
-	"github.com/drewlyton/tailsite/internal/jobs"
-	"github.com/drewlyton/tailsite/internal/nodes"
-	"github.com/drewlyton/tailsite/internal/ports"
-	"github.com/drewlyton/tailsite/internal/projects"
-	"github.com/drewlyton/tailsite/internal/reconcile"
-	"github.com/drewlyton/tailsite/internal/spec"
-	"github.com/drewlyton/tailsite/internal/store"
-	"github.com/drewlyton/tailsite/internal/units"
+	"github.com/drewlyton/taildeploy/internal/config"
+	"github.com/drewlyton/taildeploy/internal/events"
+	"github.com/drewlyton/taildeploy/internal/jobs"
+	"github.com/drewlyton/taildeploy/internal/nodes"
+	"github.com/drewlyton/taildeploy/internal/ports"
+	"github.com/drewlyton/taildeploy/internal/projects"
+	"github.com/drewlyton/taildeploy/internal/reconcile"
+	"github.com/drewlyton/taildeploy/internal/spec"
+	"github.com/drewlyton/taildeploy/internal/store"
+	"github.com/drewlyton/taildeploy/internal/units"
 )
 
 // fixedTime is the clock every test API reports, so timestamps are asserted

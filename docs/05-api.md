@@ -139,7 +139,7 @@ Responds `201` with the deployment in state `building`, **before the build
 starts.** A build takes minutes and this is triggered by a button; blocking on
 it is the wrong shape. Progress arrives over `/api/events`.
 
-Every creation path — the API and `tailsite up` — goes through the same
+Every creation path — the API and `taildeploy up` — goes through the same
 receiver (`internal/deploy`), so the persisted record always carries what was
 asked for.
 
@@ -166,7 +166,7 @@ deployment is never silently restarted. An unknown name is `404`.
 
 `GET /api/projects` returns `{"projects": [...]}`: the names in
 `<state_dir>/projects.json`, in file order. That file is daemon data, not the TOML
-config. It is managed with `tailsite project add|ls|rm` and with the write
+config. It is managed with `taildeploy project add|ls|rm` and with the write
 endpoints below. See [04-config.md](04-config.md).
 
 The list is names only: the create form's picker needs nothing else, and
@@ -199,7 +199,7 @@ the fixed `internal error` and never names a URL or a path.
 
 The project list is daemon data, not the TOML config: `<state_dir>/projects.json`
 holds the allowlist a create resolves against plus the per-project build/run
-overrides. It is written by the CLI (`tailsite project add|ls|rm`) and by the
+overrides. It is written by the CLI (`taildeploy project add|ls|rm`) and by the
 endpoints below, which are the surface a UI manages it with. Every write is
 atomic and takes the same advisory lock the CLI takes, so a running daemon and a
 `project` command cannot lose an update, and the next create sees a new entry

@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/drewlyton/tailsite/internal/git"
-	"github.com/drewlyton/tailsite/internal/ports"
-	"github.com/drewlyton/tailsite/internal/store"
+	"github.com/drewlyton/taildeploy/internal/git"
+	"github.com/drewlyton/taildeploy/internal/ports"
+	"github.com/drewlyton/taildeploy/internal/store"
 )
 
 func TestPresentWireShape(t *testing.T) {

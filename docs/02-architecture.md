@@ -46,7 +46,7 @@ and a config file.
 ## Components
 
 ```
-cmd/tailsite/       CLI and daemon entry point
+cmd/taildeploy/       CLI and daemon entry point
 internal/config/      TOML host settings, and the build/run defaults
 internal/projects/       the project list (projects.json): add, get, list, remove
 internal/naming/      project + branch -> node name                      [done]

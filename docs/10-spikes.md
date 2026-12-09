@@ -3,7 +3,7 @@
 Measured results. Every number in these docs comes from here. Do not replace a
 measured number with an estimate; re-measure and update this file.
 
-The harness that produced all of this was ~200 lines of shell, no tailsite
+The harness that produced all of this was ~200 lines of shell, no taildeploy
 code involved. It has been restored and generalised into
 [`hack/spike/`](../hack/spike/) — run it before trusting a runtime assumption
 that has changed underneath you.
