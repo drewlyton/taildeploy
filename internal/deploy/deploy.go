@@ -45,11 +45,22 @@ type Request struct {
 	Name string
 	// Ephemeral is whether the node is registered as ephemeral. nil means true.
 	Ephemeral *bool
+	// Temporary marks the deployment as temporary: it is stopped when its TTL
+	// passes (it is not deleted, so it stays resumable) and it is not brought
+	// back after a reboot. TTLDays is its lifetime in days; zero when temporary
+	// means DefaultTTLDays, and it is ignored when Temporary is false.
+	Temporary bool
+	TTLDays   int
 	// Build and Run override the repo's configured fallback. An omitted
 	// (nil/zero) field falls back to the repo.
 	Build spec.Build
 	Run   spec.Run
 }
+
+// DefaultTTLDays is the lifetime of a temporary deployment when the request
+// does not name one: seven days. It mirrors store.DefaultTTLDays, which is
+// where the record-level default lives.
+const DefaultTTLDays = store.DefaultTTLDays
 
 // Sentinel errors, wrapped with detail by Create. The API maps them to status
 // codes; the CLI prints them.
@@ -67,6 +78,8 @@ var (
 	// WorkingDirectory, so such a command fails at start with "Failed to find
 	// executable" even though the build succeeded.
 	ErrRelativeCommand = errors.New("run.command[0] is a relative path")
+	// ErrInvalidTTL reports a negative temporary lifetime.
+	ErrInvalidTTL = errors.New("ttl_days must not be negative")
 )
 
 // Service creates deployments. The zero value is not usable; obtain one with
@@ -171,6 +184,23 @@ func (s *Service) Create(ctx context.Context, req Request) (store.Deployment, er
 	}
 
 	now := s.now()
+
+	// A temporary deployment gets an absolute expiry computed once here, so
+	// every later reader (the poll loop's reaper, the UI) sees the same
+	// deadline. A resume after expiry renews it from the recorded TTLDays.
+	ttlDays := 0
+	var expiresAt time.Time
+	if req.Temporary {
+		if req.TTLDays < 0 {
+			return store.Deployment{}, fmt.Errorf("%w: %d", ErrInvalidTTL, req.TTLDays)
+		}
+		ttlDays = req.TTLDays
+		if ttlDays == 0 {
+			ttlDays = DefaultTTLDays
+		}
+		expiresAt = now.AddDate(0, 0, ttlDays)
+	}
+
 	rec := store.Deployment{
 		Name:      name,
 		Repo:      repo.Name,
@@ -181,6 +211,9 @@ func (s *Service) Create(ctx context.Context, req Request) (store.Deployment, er
 		Build:     build,
 		Run:       run,
 		Ephemeral: ephemeral,
+		Temporary: req.Temporary,
+		TTLDays:   ttlDays,
+		ExpiresAt: expiresAt,
 		Ports:     block,
 		Tag:       s.cfg.Tag,
 		Tracked:   true,

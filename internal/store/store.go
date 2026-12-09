@@ -81,6 +81,19 @@ type Deployment struct {
 	// it when it goes offline). Defaults to true at creation.
 	Ephemeral bool `json:"ephemeral"`
 
+	// Temporary marks a deployment whose time is bounded: it is stopped when
+	// ExpiresAt passes (never deleted, so it can be resumed), and it is not
+	// brought back after a reboot. A record written before this field existed
+	// has it false and is therefore persistent. It is a different thing from
+	// Ephemeral, which is a property of the node alone.
+	Temporary bool `json:"temporary,omitempty"`
+	// TTLDays is the lifetime a temporary deployment was created with, kept so
+	// a resume renews the window rather than expiring again immediately.
+	TTLDays int `json:"ttl_days,omitempty"`
+	// ExpiresAt is when a temporary deployment expires. Zero for a persistent
+	// one. It is set once at creation and renewed on a resume after expiry.
+	ExpiresAt time.Time `json:"expires_at"`
+
 	URL   string `json:"url"`
 	Ports []int  `json:"ports"`
 	Tag   string `json:"tag"`
@@ -91,6 +104,17 @@ type Deployment struct {
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 	BuiltAt   time.Time `json:"built_at"`
+}
+
+// DefaultTTLDays is the lifetime of a temporary deployment when the creation
+// request does not name one: seven days.
+const DefaultTTLDays = 7
+
+// Expired reports whether d is a temporary deployment whose expiry has
+// passed. A persistent record is never expired, and a temporary record with a
+// zero expiry (which creation never writes) is treated as not yet expiring.
+func (d Deployment) Expired(now time.Time) bool {
+	return d.Temporary && !d.ExpiresAt.IsZero() && !now.Before(d.ExpiresAt)
 }
 
 // ErrNotFound is returned when a name has no record on disk.
