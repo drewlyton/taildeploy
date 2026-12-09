@@ -221,8 +221,6 @@ func (f *fakeUnits) Listeners(ctx context.Context, unit string) ([]int, error) {
 	return ports, nil
 }
 
-func (f *fakeUnits) Remove(ctx context.Context, unit string) error { return nil }
-
 func (f *fakeUnits) closeAll() {
 	for _, ln := range f.listeners {
 		_ = ln.Close()

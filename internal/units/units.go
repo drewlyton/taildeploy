@@ -7,10 +7,7 @@
 // be tested with a fake and no systemd or tailnet exists in the tests.
 package units
 
-import (
-	"context"
-	"errors"
-)
+import "context"
 
 // NodeSpec is everything needed to start the tssp node unit for one
 // deployment. It is deliberately plain: nothing here imports internal/config.
@@ -35,18 +32,10 @@ type AppSpec struct {
 	EnvFile                string
 	MemoryMax, CPUQuota    string
 	TasksMax               int
-	Persistent             bool
 }
 
 // UnitName is the systemd unit name for the application.
 func (s AppSpec) UnitName() string { return "taildeploy-" + s.Deployment + "-app" }
-
-// ErrUnitNotFound reports that a systemd unit does not exist. The Phase 1
-// transient manager treats an absent unit as success for Stop (stopping is
-// idempotent) and reports it from Remove (clearing failed state is only
-// meaningful for a unit that exists). The persistent-unit path will use it
-// more broadly.
-var ErrUnitNotFound = errors.New("unit not found")
 
 // Manager shells out to systemd on behalf of the rest of the daemon. It is
 // the seam that keeps internal/nodes and internal/reconcile testable without
@@ -82,5 +71,4 @@ type Manager interface {
 	// attributed; a non-nil error means the enumeration itself failed, which is
 	// not the same as "there is nothing listening".
 	Listeners(ctx context.Context, unit string) ([]int, error)
-	Remove(ctx context.Context, unit string) error
 }

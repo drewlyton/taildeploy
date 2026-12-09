@@ -46,7 +46,7 @@ func TestProbeTCPSuccessPrompt(t *testing.T) {
 
 	port := ln.Addr().(*net.TCPAddr).Port
 	start := time.Now()
-	if err := Probe(context.Background(), port, "", 5*time.Second); err != nil {
+	if err := ProbeWhile(context.Background(), port, "", 5*time.Second, nil); err != nil {
 		t.Fatalf("Probe: %v", err)
 	}
 	if d := time.Since(start); d > time.Second {
@@ -61,7 +61,7 @@ func TestProbeHTTPSuccess(t *testing.T) {
 	defer srv.Close()
 	port := portOf(t, srv.URL)
 
-	if err := Probe(context.Background(), port, "/health", 5*time.Second); err != nil {
+	if err := ProbeWhile(context.Background(), port, "/health", 5*time.Second, nil); err != nil {
 		t.Fatalf("Probe: %v", err)
 	}
 }
@@ -73,7 +73,7 @@ func TestProbeHTTPSuccessRedirect(t *testing.T) {
 	defer srv.Close()
 	port := portOf(t, srv.URL)
 
-	if err := Probe(context.Background(), port, "/health", 5*time.Second); err != nil {
+	if err := ProbeWhile(context.Background(), port, "/health", 5*time.Second, nil); err != nil {
 		t.Fatalf("Probe 3xx: %v", err)
 	}
 }
@@ -87,7 +87,7 @@ func TestProbeHealthPathPrependsSlash(t *testing.T) {
 	defer srv.Close()
 	port := portOf(t, srv.URL)
 
-	if err := Probe(context.Background(), port, "health", 5*time.Second); err != nil {
+	if err := ProbeWhile(context.Background(), port, "health", 5*time.Second, nil); err != nil {
 		t.Fatalf("Probe: %v", err)
 	}
 	if gotPath != "/health" {
@@ -98,7 +98,7 @@ func TestProbeHealthPathPrependsSlash(t *testing.T) {
 func TestProbeTimeoutNoListener(t *testing.T) {
 	port := reserveClosedPort(t)
 	start := time.Now()
-	err := Probe(context.Background(), port, "", 100*time.Millisecond)
+	err := ProbeWhile(context.Background(), port, "", 100*time.Millisecond, nil)
 	if err == nil {
 		t.Fatal("Probe with nothing listening: want error, got nil")
 	}
@@ -114,7 +114,7 @@ func TestProbeTimeoutNon2xx3xx(t *testing.T) {
 	defer srv.Close()
 	port := portOf(t, srv.URL)
 
-	err := Probe(context.Background(), port, "/health", 150*time.Millisecond)
+	err := ProbeWhile(context.Background(), port, "/health", 150*time.Millisecond, nil)
 	if err == nil {
 		t.Fatal("Probe against 500: want error, got nil")
 	}
@@ -138,7 +138,7 @@ func TestProbeWhileStopsWhenAliveGoesFalse(t *testing.T) {
 }
 
 // TestProbeWhileAliveTrueStillTimesOut pins the other half: an alive process
-// that never answers keeps Probe's ordinary timeout behaviour.
+// that never answers keeps ProbeWhile's ordinary timeout behaviour.
 func TestProbeWhileAliveTrueStillTimesOut(t *testing.T) {
 	port := reserveClosedPort(t)
 	err := ProbeWhile(context.Background(), port, "", 150*time.Millisecond, func(context.Context) (bool, error) {

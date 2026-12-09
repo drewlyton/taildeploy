@@ -109,7 +109,7 @@ func (m *systemdManager) runTransient(ctx context.Context, unit string, opts, ar
 // spike harness does. It is best-effort: an absent unit is fine.
 func (m *systemdManager) stopAndReset(ctx context.Context, unit string) {
 	_ = m.Stop(ctx, unit)
-	_ = m.Remove(ctx, unit)
+	_ = m.resetFailed(ctx, unit)
 }
 
 // Stop stops a unit. It is idempotent: a unit that does not exist is already
@@ -303,16 +303,17 @@ func (m *systemdManager) invocationID(ctx context.Context, unit string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// Remove clears a unit's failed state (systemctl reset-failed). This is the
-// cleanup gesture for a transient unit; reset-failed never stops a running one.
-func (m *systemdManager) Remove(ctx context.Context, unit string) error {
+// resetFailed clears a unit's failed state (systemctl reset-failed). This is
+// the cleanup gesture for a transient unit; reset-failed never stops a running
+// one.
+func (m *systemdManager) resetFailed(ctx context.Context, unit string) error {
 	cmd := exec.CommandContext(ctx, "systemctl", "--user", "reset-failed", unit)
 	out, err := cmd.CombinedOutput()
 	if err == nil {
 		return nil
 	}
 	if notLoaded(string(out)) {
-		return ErrUnitNotFound
+		return nil
 	}
 	return fmt.Errorf("units: systemctl reset-failed %s: %w: %s", unit, err, strings.TrimSpace(string(out)))
 }

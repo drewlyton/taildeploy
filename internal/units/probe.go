@@ -27,18 +27,15 @@ var ErrUnitNotRunning = errors.New("application unit is not running")
 // continues, so a transient systemctl failure never fails a healthy start.
 type Alive func(ctx context.Context) (bool, error)
 
-// Probe waits until the application on 127.0.0.1:port answers. When health is
-// empty it dials the port — a successful TCP connection is enough — and
+// ProbeWhile waits until the application on 127.0.0.1:port answers. When health
+// is empty it dials the port — a successful TCP connection is enough — and
 // otherwise GETs the health path and accepts any 2xx or 3xx response. It polls
 // until timeout and returns an error if the application never became ready.
-func Probe(ctx context.Context, port int, health string, timeout time.Duration) error {
-	return ProbeWhile(ctx, port, health, timeout, nil)
-}
-
-// ProbeWhile is Probe with a liveness check. After every failed attempt it asks
-// alive whether the process is still expected to come up; when alive answers
-// false the wait ends at once with ErrUnitNotRunning. A nil alive is exactly
-// Probe: the wait runs the full timeout and reports the last probe error.
+//
+// After every failed attempt it asks alive whether the process is still
+// expected to come up; when alive answers false the wait ends at once with
+// ErrUnitNotRunning. A nil alive means the wait runs the full timeout and
+// reports the last probe error.
 func ProbeWhile(ctx context.Context, port int, health string, timeout time.Duration, alive Alive) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()

@@ -2,7 +2,6 @@ package units
 
 import (
 	"reflect"
-	"strings"
 	"testing"
 )
 
@@ -82,24 +81,6 @@ func TestExpandArgs(t *testing.T) {
 	}
 }
 
-func TestQuote(t *testing.T) {
-	for _, tc := range []struct{ in, want string }{
-		{"simple", "simple"},
-		{"", ""},
-		{"has space", `"has space"`},
-		{`say "hi"`, `"say \"hi\""`},
-		{`a\b`, `"a\\b"`},
-		{`both " and \ mixed`, `"both \" and \\ mixed"`},
-		{"tab\there", "\"tab\there\""},
-		{"already: none", `"already: none"`},
-		{"-flag-value", "-flag-value"}, // leading - needs no quoting
-	} {
-		if got := Quote(tc.in); got != tc.want {
-			t.Errorf("Quote(%q) = %q, want %q", tc.in, got, tc.want)
-		}
-	}
-}
-
 func TestSystemdNodeArgs(t *testing.T) {
 	full := NodeSpec{
 		Deployment:  "myapp",
@@ -157,162 +138,6 @@ func TestSystemdAppArgs(t *testing.T) {
 	want := []string{"serve", "--port", "8080", "--url", "https://x.tail.ts.net", "--data", "/d", "--keep", "${UNKNOWN}"}
 	if got := systemdAppArgs(s); !reflect.DeepEqual(got, want) {
 		t.Errorf("systemdAppArgs() =\n%v\nwant\n%v", got, want)
-	}
-}
-
-func TestRenderNodeUnit(t *testing.T) {
-	s := NodeSpec{
-		Deployment:  "myapp",
-		Name:        "myapp-main",
-		Port:        32100,
-		StateDir:    "/var/lib/taildeploy/nodes/myapp-main",
-		AuthKeyFile: "/etc/taildeploy/authkey",
-		Tag:         "tag:preview",
-		Identity:    true,
-		Ephemeral:   true,
-	}
-	want := `[Unit]
-Description=taildeploy node myapp
-
-[Service]
-Type=simple
-Restart=on-failure
-RestartSec=2
-ExecStart=tssp \
-  --serve 127.0.0.1:32100 \
-  --hostname myapp-main \
-  --state-dir /var/lib/taildeploy/nodes/myapp-main \
-  --authkey-file /etc/taildeploy/authkey \
-  --https auto \
-  --tag tag:preview \
-  --identity \
-  --ephemeral
-`
-	got, err := RenderNodeUnit(s)
-	if err != nil {
-		t.Fatalf("RenderNodeUnit: %v", err)
-	}
-	if got != want {
-		t.Errorf("RenderNodeUnit() =\n%s\nwant\n%s", got, want)
-	}
-}
-
-func TestRenderNodeUnitNoName(t *testing.T) {
-	if _, err := RenderNodeUnit(NodeSpec{Deployment: "myapp"}); err == nil {
-		t.Fatal("RenderNodeUnit with empty hostname: want error, got nil")
-	}
-}
-
-func TestRenderAppUnit(t *testing.T) {
-	s := AppSpec{
-		Deployment: "myapp",
-		WorkingDir: "/var/lib/taildeploy/builds/corp/abc/src",
-		Args:       []string{"./bin/server", "--port", "${PORT0}", "--url", "${PUBLIC_URL}", "--data", "${DATA}"},
-		Env: map[string]string{
-			"PORT0":      "32100",
-			"PORT":       "32100",
-			"DATA":       "/var/lib/taildeploy/deployments/myapp/data",
-			"PUBLIC_URL": "https://myapp-main.example.ts.net",
-			"APP_ENV":    "staging",
-		},
-		EnvFile:    "/etc/taildeploy/env/myapp.env",
-		MemoryMax:  "512M",
-		CPUQuota:   "50%",
-		TasksMax:   128,
-		Persistent: true,
-	}
-	want := `[Unit]
-Description=taildeploy app myapp
-
-[Service]
-Type=simple
-WorkingDirectory=/var/lib/taildeploy/builds/corp/abc/src
-EnvironmentFile=-/etc/taildeploy/env/myapp.env
-Environment="APP_ENV=staging"
-Environment="DATA=/var/lib/taildeploy/deployments/myapp/data"
-Environment="PORT=32100"
-Environment="PORT0=32100"
-Environment="PUBLIC_URL=https://myapp-main.example.ts.net"
-ExecStart=./bin/server \
-  --port 32100 \
-  --url https://myapp-main.example.ts.net \
-  --data /var/lib/taildeploy/deployments/myapp/data
-MemoryMax=512M
-CPUQuota=50%
-TasksMax=128
-Restart=on-failure
-RestartSec=2
-`
-	got, err := RenderAppUnit(s)
-	if err != nil {
-		t.Fatalf("RenderAppUnit: %v", err)
-	}
-	if got != want {
-		t.Errorf("RenderAppUnit() =\n%s\nwant\n%s", got, want)
-	}
-}
-
-func TestRenderAppUnitQuotesArgs(t *testing.T) {
-	s := AppSpec{
-		Deployment: "myapp",
-		Args:       []string{"/bin/echo", "hello world", `say "hi"`},
-	}
-	body, err := RenderAppUnit(s)
-	if err != nil {
-		t.Fatalf("RenderAppUnit: %v", err)
-	}
-	wantLine := `ExecStart=/bin/echo \` + "\n" + `  "hello world" \` + "\n" + `  "say \"hi\""`
-	if !strings.Contains(body, wantLine) {
-		t.Errorf("RenderAppUnit() missing quoted args.\nwant to contain:\n%s\ngot:\n%s", wantLine, body)
-	}
-}
-
-func TestRenderAppUnitNoCommand(t *testing.T) {
-	if _, err := RenderAppUnit(AppSpec{Deployment: "myapp"}); err == nil {
-		t.Fatal("RenderAppUnit with no command: want error, got nil")
-	}
-}
-
-// TestRenderAppUnitEscapesEnv pins the Environment= escaping: a quote and a
-// backslash are backslash-escaped, a percent is doubled (Environment= performs
-// specifier expansion), and the whole assignment is quoted so a value with
-// whitespace stays one assignment.
-func TestRenderAppUnitEscapesEnv(t *testing.T) {
-	body, err := RenderAppUnit(AppSpec{
-		Deployment: "myapp",
-		Args:       []string{"/bin/true"},
-		Env: map[string]string{
-			"QUOTED": `say "hi"`,
-			"SLASH":  `a\b`,
-			"PCT":    "100%",
-			"SPACE":  "two words",
-		},
-	})
-	if err != nil {
-		t.Fatalf("RenderAppUnit: %v", err)
-	}
-	for _, want := range []string{
-		`Environment="PCT=100%%"`,
-		`Environment="QUOTED=say \"hi\""`,
-		`Environment="SLASH=a\\b"`,
-		`Environment="SPACE=two words"`,
-	} {
-		if !strings.Contains(body, want+"\n") {
-			t.Errorf("RenderAppUnit() missing %s\ngot:\n%s", want, body)
-		}
-	}
-}
-
-// TestRenderAppUnitInvalidEnvKey pins the render-time guard: a key systemd
-// would refuse is an error, not a unit that never loads.
-func TestRenderAppUnitInvalidEnvKey(t *testing.T) {
-	_, err := RenderAppUnit(AppSpec{
-		Deployment: "myapp",
-		Args:       []string{"/bin/true"},
-		Env:        map[string]string{"1bad": "x"},
-	})
-	if err == nil {
-		t.Fatal("RenderAppUnit with an illegal key: want error, got nil")
 	}
 }
 

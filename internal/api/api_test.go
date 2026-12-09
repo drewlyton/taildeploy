@@ -100,14 +100,8 @@ func (f *fakeUnits) Follow(ctx context.Context, unit string, tail int, sink func
 	}
 	return nil
 }
-func (f *fakeUnits) Remove(context.Context, string) error { return nil }
-
 func (f *fakeUnits) Listeners(context.Context, string) ([]int, error) { return nil, nil }
-func (f *fakeUnits) stoppedUnits() []string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return append([]string(nil), f.stopped...)
-}
+
 func (f *fakeUnits) restartedUnits() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
