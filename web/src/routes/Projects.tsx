@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
-import { Link, createRoute } from '@tanstack/react-router'
+import { Link, createRoute, redirect } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { rootRoute } from './__root'
 import { api, errorMessage } from '../api/client'
@@ -22,7 +22,7 @@ import { Skeleton } from '../components/ui/skeleton'
 import { argvLine } from '../lib/format'
 
 /*
- * The projects list. See docs/06-ui.md.
+ * The projects list, and the home screen (`/`). See docs/06-ui.md.
  *
  * A project is the top-level primitive a deployment is created from, so this
  * screen shows the effective picture -- what a create would inherit -- rather
@@ -353,8 +353,21 @@ export function Projects() {
   )
 }
 
-export const projectsRoute = createRoute({
+export const indexRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/',
+  component: Projects,
+})
+
+/**
+ * `/projects` was the list's URL before it became the home route. The project
+ * screens still live beneath it (`/projects/new`, `/projects/$name`), so the
+ * bare path redirects to the list rather than answering 404.
+ */
+export const projectsRedirectRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/projects',
-  component: Projects,
+  beforeLoad: () => {
+    throw redirect({ to: '/' })
+  },
 })

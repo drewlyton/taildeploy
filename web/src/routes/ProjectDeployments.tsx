@@ -17,8 +17,8 @@ import { rootRoute } from './__root'
  * docs/06-ui.md.
  *
  * The filter is client-side over the polled `/api/deployments` list, the same
- * rows the home screen renders cut the other way. The title and the branch are
- * the project's, so a deployment that outlives its project (the API
+ * rows the all-deployments screen renders cut the other way. The title and the
+ * branch are the project's, so a deployment that outlives its project (the API
  * deliberately does not consult deployments on delete) still shows up here and
  * can still be opened.
  */

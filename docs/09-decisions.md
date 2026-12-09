@@ -192,14 +192,15 @@ be a design change recorded here first, not a class added to a document element.
 `npx shadcn@latest add sidebar -y -o`, which also brought its dependencies
 (`sheet`, `tooltip`, `separator`, `skeleton`, `use-mobile`). `App.tsx` renders
 `TooltipProvider` → `SidebarProvider` → `Sidebar collapsible="icon"` →
-`SidebarInset`. The destinations — `/` "All deployments", `/projects`
-"Projects" with one `SidebarMenuSubButton` per project beneath it, and `/new`
-"New deployment" — are `SidebarMenuButton`s in a `SidebarGroup` inside
-`SidebarContent`, and the sidebar has no header above them. (The project
-sub-entries, the project screen they open, and the search and filter on the
-deployments screen came later; see "Projects are listed in the sidebar, and a
-project is its own screen" and "Client-side search and filtering with fuse.js"
-below.) The `/api/me` identity and the collapse control share the `SidebarFooter`,
+`SidebarInset`. The destinations — `/` "Projects" with one
+`SidebarMenuSubButton` per project beneath it, `/deployments` "All
+deployments", and `/new` "New deployment" — are `SidebarMenuButton`s in a
+`SidebarGroup` inside `SidebarContent`, and the sidebar has no header above
+them. (The project sub-entries, the project screen they open, the search and
+filter on the deployments screen, and the projects-first order and paths came
+later; see "Projects are listed in the sidebar, and a project is its own
+screen", "Client-side search and filtering with fuse.js", and "The projects
+list is the home route" below.) The `/api/me` identity and the collapse control share the `SidebarFooter`,
 trigger last. The active state comes from the router (`useMatchRoute`: exact by
 default on the fixed entries, and `fuzzy` with the project's own params on each
 project entry, which stays lit across its screen and its editor) and the anchor
@@ -253,7 +254,9 @@ project** entry at the foot of that list (which links to `/projects/new`), and
 **New deployment** (`/new`). A project entry opens `/projects/$name`, a
 project's own screen: its title, its deployments, and a **Configure** secondary
 button on the right that leads to the editor. The editor moved from
-`/projects/$name` to `/projects/$name/edit`.
+`/projects/$name` to `/projects/$name/edit`. The order of the fixed items and
+the projects path changed later — see "The projects list is the home route"
+below.
 
 **Why.** The flat three-link nav made a project reachable only through the
 Projects list, and the list's only action was Edit, so "look at this project"
@@ -279,6 +282,33 @@ still be visible and openable.
 the Projects entry simply has no children (the Projects list page still shows
 the error and a Retry). A long project name truncates in the sidebar. `/projects/new`
 still shadows a project named `new`, now for both screens; that is unchanged.
+
+---
+
+## The projects list is the home route; deployments move to `/deployments`
+
+**Decision.** `/` renders the project list, and the list of every deployment
+lives at `/deployments`. The sidebar order follows the swap: **Projects** (with
+its per-project entries and **Add project**) first, then **All deployments**,
+then **New deployment**. `/projects` is no longer a screen of its own: the bare
+path redirects to `/`, because a project's own routes keep that prefix
+(`/projects/new`, `/projects/$name`, `/projects/$name/edit`) and a section root
+that exists should not answer 404.
+
+**Why.** A project is the primitive a deployment is created from; a deployment
+is one resolved instance of it. Making the instances the landing screen put the
+derived object in front of the source, and the nav order now reads the same way
+the data does — the project list first, then every deployment. `/deployments`
+is spelled out rather than left at `/` so the URL says what the screen is and
+the home route was free to change without stranding the deployments list at a
+path that reads like a section root.
+
+**Cost.** One extra route, the `/projects` redirect. Every link that meant "the
+deployments list" — the detail screen's back link, the not-found screens, the
+delete-success navigation, and the deployment card's own doc comment — now
+points at `/deployments`, while every "back to projects" link points at `/`.
+The Projects entry's `isActive` stays an exact match on `/`, so it does not
+light on a project's own screen; each project entry already opts into `fuzzy`.
 
 ---
 

@@ -543,7 +543,7 @@ export function ProjectForm(props: Props) {
                 Cancel
               </Link>
             ) : (
-              <Link to="/projects" className={buttonVariants({ variant: 'outline' })}>
+              <Link to="/" className={buttonVariants({ variant: 'outline' })}>
                 Cancel
               </Link>
             )}

@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { Link, Outlet, useMatchRoute } from '@tanstack/react-router'
-import { FolderGit2Icon, LayoutGridIcon, PlusIcon } from 'lucide-react'
+import { FolderGit2Icon, FolderPlusIcon, LayoutGridIcon, PlusIcon } from 'lucide-react'
 import { useDeploymentEvents } from './api/events'
 import { useMe, useProjects } from './api/queries'
 import {
@@ -84,11 +84,12 @@ export function AppLayout() {
 }
 
 /**
- * The destinations: **All deployments**, **Projects** with one entry per
- * project beneath it (and an **Add project** entry at the foot of that list),
- * and **New deployment**. The project list is read from `/api/projects`, the
- * same query the create form's picker uses, so a project added or removed
- * anywhere is reflected here without a second source.
+ * The destinations, projects first: **Projects** (the home screen, `/`) with one
+ * entry per project beneath it and an **Add project** entry at the foot of that
+ * list, then **All deployments** (`/deployments`), then **New deployment**
+ * (`/new`). The project list is read from `/api/projects`, the same query the
+ * create form's picker uses, so a project added or removed anywhere is
+ * reflected here without a second source.
  *
  * `isActive` comes from the router rather than the link's own `activeProps`,
  * because the shadcn button needs to know it is active for its styling and its
@@ -123,19 +124,8 @@ function Navigation() {
           <SidebarMenuItem>
             <SidebarMenuButton
               isActive={matchRoute({ to: '/' }) !== false}
-              tooltip="All deployments"
-              render={<Link to="/" onClick={closeOnNavigate} />}
-            >
-              <LayoutGridIcon />
-              <span>All deployments</span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              isActive={matchRoute({ to: '/projects' }) !== false}
               tooltip="Projects"
-              render={<Link to="/projects" onClick={closeOnNavigate} />}
+              render={<Link to="/" onClick={closeOnNavigate} />}
             >
               <FolderGit2Icon />
               <span>Projects</span>
@@ -172,11 +162,22 @@ function Navigation() {
                   isActive={matchRoute({ to: '/projects/new' }) !== false}
                   render={<Link to="/projects/new" onClick={closeOnNavigate} />}
                 >
-                  <PlusIcon />
+                  <FolderPlusIcon />
                   <span>Add project</span>
                 </SidebarMenuSubButton>
               </SidebarMenuSubItem>
             </SidebarMenuSub>
+          </SidebarMenuItem>
+
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              isActive={matchRoute({ to: '/deployments' }) !== false}
+              tooltip="All deployments"
+              render={<Link to="/deployments" onClick={closeOnNavigate} />}
+            >
+              <LayoutGridIcon />
+              <span>All deployments</span>
+            </SidebarMenuButton>
           </SidebarMenuItem>
 
           <SidebarMenuItem>

@@ -25,8 +25,9 @@ import { age, expiresIn, shortCommit, stripScheme } from '../lib/format'
  * always present: a refresh must not move a card.
  *
  * This module is shared by the two screens that render a list of deployments --
- * "All deployments" (`/`) and a project's own screen (`/projects/$name`) -- so
- * the card reads the same wherever a deployment appears.
+ * "All deployments" (`/deployments`) and a project's own screen
+ * (`/projects/$name`) -- so the card reads the same wherever a deployment
+ * appears.
  */
 
 /** Newest first by creation time, falling back to the last update, with the

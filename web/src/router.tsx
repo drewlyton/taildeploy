@@ -1,9 +1,9 @@
 import { createRouter } from '@tanstack/react-router'
 import { rootRoute } from './routes/__root'
-import { indexRoute } from './routes/Deployments'
+import { deploymentsRoute } from './routes/Deployments'
 import { newRoute } from './routes/NewDeployment'
 import { deploymentRoute } from './routes/DeploymentDetail'
-import { projectsRoute } from './routes/Projects'
+import { indexRoute, projectsRedirectRoute } from './routes/Projects'
 import { projectNewRoute } from './routes/ProjectNew'
 import { projectDeploymentsRoute } from './routes/ProjectDeployments'
 import { projectEditRoute } from './routes/ProjectEdit'
@@ -18,6 +18,9 @@ import { NotFound } from './routes/NotFound'
  * `/projects/$name/edit`. `/projects/new` is registered alongside them: the
  * static segment outranks the dynamic one, so a project literally named "new"
  * cannot be viewed or edited. That is accepted and recorded in docs/06-ui.md.
+ * The bare `/projects` is not a screen of its own: it redirects to the list,
+ * which is the home route (`/`), so a project's own paths keep their prefix
+ * and an old link still lands somewhere.
  *
  * Deep links survive a reload because the Go server falls back to index.html
  * for any non-asset path (internal/web/web.go), which is what a history-based
@@ -26,8 +29,9 @@ import { NotFound } from './routes/NotFound'
 const routeTree = rootRoute.addChildren([
   indexRoute,
   newRoute,
+  deploymentsRoute,
   deploymentRoute,
-  projectsRoute,
+  projectsRedirectRoute,
   projectNewRoute,
   projectDeploymentsRoute,
   projectEditRoute,

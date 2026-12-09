@@ -220,6 +220,16 @@ preselect the project, which the project screen's empty state uses. See
 in the sidebar, and a project is its own screen", "Client-side search and
 filtering with fuse.js").
 
+**The project list is the home route — done.** `/` is now the project list and
+every deployment is listed at `/deployments`, which reorders the sidebar:
+**Projects** (with its per-project entries and **Add project**, now a
+folder-plus icon) first, then **All deployments**, then **New deployment**.
+`/projects` is not a screen — the project screens keep that prefix, so the bare
+path redirects to `/`. The deployments list's links — the detail screen's back
+link, the not-found screens, the delete-success navigation — point at
+`/deployments`. See [06-ui.md](06-ui.md) and [09-decisions.md](09-decisions.md)
+("The projects list is the home route; deployments move to `/deployments`").
+
 ## Done
 
 | Thing | State |

@@ -9,7 +9,7 @@ export function ProjectNew() {
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
       <Link
-        to="/projects"
+        to="/"
         className="w-fit text-sm text-muted-foreground transition-colors hover:text-foreground"
       >
         ← Projects

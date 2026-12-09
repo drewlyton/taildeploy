@@ -23,8 +23,9 @@ import {
 import { rootRoute } from './__root'
 
 /*
- * The home screen: every deployment, filterable by project and searchable by
- * name or branch. See docs/06-ui.md.
+ * Every deployment, at `/deployments`, filterable by project and searchable by
+ * name or branch. See docs/06-ui.md. The project list is the home screen (`/`);
+ * this is the one place every deployment is listed.
  *
  * Filtering and searching are client-side over the one `/api/deployments` list.
  * The list is small and already polled whole, so a server-side query would add
@@ -215,8 +216,8 @@ function NoMatches({ onClear }: { onClear: () => void }) {
   )
 }
 
-export const indexRoute = createRoute({
+export const deploymentsRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: '/',
+  path: '/deployments',
   component: Deployments,
 })

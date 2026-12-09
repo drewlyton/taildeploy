@@ -13,7 +13,7 @@ export function NotFound() {
       <p className="mt-2 text-sm text-muted-foreground">
         That page does not exist.
       </p>
-      <Link to="/" className={buttonVariants({ className: 'mt-6' })}>
+      <Link to="/deployments" className={buttonVariants({ className: 'mt-6' })}>
         Back to deployments
       </Link>
     </div>
