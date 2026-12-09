@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -50,16 +51,69 @@ type fakeUnits struct {
 	// demonstrable.
 	journalUnitCalls int
 	journalUnitFn    func(ctx context.Context, unit string, lines int) ([]string, error)
+
+	// listeners are the real loopback listeners RunApp opens on PORT0, so the
+	// (real) readiness probe has something to connect to and Active reports a
+	// unit running. Tests that stub the deployment path never populate it.
+	listeners map[string]net.Listener
 }
 
 var _ units.Manager = (*fakeUnits)(nil)
 
 func (f *fakeUnits) RunNode(context.Context, units.NodeSpec) error { return nil }
-func (f *fakeUnits) RunApp(context.Context, units.AppSpec) error   { return nil }
+
+// RunApp starts a real loopback listener on PORT0 (when the spec has one), the
+// way reconcile's fake does, so a test can drive the real readiness probe
+// through the API without systemd.
+func (f *fakeUnits) RunApp(_ context.Context, s units.AppSpec) error {
+	port := s.Env["PORT0"]
+	if port == "" {
+		return nil
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.listeners == nil {
+		f.listeners = map[string]net.Listener{}
+	}
+	unit := s.UnitName()
+	if ln, ok := f.listeners[unit]; ok {
+		_ = ln.Close()
+		delete(f.listeners, unit)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:"+port)
+	if err != nil {
+		return err
+	}
+	f.listeners[unit] = ln
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_ = c.Close()
+		}
+	}()
+	return nil
+}
+
+func (f *fakeUnits) closeAll() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for unit, ln := range f.listeners {
+		_ = ln.Close()
+		delete(f.listeners, unit)
+	}
+}
+
 func (f *fakeUnits) Stop(_ context.Context, unit string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.stopped = append(f.stopped, unit)
+	if ln, ok := f.listeners[unit]; ok {
+		_ = ln.Close()
+		delete(f.listeners, unit)
+	}
 	return nil
 }
 func (f *fakeUnits) Restart(_ context.Context, unit string) error {
@@ -72,7 +126,9 @@ func (f *fakeUnits) Active(ctx context.Context, unit string) (bool, error) {
 	if f.activeFn != nil {
 		return f.activeFn(ctx, unit)
 	}
-	return false, nil
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.listeners[unit] != nil, nil
 }
 func (f *fakeUnits) Journal(ctx context.Context, unit string, lines int) ([]string, error) {
 	if f.journalFn != nil {
@@ -193,8 +249,15 @@ func newTestAPI(t *testing.T, mutate func(*Options)) *apiTest {
 
 	u := &fakeUnits{}
 	n := &fakeNodes{}
-	orch := reconcile.New(reconcile.Options{Config: cfg, Store: st, Ports: pa, Repos: rs, Units: u, Nodes: n})
 	hub := events.NewHub()
+	// Wire the orchestrator's transitions into the hub the API serves, as serve
+	// does, so the SSE side of a state write is exercised too.
+	orch := reconcile.New(reconcile.Options{
+		Config: cfg, Store: st, Ports: pa, Repos: rs, Units: u, Nodes: n,
+		OnTransition: func(d store.Deployment) {
+			hub.Transition(d.Name, string(d.State), d.URL, d.Commit, d.UpdatedAt)
+		},
+	})
 	runner := jobs.New()
 	logBuf := &syncBuffer{}
 

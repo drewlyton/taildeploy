@@ -9,7 +9,8 @@
 #   building -> starting -> live both by polling and over /api/events, the URL
 #   read from the node (never computed), local proof of life on the allocated
 #   port, both log streams (build + app), restart/redeploy/stop (idempotent),
-#   /api/me identity gating, DELETE, and — the load-bearing Phase 2 shutdown
+#   resuming a stopped deployment at the same URL, /api/me identity gating,
+#   DELETE, and — the load-bearing Phase 2 shutdown
 #   property (docs/12 @6) — proof that a deployment's app+node units keep
 #   running after the daemon itself is SIGTERMed.
 #
@@ -321,6 +322,28 @@ STOP2_STATUS="$(curl -sS -o "$STATE/stop2.json" -w '%{http_code}' \
 [[ "$STOP2_STATUS" == 200 ]] || die "second stop returned $STOP2_STATUS, want 200 (idempotent)"
 grep -q '"state":"stopped"' "$STATE/stop2.json" || die "second stop did not stay stopped"
 log "second stop OK (idempotent 200)"
+
+# -- resume: a stopped deployment comes back at the same URL ------------------
+log "POST /api/deployments/$NAME/resume (the explicit revival a stop permits)"
+RESUME_STATUS="$(curl -sS -o "$STATE/resume.json" -w '%{http_code}' \
+  -X POST "$BASE/api/deployments/$NAME/resume")"
+[[ "$RESUME_STATUS" == 200 ]] || die "resume returned $RESUME_STATUS, want 200"
+grep -q '"state":"building"' "$STATE/resume.json" ||
+  die "resume did not answer with \"state\":\"building\" (the claim)"
+log "resume OK (200, state=building asynchronously); polling back to live"
+poll_live "$NAME" 0
+curl -fsS "$BASE/api/deployments/$NAME" -o "$STATE/resumed-live.json"
+RESUMED_URL="$(json_field "$STATE/resumed-live.json" url)"
+[[ "$RESUMED_URL" == "$LIVE_URL" ]] ||
+  die "resume changed the URL: $RESUMED_URL, want the unchanged $LIVE_URL"
+RESUMED_PORT0="$(node -e 'const fs=require("fs"); const o=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); console.log(o[process.argv[2]][0]);' "$STATEROOT/ports.json" "$NAME")"
+[[ "$RESUMED_PORT0" == "$PORT0" ]] ||
+  die "resume changed the port block: $RESUMED_PORT0, want the reused $PORT0"
+RESUMED_BODY="$(curl -fsS --max-time 15 "http://127.0.0.1:$PORT0/")" ||
+  die "resumed deployment does not serve on $PORT0"
+grep -qF "taildeploy-e2e-build-marker:v1" <<<"$RESUMED_BODY" ||
+  die "resumed deployment lost its built release"
+log "resume OK: same URL ($RESUMED_URL), same port block ($PORT0), app serving again"
 
 log "GET /api/me"
 ME="$(curl -fsS "$BASE/api/me")"

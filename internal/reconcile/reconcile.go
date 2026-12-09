@@ -157,11 +157,13 @@ func (o *Orchestrator) repoFor(d store.Deployment) (repos.Repo, bool) {
 // builds the commit (freshly, or in place over an existing .built marker when
 // forceBuild is set), starts the node, and brings the application up behind it.
 //
-// A record found already stopped is never revived: a deliberate stop must win
-// even if it lands in the window between a caller's decision and this call, so
-// a stop is never treated as an invitation to redeploy (docs/07 invariant 2).
-// Bringing a stopped deployment back would need an explicit resume path, which
-// v1 does not have; a stopped deployment is deleted and recreated.
+// A record found already stopped is never revived here: a deliberate stop must
+// win even if it lands in the window between a caller's decision and this call,
+// so a stop is never treated as an invitation to redeploy (docs/07 invariant
+// 2). Revival is the explicit resume path: BeginResume claims the record
+// (stopped → building) before calling this, so by the time up runs the state is
+// building and this guard does not fire. On its own, up can never leave
+// stopped.
 func (o *Orchestrator) up(ctx context.Context, repo repos.Repo, ref, name string, forceBuild bool) (store.Deployment, error) {
 	name, err := o.resolveName(repo, ref, name)
 	if err != nil {

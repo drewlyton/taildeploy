@@ -104,7 +104,7 @@ func TestRecoverNeverRevivesTerminalStates(t *testing.T) {
 
 // TestRecoverStartsLiveWithInactiveApp pins the first clause of invariant 7:
 // everything that should be running is started. A live record whose unit is not
-// active is brought up from the record. Removing the resume makes it stay
+// active is brought up from the record. Removing the start makes it stay
 // live-but-dead, which this test catches.
 func TestRecoverStartsLiveWithInactiveApp(t *testing.T) {
 	ctx := context.Background()

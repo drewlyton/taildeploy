@@ -80,6 +80,20 @@ layers into `spec.MergeBuild`/`MergeRun`, two name validators into
 superseded phase design docs (`docs/11`, `docs/12`) were deleted. Nothing
 observable changed; `deadcode` and `staticcheck` are clean.
 
+**Resume — done, and verified end to end.** A deliberately stopped deployment
+can now be brought back explicitly: `POST /api/deployments/{name}/resume`,
+`taildeploy resume <name>`, and the UI's Resume button, all through one seam.
+`Orchestrator.BeginResume` atomically claims the stopped record
+(`stopped → building`, the only write in the system that may leave `stopped`)
+and `Orchestrator.Resume` then converges it through the same `up` every other
+path uses, so the node, port block, and URL are reused and the URL does not
+change. The poll loop and recovery still never revive a stop (pinned by
+tests). The earlier cleanup removed an unreachable `Revive` that threaded a
+flag into `up`; this re-adds revival against a real need, behind an explicit
+claim rather than a parameter. See [09-decisions.md](09-decisions.md) ("A
+converge never revives a stop; revival is explicit"), [05-api.md](05-api.md),
+and [07-reconciler.md](07-reconciler.md).
+
 ## Done
 
 | Thing | State |
@@ -98,11 +112,11 @@ observable changed; `deadcode` and `staticcheck` are clean.
 | `internal/build` | Build to a release, atomic `.built` marker. |
 | `internal/units` | Transient systemd control, the readiness probe, and listener discovery. |
 | `internal/nodes` | Node lifecycle; reads the URL and the applied tags from the journal. |
-| `internal/reconcile` | The one "make it live" path: build, node, app, probe, live. Plus the poll loop (`Converge`), crash recovery (`Recover`), and the per-name `Loop`. |
-| `cmd/taildeploy` | `build`, `up`, `down`, `ls`, `open`, `repo` (`add`/`ls`/`rm`), and `serve` (the daemon on its own node), with a Linger/tssp preflight. |
+| `internal/reconcile` | The one "make it live" path: build, node, app, probe, live. Plus the poll loop (`Converge`), crash recovery (`Recover`), the per-name `Loop`, and the explicit revival (`BeginResume`/`Resume`). |
+| `cmd/taildeploy` | `build`, `up`, `down`, `resume`, `ls`, `open`, `repo` (`add`/`ls`/`rm`), and `serve` (the daemon on its own node), with a Linger/tssp preflight. |
 | `hack/e2e/` | The fixture repo and the driver. Verified: a real node, reached from a second device. Offline mode (stub node) exercises the whole path against real systemd. |
-| `internal/web` + `web/` | The embedded SPA, served at the daemon; the Vite dev server is reverse-proxied under `-tags dev`. The screens are wired to the live API: list, create, detail (TanStack Router + Tailwind + shadcn/ui). |
-| `internal/api` | The JSON and SSE contract in [05-api.md](05-api.md), plus async create/redeploy, identity gating, and lock-free log streaming. |
+| `internal/web` + `web/` | The embedded SPA, served at the daemon; the Vite dev server is reverse-proxied under `-tags dev`. The screens are wired to the live API: list, create, detail (TanStack Router + Tailwind + shadcn/ui), including the resume/redeploy/restart/stop/delete actions. |
+| `internal/api` | The JSON and SSE contract in [05-api.md](05-api.md), plus async create/redeploy/resume, identity gating, and lock-free log streaming. |
 | `internal/events` | The one best-effort SSE fan-out hub; slow subscribers dropped, never blocking. |
 | `internal/jobs` | The per-name serialized job runner behind async create/redeploy. |
 | the daemon's own node | `taildeploy serve` starts its own node through `internal/nodes`, reads its URL once, serves API + UI, and shuts down gracefully leaving deployments running. |
@@ -112,20 +126,18 @@ observable changed; `deadcode` and `staticcheck` are clean.
 ## Not started
 
 - secrets, persistent services, TTL, honest deletion (Phase 6)
-- reviving a stopped deployment from the UI or the API (see below)
 
 A second deployment kind is not planned. v1 has exactly one: a process on an
 allocated local port. See Phase 5 in [01-plan.md](01-plan.md).
 
 ## Next three things
 
-1. **Stop is a one-way door.** A stopped deployment cannot be revived from the
-   UI or the API: `Redeploy` refuses it and `Restart` is disabled, so the only
-   recovery is delete-then-recreate. `Orchestrator.Revive` was removed in the
-   cleanup, so revival is a fresh piece of work.
-2. **Temporary vs persistent.** An optional TTL that stops an expired
-   deployment (redeployable afterwards), and a reboot story: a non-temporary
+1. **Temporary vs persistent.** An optional TTL that stops an expired
+   deployment (resumable afterwards), and a reboot story: a non-temporary
    deployment comes back automatically when the host does.
+2. **Application secrets.** The first *internal service* needs an
+   `EnvironmentFile=`; systemd is already wired for it, but nothing creates the
+   file. This is the open question in the table below.
 3. **A recorded decision before any second kind.** If `static` or `external` is
    ever wanted, it starts as an entry in [09-decisions.md](09-decisions.md) and a
    real requirement, never a stub. Until then, v1 keeps one kind.

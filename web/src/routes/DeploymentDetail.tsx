@@ -51,6 +51,7 @@ export function DeploymentDetail() {
   }
 
   const redeploy = useMutation({ mutationFn: () => api.redeploy(name), onSuccess: invalidate })
+  const resume = useMutation({ mutationFn: () => api.resume(name), onSuccess: invalidate })
   const restart = useMutation({ mutationFn: () => api.restart(name), onSuccess: invalidate })
   const stop = useMutation({ mutationFn: () => api.stop(name), onSuccess: invalidate })
   const remove = useMutation({ mutationFn: () => api.remove(name), onSuccess: invalidate })
@@ -73,9 +74,9 @@ export function DeploymentDetail() {
   if (d === undefined) return <LoadingDetail />
 
   const pending =
-    redeploy.isPending || restart.isPending || stop.isPending || remove.isPending
+    redeploy.isPending || resume.isPending || restart.isPending || stop.isPending || remove.isPending
   const busy = BUSY_STATES.has(d.state)
-  const actionError = redeploy.error ?? restart.error ?? stop.error ?? remove.error
+  const actionError = redeploy.error ?? resume.error ?? restart.error ?? stop.error ?? remove.error
   const failed = d.state === 'failed' && d.error !== ''
 
   return (
@@ -139,10 +140,23 @@ export function DeploymentDetail() {
           <CardTitle>Actions</CardTitle>
         </CardHeader>
         <CardFooter className="flex-wrap">
+          {/* Resume is the only action a stopped deployment accepts: it brings
+              it back at the same URL, reusing its node and port block. It is
+              the honest primary action for that state, so it appears only then. */}
+          {d.state === 'stopped' && (
+            <Button type="button" onClick={() => resume.mutate()} disabled={pending}>
+              Resume
+            </Button>
+          )}
           <Button
             type="button"
             onClick={() => redeploy.mutate()}
-            disabled={pending || busy}
+            disabled={pending || busy || d.state === 'stopped'}
+            title={
+              d.state === 'stopped'
+                ? 'A stopped deployment cannot be redeployed. Resume it instead.'
+                : undefined
+            }
           >
             Redeploy
           </Button>
@@ -153,7 +167,7 @@ export function DeploymentDetail() {
             disabled={pending || busy || d.state === 'stopped'}
             title={
               d.state === 'stopped'
-                ? 'A stopped deployment cannot be restarted. Redeploy it instead.'
+                ? 'A stopped deployment cannot be restarted. Resume it instead.'
                 : undefined
             }
           >
@@ -200,7 +214,7 @@ export function DeploymentDetail() {
         description={
           <>
             Stop <strong>{d.name}</strong>? The application and its node are taken
-            down. The deployment stays and can be redeployed.
+            down. The deployment stays and can be resumed at the same URL.
           </>
         }
         confirmLabel="Stop"

@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/drewlyton/taildeploy/internal/deploy"
+	"github.com/drewlyton/taildeploy/internal/reconcile"
 	"github.com/drewlyton/taildeploy/internal/spec"
 	"github.com/drewlyton/taildeploy/internal/store"
 )
@@ -169,6 +170,54 @@ func (a *API) handleRedeploy(w http.ResponseWriter, r *http.Request) {
 	go func() {
 		_ = a.jobs.Run(name, func() error {
 			_, err := a.redeployFn(ctx, name)
+			return err
+		})
+	}()
+}
+
+// handleResume answers POST /deployments/{name}/resume. It synchronously
+// claims a stopped deployment for revival and then dispatches the rebuild
+// asynchronously. The claim is the one write that may leave a deliberately
+// stopped record (orch.BeginResume, atomic under the store lock), so a live or
+// in-flight deployment is a 409 and is never silently restarted, while the poll
+// and recovery still never revive a stop. The node, its URL, and the port block
+// are reused, so the URL does not change.
+func (a *API) handleResume(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+
+	// BeginResume is the claim: it atomically moves a stopped record to building
+	// and refuses anything else. The refusal is a conflict by error identity, not
+	// by re-reading the record — a concurrent stop or delete can change what a
+	// re-read sees, but the claim genuinely failed, so the code stays a 409
+	// rather than becoming a 500. The re-read only names the state in the
+	// message, when it still can.
+	building, err := a.orch.BeginResume(name)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		a.serveError(w, errNotFoundf("no deployment named %q", name))
+		return
+	case errors.Is(err, reconcile.ErrNotStopped):
+		state := "not stopped"
+		if cur, gerr := a.store.Get(name); gerr == nil {
+			state = string(cur.State)
+		}
+		a.serveError(w, errConflictf("deployment %q is %s, only a stopped deployment can be resumed", name, state))
+		return
+	case err != nil:
+		a.serveError(w, err)
+		return
+	}
+
+	// BeginResume publishes the building transition itself (it is the state
+	// writer, like Up and Down), so the handler does not emit a second one.
+	writeJSON(w, http.StatusOK, present(building))
+
+	a.logCaller(r, "resume", name)
+
+	ctx := context.Background()
+	go func() {
+		_ = a.jobs.Run(name, func() error {
+			_, err := a.resumeFn(ctx, name)
 			return err
 		})
 	}()

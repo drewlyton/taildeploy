@@ -58,11 +58,13 @@ type API struct {
 	logf      func(format string, a ...any)
 	now       func() time.Time
 
-	// upFn and redeployFn are the seams that keep the async invariants
-	// deterministic in tests: they default to wrapping orch.Up/orch.Redeploy
-	// and can be swapped for a stub that blocks on a channel.
+	// upFn, redeployFn, and resumeFn are the seams that keep the async
+	// invariants deterministic in tests: they default to wrapping
+	// orch.Up/orch.Redeploy/orch.Resume and can be swapped for a stub that
+	// blocks on a channel.
 	upFn       func(ctx context.Context, repo, ref, name string) (store.Deployment, error)
 	redeployFn func(ctx context.Context, name string) (store.Deployment, error)
+	resumeFn   func(ctx context.Context, name string) (store.Deployment, error)
 }
 
 // New validates the required options, applies defaults, and returns a ready
@@ -120,6 +122,9 @@ func New(o Options) (*API, error) {
 	a.redeployFn = func(ctx context.Context, name string) (store.Deployment, error) {
 		return a.orch.Redeploy(ctx, name)
 	}
+	a.resumeFn = func(ctx context.Context, name string) (store.Deployment, error) {
+		return a.orch.Resume(ctx, name)
+	}
 	return a, nil
 }
 
@@ -136,6 +141,7 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET /deployments/{name}", a.handleGetDeployment)
 	mux.HandleFunc("POST /deployments/{name}/restart", a.handleRestart)
 	mux.HandleFunc("POST /deployments/{name}/redeploy", a.handleRedeploy)
+	mux.HandleFunc("POST /deployments/{name}/resume", a.handleResume)
 	mux.HandleFunc("POST /deployments/{name}/stop", a.handleStop)
 	mux.HandleFunc("DELETE /deployments/{name}", a.handleDelete)
 	mux.HandleFunc("GET /deployments/{name}/logs", a.handleLogs)

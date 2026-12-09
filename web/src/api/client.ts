@@ -99,6 +99,10 @@ export const api = {
   redeploy: (name: string) =>
     request<Deployment>(`/api/deployments/${enc(name)}/redeploy`, { method: 'POST' }),
 
+  /** Bring a deliberately stopped deployment back up at the same URL. */
+  resume: (name: string) =>
+    request<Deployment>(`/api/deployments/${enc(name)}/resume`, { method: 'POST' }),
+
   stop: (name: string) =>
     request<Deployment>(`/api/deployments/${enc(name)}/stop`, { method: 'POST' }),
 

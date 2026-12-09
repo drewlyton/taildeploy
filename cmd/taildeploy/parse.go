@@ -93,7 +93,7 @@ func parseArgs(args []string, getenv func(string) string) (*command, error) {
 			cmd.ref = pos[1]
 		}
 
-	case "down", "open":
+	case "down", "open", "resume":
 		if len(rest) != 1 {
 			return nil, fmt.Errorf("%s: want <name>", cmd.verb)
 		}

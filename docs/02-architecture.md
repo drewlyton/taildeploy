@@ -118,7 +118,9 @@ building -> starting -> live
 ```
 
 `failed` and `stopped` are terminal and authoritative. A later transition must
-not overwrite them, so a concurrent stop cannot be reversed.
+not overwrite them, so a concurrent stop cannot be reversed. The only way out of
+`stopped` is an explicit resume, which claims the record before any build runs
+(see [09-decisions.md](09-decisions.md)).
 
 ## State on disk
 
