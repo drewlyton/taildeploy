@@ -164,6 +164,17 @@ export function ProjectForm(props: Props) {
     initial?.ttl_days ? String(initial.ttl_days) : '',
   )
 
+  // Which fields the user has edited. A field's error is shown only once it has
+  // been touched: the create form starts blank, and "A name is required." on
+  // first paint is noise for a form nobody has used yet. An empty name or URL
+  // still keeps Save disabled (see `invalid` below), so nothing is silently
+  // submitted without them.
+  const [touched, setTouched] = useState<
+    Record<'name' | 'url' | 'start' | 'ports' | 'ttl', boolean>
+  >({ name: false, url: false, start: false, ports: false, ttl: false })
+  const touch = (field: keyof typeof touched) =>
+    setTouched((t) => (t[field] ? t : { ...t, [field]: true }))
+
   // Row ids are stable across add/remove so React keeps each input, and the
   // user's focus, with its data; a plain index would shuffle them.
   const nextEnvRowId = useRef(envRows.length)
@@ -198,6 +209,15 @@ export function ProjectForm(props: Props) {
   // constant for temporary is off, so "inherit" never shows the field. An
   // "always on" project may leave it empty, which means the constant 7.
   const ttlErr = temporary === 'on' ? ttlDaysError(ttlDaysInput) : undefined
+
+  // The errors as shown, which withhold an untouched field's message. `invalid`
+  // below still uses the raw errors, so Save is disabled until the form is
+  // complete whatever is on screen.
+  const shownNameErr = touched.name ? nameErr : undefined
+  const shownUrlErr = touched.url ? urlErr : undefined
+  const shownStartErr = touched.start ? startErr : undefined
+  const shownPortsErr = touched.ports ? portsErr : undefined
+  const shownTtlErr = touched.ttl ? ttlErr : undefined
 
   const invalid =
     nameErr !== undefined ||
@@ -318,10 +338,13 @@ export function ProjectForm(props: Props) {
               value={name}
               readOnly={props.mode === 'edit'}
               className={props.mode === 'edit' ? 'bg-muted' : undefined}
-              onChange={(e) => setName(e.target.value)}
-              aria-invalid={nameErr !== undefined}
+              onChange={(e) => {
+                touch('name')
+                setName(e.target.value)
+              }}
+              aria-invalid={shownNameErr !== undefined}
               aria-describedby={
-                nameErr !== undefined ? 'name-hint name-error' : 'name-hint'
+                shownNameErr !== undefined ? 'name-hint name-error' : 'name-hint'
               }
             />
             <p id="name-hint" className="text-sm text-muted-foreground">
@@ -335,8 +358,8 @@ export function ProjectForm(props: Props) {
                 <>A single path segment, unique among projects.</>
               )}
             </p>
-            {nameErr !== undefined && (
-              <FieldError id="name-error">{nameErr}</FieldError>
+            {shownNameErr !== undefined && (
+              <FieldError id="name-error">{shownNameErr}</FieldError>
             )}
           </div>
 
@@ -349,17 +372,22 @@ export function ProjectForm(props: Props) {
               autoComplete="off"
               spellCheck={false}
               value={url}
-              onChange={(e) => setUrl(e.target.value)}
-              aria-invalid={urlErr !== undefined}
+              onChange={(e) => {
+                touch('url')
+                setUrl(e.target.value)
+              }}
+              aria-invalid={shownUrlErr !== undefined}
               aria-describedby={
-                urlErr !== undefined ? 'url-hint url-error' : 'url-hint'
+                shownUrlErr !== undefined ? 'url-hint url-error' : 'url-hint'
               }
             />
             <p id="url-hint" className="text-sm text-muted-foreground">
               A clone URL. It is not fetched when the project is saved, so an
               unreachable remote is accepted here and fails later, at a deploy.
             </p>
-            {urlErr !== undefined && <FieldError id="url-error">{urlErr}</FieldError>}
+            {shownUrlErr !== undefined && (
+              <FieldError id="url-error">{shownUrlErr}</FieldError>
+            )}
           </div>
 
           <div className="flex flex-col gap-2">
@@ -426,18 +454,21 @@ export function ProjectForm(props: Props) {
               autoComplete="off"
               spellCheck={false}
               value={startCommand.text}
-              onChange={(e) => startCommand.onChange(e.target.value)}
-              aria-invalid={startErr !== undefined}
+              onChange={(e) => {
+                touch('start')
+                startCommand.onChange(e.target.value)
+              }}
+              aria-invalid={shownStartErr !== undefined}
               aria-describedby={`start-hint${
-                startErr !== undefined ? ' start-error' : ''
+                shownStartErr !== undefined ? ' start-error' : ''
               }${startCommand.spaced ? ' start-caveat' : ''}`}
             />
             <RunCommandHelp
               id="start-hint"
               empty="Left empty, the host default is used."
             />
-            {startErr !== undefined && (
-              <FieldError id="start-error">{startErr}</FieldError>
+            {shownStartErr !== undefined && (
+              <FieldError id="start-error">{shownStartErr}</FieldError>
             )}
             <ArgvCaveat id="start-caveat" field={startCommand} />
           </div>
@@ -452,17 +483,22 @@ export function ProjectForm(props: Props) {
               inputMode="numeric"
               className="w-32"
               value={portsInput}
-              onChange={(e) => setPortsInput(e.target.value)}
-              aria-invalid={portsErr !== undefined}
+              onChange={(e) => {
+                touch('ports')
+                setPortsInput(e.target.value)
+              }}
+              aria-invalid={shownPortsErr !== undefined}
               aria-describedby={
-                portsErr !== undefined ? 'ports-hint ports-error' : 'ports-hint'
+                shownPortsErr !== undefined ? 'ports-hint ports-error' : 'ports-hint'
               }
             />
             <p id="ports-hint" className="text-sm text-muted-foreground">
               A whole number of ports the deployment needs, zero or more. Left
               empty (or zero), the host default is used.
             </p>
-            {portsErr !== undefined && <FieldError id="ports-error">{portsErr}</FieldError>}
+            {shownPortsErr !== undefined && (
+              <FieldError id="ports-error">{shownPortsErr}</FieldError>
+            )}
           </div>
 
           <div className="flex flex-col gap-2">
@@ -523,17 +559,22 @@ export function ProjectForm(props: Props) {
                   inputMode="numeric"
                   className="w-32"
                   value={ttlDaysInput}
-                  onChange={(e) => setTtlDaysInput(e.target.value)}
-                  aria-invalid={ttlErr !== undefined}
+                  onChange={(e) => {
+                    touch('ttl')
+                    setTtlDaysInput(e.target.value)
+                  }}
+                  aria-invalid={shownTtlErr !== undefined}
                   aria-describedby={
-                    ttlErr !== undefined ? 'ttl-hint ttl-error' : 'ttl-hint'
+                    shownTtlErr !== undefined ? 'ttl-hint ttl-error' : 'ttl-hint'
                   }
                 />
                 <p id="ttl-hint" className="text-sm text-muted-foreground">
                   A whole number of days, zero or more. Zero or empty means the
                   constant, 7. Negative is refused.
                 </p>
-                {ttlErr !== undefined && <FieldError id="ttl-error">{ttlErr}</FieldError>}
+                {shownTtlErr !== undefined && (
+                  <FieldError id="ttl-error">{shownTtlErr}</FieldError>
+                )}
               </div>
             )}
           </div>
