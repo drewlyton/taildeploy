@@ -7,7 +7,8 @@ Two files, two owners.
   run scripts every repository inherits. It is read once at startup.
 - **`<state_dir>/repos.json`** is the repository list: the names, clone URLs,
   and per-repo build/run overrides a create request resolves against. It is
-  daemon data, written by `tailsite repo add|rm` while the daemon runs.
+  daemon data, written by `tailsite repo add|rm` and by the daemon's API
+  (`POST`/`PUT`/`DELETE /api/repos`) while the daemon runs.
 
 There are no declared deployments in either file. Every deployment is created on
 demand through the same request ([05-api.md](05-api.md)); the two files supply
@@ -103,8 +104,11 @@ tailsite repo ls                 # NAME<TAB>URL, in file order
 tailsite repo rm <name>          # remove an entry
 ```
 
-`repo add` sets only `name` and `url`. Per-repo `build`/`run` overrides are
-edited in the file directly.
+`repo add` sets only `name` and `url`. Per-repo `build`/`run` overrides are set
+by editing the file or through the API, not by the CLI: `POST` and `PUT
+/api/repos` write an entry with its overrides, and `DELETE /api/repos/{repo}`
+removes one — see [05-api.md](05-api.md). Both writers go through the same
+`internal/repos` store, so they cannot lose each other's update.
 
 ## How a create resolves a repository
 

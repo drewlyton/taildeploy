@@ -3,14 +3,16 @@
 // A repository is a name, a clone URL, and optional build/run overrides. The
 // list lives in one JSON file, <state_dir>/repos.json, owned by the daemon: the
 // TOML config carries host settings only, and a repo is added, listed, or
-// removed through the CLI (`tailsite repo add|ls|rm`). The daemon reads it at
-// deployment-creation time.
+// written by the CLI (`tailsite repo add|ls|rm`) and by the daemon's own API
+// (`POST`/`PUT`/`DELETE /api/repos`), which is what lets a UI manage the list.
+// The daemon reads it at deployment-creation time, and never caches it: every
+// read hits the file, so a write is visible to the next create.
 //
 // Writes are atomic — a temp file in the same directory, fsynced, renamed over
 // the destination, and the directory fsynced — and serialized by a process
 // mutex plus an advisory lock on <dir>/.lock, exactly as internal/store does,
-// so the CLI and a running daemon can write the same file safely. Readers never
-// see a torn file: they see the old bytes or the new bytes.
+// so the CLI, the API, and a running daemon can write the same file safely.
+// Readers never see a torn file: they see the old bytes or the new bytes.
 package repos
 
 import (
@@ -33,6 +35,10 @@ var ErrNotFound = errors.New("repo not found")
 // ErrExists is returned by Add when the name is already present.
 var ErrExists = errors.New("repo already exists")
 
+// ErrInvalid is returned by Add and Update for an entry that cannot be stored:
+// a missing or unusable name, or a missing URL. It wraps the specific reason.
+var ErrInvalid = errors.New("invalid repo")
+
 // Repo is one entry in repos.json.
 //
 // URL is the clone URL. Build and Run are optional overrides for the host's
@@ -48,13 +54,13 @@ type Repo struct {
 // Validate checks that an entry is identifiable and clonable.
 func (r Repo) Validate() error {
 	if r.Name == "" {
-		return errors.New("repos: name is required")
+		return fmt.Errorf("%w: name is required", ErrInvalid)
 	}
 	if r.Name == "." || r.Name == ".." || strings.ContainsAny(r.Name, "/\\") {
-		return fmt.Errorf("repos: invalid name %q", r.Name)
+		return fmt.Errorf("%w: invalid name %q", ErrInvalid, r.Name)
 	}
 	if r.URL == "" {
-		return fmt.Errorf("repos: %s: url is required", r.Name)
+		return fmt.Errorf("%w: %s: url is required", ErrInvalid, r.Name)
 	}
 	return nil
 }
@@ -143,6 +149,35 @@ func (s *Store) Add(r Repo) error {
 			}
 		}
 		return append(list, r), nil
+	})
+}
+
+// Update replaces the entry named r.Name in place, preserving its position in
+// the file, and refuses an invalid entry. It is the whole-entry write behind
+// PUT: an entry's build/run overrides are replaced, not merged, so omitted
+// fields inherit the host default exactly as they do for a repo that never
+// declared them. A missing name is ErrNotFound.
+func (s *Store) Update(r Repo) error {
+	if err := r.Validate(); err != nil {
+		return err
+	}
+	return s.mutate(func(list []Repo) ([]Repo, error) {
+		// mutate hands us a slice read from disk; copy so a caller's retained
+		// slice never aliases what we write.
+		out := make([]Repo, len(list))
+		copy(out, list)
+		found := false
+		for i := range out {
+			if out[i].Name == r.Name {
+				out[i] = r
+				found = true
+				break
+			}
+		}
+		if !found {
+			return nil, fmt.Errorf("repos: %q: %w", r.Name, ErrNotFound)
+		}
+		return out, nil
 	})
 }
 
