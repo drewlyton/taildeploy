@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { Link, Outlet, useMatchRoute } from '@tanstack/react-router'
-import { FolderGit2Icon, FolderPlusIcon, LayoutGridIcon } from 'lucide-react'
+import { FolderGit2Icon, LayoutGridIcon, PlusIcon } from 'lucide-react'
 import { useDeploymentEvents } from './api/events'
 import { useMe, useProjects } from './api/queries'
 import {
@@ -174,7 +174,7 @@ function Navigation() {
                   isActive={matchRoute({ to: '/projects/new' }) !== false}
                   render={<Link to="/projects/new" onClick={closeOnNavigate} />}
                 >
-                  <FolderPlusIcon />
+                  <PlusIcon />
                   <span>Add project</span>
                 </SidebarMenuSubButton>
               </SidebarMenuSubItem>
