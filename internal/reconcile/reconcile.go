@@ -531,14 +531,10 @@ func (o *Orchestrator) resolveName(repo repos.Repo, ref, name string) (string, e
 	if name == "" {
 		return "", fmt.Errorf("reconcile: empty deployment name derived for repo %q ref %q", repo.Name, ref)
 	}
-	if naming.Slug(name) != name {
-		return "", fmt.Errorf("reconcile: deployment name %q is not a clean label (use %q); the node and unit names are derived from it verbatim", name, naming.Slug(name))
-	}
-	// "ui" is reserved for the daemon's own node unit (taildeploy-ui-node). A
-	// deployment under that name would collide with it, so refuse it here too
-	// as well as in config and the API.
-	if name == "ui" {
-		return "", fmt.Errorf("reconcile: deployment name %q is reserved for the daemon's own node", name)
+	// The name is the URL label, and the node and unit names are derived from it
+	// verbatim, so it must be a clean label and not the reserved "ui".
+	if err := naming.ValidateName(name); err != nil {
+		return "", fmt.Errorf("reconcile: deployment name %v", err)
 	}
 	return name, nil
 }

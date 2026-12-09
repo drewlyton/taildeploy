@@ -1,6 +1,9 @@
 package naming
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestSlug(t *testing.T) {
 	for _, tc := range []struct{ in, want string }{
@@ -84,6 +87,36 @@ func TestTruncatedNamesStayDistinct(t *testing.T) {
 	// ambiguous to a human reading a URL.
 	if a[:len(a)-hashLen-1] != b[:len(b)-hashLen-1] {
 		t.Fatalf("expected a shared prefix, got %q and %q", a, b)
+	}
+}
+
+func TestValidateName(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		in      string
+		wantErr string // substring; "" means valid
+	}{
+		{"clean label", "myapp-feature-x", ""},
+		{"bare repo", "myapp", ""},
+		{"empty", "", "empty"},
+		{"reserved ui", "ui", "reserved"},
+		{"uppercase", "MyApp", "clean label"},
+		{"space", "bad name", "clean label"},
+		{"underscore", "bad_name", "clean label"},
+		{"trailing hyphen", "myapp-", "clean label"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := ValidateName(tc.in)
+			if tc.wantErr == "" {
+				if err != nil {
+					t.Fatalf("ValidateName(%q) = %v, want nil", tc.in, err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("ValidateName(%q) = %v, want an error containing %q", tc.in, err, tc.wantErr)
+			}
+		})
 	}
 }
 

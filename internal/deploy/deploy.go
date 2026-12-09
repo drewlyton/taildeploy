@@ -222,16 +222,11 @@ func validateCommand(argv []string) error {
 }
 
 // validateName refuses a name that would not be a clean DNS label, and the
-// reserved name "ui" (the daemon's own node unit).
+// reserved name "ui" (the daemon's own node unit). It wraps the shared
+// naming.ValidateName so the create path and the orchestrator agree.
 func validateName(name string) error {
-	if name == "" {
-		return fmt.Errorf("%w: empty", ErrInvalidName)
-	}
-	if name == "ui" {
-		return fmt.Errorf("%w: %q is reserved for the daemon's own node", ErrInvalidName, name)
-	}
-	if naming.Slug(name) != name {
-		return fmt.Errorf("%w: %q is not a clean label (use %q)", ErrInvalidName, name, naming.Slug(name))
+	if err := naming.ValidateName(name); err != nil {
+		return fmt.Errorf("%w: %v", ErrInvalidName, err)
 	}
 	return nil
 }

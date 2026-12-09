@@ -11,6 +11,8 @@ package naming
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"fmt"
 	"strings"
 )
 
@@ -50,6 +52,24 @@ func Slug(s string) string {
 		}
 	}
 	return strings.TrimRight(b.String(), "-")
+}
+
+// ValidateName reports why name cannot be a deployment name. A name is the URL
+// label, and the node and unit names are derived from it verbatim, so it must
+// be a non-empty clean DNS label (Slug(name) == name) and must not be "ui",
+// which the daemon's own node unit reserves. deploy and reconcile share it so
+// the create path and the orchestrator cannot drift.
+func ValidateName(name string) error {
+	if name == "" {
+		return errors.New("empty")
+	}
+	if name == "ui" {
+		return fmt.Errorf("%q is reserved for the daemon's own node", name)
+	}
+	if Slug(name) != name {
+		return fmt.Errorf("%q is not a clean label (use %q)", name, Slug(name))
+	}
+	return nil
 }
 
 // normalizeRef strips a fully qualified ref prefix so that "main",
