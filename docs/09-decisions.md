@@ -715,32 +715,51 @@ the reconciler's own principle.
 
 ---
 
-## A converge never revives a stop; there is no revival path in v1
+## A converge never revives a stop; revival is explicit
 
-**Superseded in part by "`Resume` is the one deliberate revival; a stop is
-still not converged": there is now a revival path (`Resume`), but it is a
-named, deliberate command, and a converge, a recovery, or a rebuild still never
-revives a stop. Kept as the record of the earlier decision.
+**Decision.** No automatic path brings a deliberately stopped deployment back:
+`Up` — the entry both creation paths dispatch after writing a `building` record
+— never leaves a `stopped` record, and neither do `Redeploy`, the poll loop, or
+recovery. `deploy.Create` refuses an existing name and `Redeploy` still refuses
+a `stopped` record. Revival is a separate, explicit action — `POST
+/api/deployments/{name}/resume`, `taildeploy resume <name>`, and the UI's
+Resume button — behind one seam:
 
-**Decision.** `Up` — the entry both creation paths dispatch after writing a
-`building` record — never brings a `stopped` record back, and neither do
-`Redeploy`, the poll, or recovery. There is no command that revives a stopped
-deployment: `deploy.Create` refuses an existing name, and `Redeploy` refuses a
-`stopped` record. A stopped deployment is deleted and recreated.
+- `Orchestrator.BeginResume(name)` is the *only* write in the system that may
+  leave `stopped`. It atomically moves `stopped → building` inside
+  `store.Update`'s mutation, under the process mutex and the store lockfile,
+  and refuses anything that is not stopped. It is the explicit user action made
+  atomic, so two concurrent resumes cannot both claim the record.
+- `Orchestrator.Resume(ctx, name)` is the continuation. It reads repo, ref,
+  build, and run from the record and calls the same `up` everything else uses,
+  so the stored port block, node state directory, and URL are reused and the
+  URL does not change. It is not a forced rebuild: a release already built for
+  the resolved commit is reused, exactly as a poll would.
 
-**Why.** `deploy.Create` refuses an existing name, so a create always writes
-`building` before it dispatches. If the record is `stopped` by the time the
-dispatched `up` reads it, a stop landed after the create and must win — a
-concurrent stop is never reversed by an in-flight build (docs/07 invariant 2).
-That guard is unconditional in `up`'s step-7 write, so no caller can accidentally
-revive a stop.
+`up`'s step-7 guard is left untouched, so a stop that lands after the claim —
+or during `Resume` — still wins (docs/07 invariant 2).
 
-**Cost.** A stopped deployment keeps its record, its port block, and its node
-state, so reviving one would reuse its URL — but nothing does it yet. A future
-`resume` command is the seam that would call the same path. An earlier revision
-carried an unreachable `Orchestrator.Revive` for exactly this; it was removed
-rather than kept as an unreached public method, and a `resume` command re-adds
-it against a real need.
+**Why not a `revive` flag on `up`.** An earlier revision carried an unreachable
+`Orchestrator.Revive` that passed a `reviveStopped` flag into `up`, relaxing the
+step-7 guard. That makes every caller of `up` a potential reviver and lets the
+invariant survive only as long as each call site passes the right value. A
+separate claim keeps `up` unconditional — it can never leave `stopped` — and
+reduces revival to one method whose guard is the single place that says
+"stopped → building is allowed".
+
+**Why not let `Redeploy` revive.** `Redeploy` already means "rebuild the current
+ref and swap the running application"; a stopped deployment has no running
+application to swap, so overloading it would make one verb mean two things and
+would drop the deliberate conflict that protects a stopped record from a stale
+click. A distinct `resume` action is honest in the API, the CLI, and the button
+that carries it.
+
+**Cost.** A stopped deployment still keeps its record, port block, and node
+state, so resuming reuses its URL — that is the point. Resume is not a rollback:
+it converges the tracked branch, so a branch that moved while the deployment was
+stopped is rebuilt on the way back. The UI must present resume as the primary
+action for a stopped deployment and explain why Redeploy and Restart are
+disabled (it does, in their tooltips).
 
 ---
 
@@ -924,25 +943,3 @@ briefly down; recovery is seconds.
 reboot *mechanism*: services are recovered by the daemon, not by their own
 enabled unit files. A temporary unit is still transient.
 
----
-
-## `Resume` is the one deliberate revival; a stop is still not converged
-
-**Decision.** `Resume` (`POST /api/deployments/{name}/resume`, `taildeploy
-resume <name>`) brings a `stopped` deployment back up through `up`, reusing the
-record, the port block, and the node state so the URL is unchanged. It is the
-only path that leaves `stopped`: `Down`, `Converge`, and `Recover` still never
-revive a stop. The API handler reserves `building` atomically before
-dispatching, exactly as redeploy does, and the orchestrator accepts a `stopped`
-or `building` record for resume and nothing else.
-
-**Why.** docs/09 already recorded that a future `resume` command was the seam,
-after `Orchestrator.Revive` was removed as unreachable. The TTL forces the
-issue: an expired temporary deployment is stopped, and it must be resumable. A
-named command a user invokes is the honest shape — it re-reads the record, and
-it does not weaken the invariant that a *concurrent* stop is never reversed by
-an in-flight build.
-
-**Supersedes in part** "A converge never revives a stop; there is no revival
-path in v1": there is now a revival path, but it is a deliberate command, not
-something a converge or a recovery does on its own.

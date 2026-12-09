@@ -150,17 +150,16 @@ func (o *Orchestrator) Up(ctx context.Context, repoName, ref, name string) (stor
 }
 
 // upRequest controls one "make it live" operation. The zero value is a normal
-// create or converge: rebuild only when the release is missing, and never leave
-// a stopped record. forceBuild is set by Redeploy.
+// create, converge, or recovery: rebuild only when the release is missing.
 //
-// reviveFrom anchors a deliberate revival to a specific stopped record: when it
-// is non-zero, a stopped record may be left only if its UpdatedAt still equals
-// it, so a stop that lands *after* the caller observed the record still wins.
-// Resume sets it from the record it read (or the reservation the API wrote);
-// every other caller leaves it zero and can never leave a stop.
+// forceBuild rebuilds even when a release already exists (Redeploy). renewTTL
+// marks a deliberate start — a resume or a manual redeploy — as opposed to an
+// automatic converge; only a deliberate start extends a temporary deployment's
+// deadline that has already passed, so an automatic rebuild that crosses the
+// deadline is reaped rather than silently renewed.
 type upRequest struct {
 	forceBuild bool
-	reviveFrom time.Time
+	renewTTL   bool
 }
 
 // repoFor returns the repo a record belongs to. The record's own URL wins, so
@@ -180,11 +179,13 @@ func (o *Orchestrator) repoFor(d store.Deployment) (repos.Repo, bool) {
 // builds the commit (freshly, or in place over an existing .built marker when
 // forceBuild is set), starts the node, and brings the application up behind it.
 //
-// A record found already stopped is never revived: a deliberate stop must win
-// even if it lands in the window between a caller's decision and this call, so
-// a stop is never treated as an invitation to redeploy (docs/07 invariant 2).
-// `Resume` is the one caller that sets req.revive, and it is the deliberate
-// revival: a converge, a poll, and a recovery all leave a stop alone.
+// A record found already stopped is never revived here: a deliberate stop must
+// win even if it lands in the window between a caller's decision and this call,
+// so a stop is never treated as an invitation to redeploy (docs/07 invariant
+// 2). Revival is the explicit resume path: BeginResume claims the record
+// (stopped -> building) before calling this, so by the time up runs the state
+// is building and this guard does not fire. On its own, up can never leave
+// stopped.
 func (o *Orchestrator) up(ctx context.Context, repo repos.Repo, ref, name string, req upRequest) (store.Deployment, error) {
 	name, err := o.resolveName(repo, ref, name)
 	if err != nil {
@@ -334,11 +335,11 @@ func (o *Orchestrator) up(ctx context.Context, repo repos.Repo, ref, name string
 	now := o.now()
 	// A record that is stopped when the write runs is a concurrent down that won
 	// the race: a deliberate stop is authoritative and never reversed by an
-	// in-flight build (docs/07 invariant 2). Resume may leave the one stopped
-	// record it observed (identified by UpdatedAt), but a stop that landed since
-	// that observation is a different version and wins.
+	// in-flight build (docs/07 invariant 2). A resume has already claimed the
+	// record (BeginResume moved it to building), so up never needs to leave a
+	// stopped state, and this guard is unconditional.
 	setStarting := func(cur *store.Deployment) error {
-		if cur.State == store.StateStopped && (req.reviveFrom.IsZero() || !cur.UpdatedAt.Equal(req.reviveFrom)) {
+		if cur.State == store.StateStopped {
 			return errConcurrentStop
 		}
 		cur.Repo = repo.Name
@@ -359,7 +360,7 @@ func (o *Orchestrator) up(ctx context.Context, repo repos.Repo, ref, name string
 		// already passed. An automatic poll rebuild does not extend the
 		// deadline, so a build that crosses it is reaped on the next tick rather
 		// than silently renewed.
-		deliberate := !req.reviveFrom.IsZero() || req.forceBuild
+		deliberate := req.renewTTL || req.forceBuild
 		if cur.Temporary && deliberate && (cur.ExpiresAt.IsZero() || !cur.ExpiresAt.After(now)) {
 			days := cur.TTLDays
 			if days <= 0 {
@@ -544,53 +545,7 @@ func (o *Orchestrator) Redeploy(ctx context.Context, name string) (store.Deploym
 	if !ok {
 		return store.Deployment{}, fmt.Errorf("reconcile: redeploy %q: unknown repo %q and no recorded URL", name, rec.Repo)
 	}
-	return o.up(ctx, repo, rec.Ref, name, upRequest{forceBuild: true})
-}
-
-// Resume brings a stopped deployment back up through the same "make it live"
-// path creation and redeploy use, reusing the record, the port block, and the
-// node state directory so the URL is unchanged. It is the one deliberate path
-// that leaves stopped: Down, the poll, and recovery still never revive a stop
-// (docs/07 invariant 2). A temporary deployment that resumes after its expiry
-// gets a fresh window from its recorded TTLDays.
-//
-// The revival is anchored to the exact record this call read (its UpdatedAt),
-// so a stop that lands afterwards is a different version and wins.
-func (o *Orchestrator) Resume(ctx context.Context, name string) (store.Deployment, error) {
-	rec, err := o.store.Get(name)
-	if err != nil {
-		return store.Deployment{}, fmt.Errorf("reconcile: resume %q: %w", name, err)
-	}
-	return o.resume(ctx, name, rec, rec.UpdatedAt)
-}
-
-// ResumeReserved is Resume for a caller that has already reserved the building
-// state (the API's resume handler): reservedAt is the UpdatedAt that reservation
-// wrote, so only that version may be revived and a stop landing after it still
-// wins. It re-reads the record for the repo and ref to use, then hands the
-// reservation token to up.
-func (o *Orchestrator) ResumeReserved(ctx context.Context, name string, reservedAt time.Time) (store.Deployment, error) {
-	rec, err := o.store.Get(name)
-	if err != nil {
-		return store.Deployment{}, fmt.Errorf("reconcile: resume %q: %w", name, err)
-	}
-	return o.resume(ctx, name, rec, reservedAt)
-}
-
-// resume is the shared body: a stopped (the CLI path) or building (an API
-// reservation) record may be resumed, and up may leave exactly the stopped
-// version reviveFrom identifies. Anything else — live, starting, failed — is not
-// a resume.
-func (o *Orchestrator) resume(ctx context.Context, name string, rec store.Deployment, reviveFrom time.Time) (store.Deployment, error) {
-	if rec.State != store.StateStopped && rec.State != store.StateBuilding {
-		return store.Deployment{}, fmt.Errorf("reconcile: resume %q: state %q is not resumable", name, rec.State)
-	}
-	repo, ok := o.repoFor(rec)
-	if !ok {
-		err := fmt.Errorf("reconcile: resume %q: unknown repo %q and no recorded URL", name, rec.Repo)
-		return store.Deployment{}, o.markFailed(ctx, name, repos.Repo{Name: rec.Repo}, rec.Ref, rec.Commit, rec.Ports, true, err)
-	}
-	return o.up(ctx, repo, rec.Ref, name, upRequest{reviveFrom: reviveFrom})
+	return o.up(ctx, repo, rec.Ref, name, upRequest{forceBuild: true, renewTTL: true})
 }
 
 // StopExpired stops a temporary deployment whose expiry has passed. It is the

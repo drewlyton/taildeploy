@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/drewlyton/taildeploy/internal/deploy"
+	"github.com/drewlyton/taildeploy/internal/reconcile"
 	"github.com/drewlyton/taildeploy/internal/spec"
 	"github.com/drewlyton/taildeploy/internal/store"
 )
@@ -179,56 +180,41 @@ func (a *API) handleRedeploy(w http.ResponseWriter, r *http.Request) {
 	}()
 }
 
-// handleResume answers POST /deployments/{name}/resume. It atomically reserves
-// the building state for a stopped deployment (the guard inside store.Update's
-// fn, so a concurrent action is not raced) and dispatches the re-up
-// asynchronously, mirroring redeploy. It is the deliberate revival a stopped
-// deployment lacked: the expiry reaper stops a temporary deployment without
-// deleting it, and this is how the user brings it back.
+// handleResume answers POST /deployments/{name}/resume. It synchronously
+// claims a stopped deployment for revival and then dispatches the rebuild
+// asynchronously. The claim is the one write that may leave a deliberately
+// stopped record (orch.BeginResume, atomic under the store lock), so a live or
+// in-flight deployment is a 409 and is never silently restarted, while the poll
+// and recovery still never revive a stop. The node, its URL, and the port block
+// are reused, so the URL does not change.
 func (a *API) handleResume(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 
-	rec, err := a.store.Get(name)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			a.serveError(w, errNotFoundf("no deployment named %q", name))
-			return
-		}
-		a.serveError(w, err)
+	// BeginResume is the claim: it atomically moves a stopped record to building
+	// and refuses anything else. The refusal is a conflict by error identity, not
+	// by re-reading the record — a concurrent stop or delete can change what a
+	// re-read sees, but the claim genuinely failed, so the code stays a 409
+	// rather than becoming a 500. The re-read only names the state in the
+	// message, when it still can.
+	building, err := a.orch.BeginResume(name)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		a.serveError(w, errNotFoundf("no deployment named %q", name))
 		return
-	}
-	if rec.State != store.StateStopped {
-		a.serveError(w, errConflictf("deployment %q is %s, only a stopped deployment can be resumed", name, rec.State))
+	case errors.Is(err, reconcile.ErrNotStopped):
+		state := "not stopped"
+		if cur, gerr := a.store.Get(name); gerr == nil {
+			state = string(cur.State)
+		}
+		a.serveError(w, errConflictf("deployment %q is %s, only a stopped deployment can be resumed", name, state))
 		return
-	}
-
-	now := a.now()
-	building, err := a.store.Update(name, true, func(cur *store.Deployment) error {
-		if cur.State != store.StateStopped {
-			return errConflict
-		}
-		cur.State = store.StateBuilding
-		cur.Error = ""
-		cur.UpdatedAt = now
-		return nil
-	})
-	if err != nil {
-		if errors.Is(err, errConflict) {
-			if cur, gerr := a.store.Get(name); gerr == nil {
-				a.serveError(w, errConflictf("deployment %q is %s, only a stopped deployment can be resumed", name, cur.State))
-				return
-			}
-		}
-		if errors.Is(err, store.ErrNotFound) {
-			a.serveError(w, errNotFoundf("no deployment named %q", name))
-			return
-		}
+	case err != nil:
 		a.serveError(w, err)
 		return
 	}
 
-	a.hub.Transition(name, string(store.StateBuilding), building.URL, building.Commit, now)
-
+	// BeginResume publishes the building transition itself (it is the state
+	// writer, like Up and Down), so the handler does not emit a second one.
 	writeJSON(w, http.StatusOK, present(building))
 
 	a.logCaller(r, "resume", name)
@@ -236,7 +222,7 @@ func (a *API) handleResume(w http.ResponseWriter, r *http.Request) {
 	ctx := context.Background()
 	go func() {
 		_ = a.jobs.Run(name, func() error {
-			_, err := a.resumeFn(ctx, name, now)
+			_, err := a.resumeFn(ctx, name)
 			return err
 		})
 	}()

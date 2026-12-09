@@ -524,3 +524,216 @@ func equalStrings(a, b []string) bool {
 	}
 	return true
 }
+
+func equalInts(a, b []int) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// TestResumeIsAsync pins the resume contract: the handler atomically claims a
+// stopped record (moving it to building, the state the dispatched build starts
+// from) and answers before the rebuild finishes. The claim leaves the node, the
+// URL, and the port block untouched, so the URL the UI is showing does not
+// change under it.
+func TestResumeIsAsync(t *testing.T) {
+	at := newTestAPI(t, nil)
+	rec := liveProcessRecord("app-main")
+	rec.State = store.StateStopped
+	seedRecord(t, at.st, rec)
+
+	entered := make(chan struct{}, 1)
+	release := make(chan struct{})
+	done := make(chan struct{})
+	at.a.resumeFn = func(ctx context.Context, name string) (store.Deployment, error) {
+		entered <- struct{}{}
+		<-release
+		close(done)
+		return store.Deployment{Name: name, State: store.StateLive}, nil
+	}
+
+	req := httptest.NewRequest("POST", "/deployments/app-main/resume", nil)
+	rr, ok := serveWithTimeout(t, at.a.Handler(), req, 2*time.Second)
+	if !ok {
+		t.Fatal("POST resume blocked on the rebuild; resume is not async")
+	}
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rr.Code)
+	}
+	var got deploymentJSON
+	decodeJSON(t, rr, &got)
+	if got.State != "building" {
+		t.Fatalf("state = %q, want building (the claim)", got.State)
+	}
+	if got.URL != rec.URL {
+		t.Errorf("URL = %q, want the stored %q: resuming must not change the URL", got.URL, rec.URL)
+	}
+	if !equalInts(got.Ports, rec.Ports) {
+		t.Errorf("ports = %v, want the stored %v", got.Ports, rec.Ports)
+	}
+
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("resume job did not start after the response returned")
+	}
+	close(release)
+	<-done
+}
+
+// TestResumeEmitsExactlyOneBuildingTransition pins the SSE side of the claim:
+// BeginResume is the state writer, so it publishes the building transition, and
+// the handler must not publish a second one. A duplicate makes the UI refetch
+// twice; a missing one leaves the list on stopped until its next poll.
+func TestResumeEmitsExactlyOneBuildingTransition(t *testing.T) {
+	at := newTestAPI(t, nil)
+	rec := liveProcessRecord("app-main")
+	rec.State = store.StateStopped
+	seedRecord(t, at.st, rec)
+
+	ch, cancel := at.hub.Subscribe()
+	defer cancel()
+
+	// The continuation is stubbed, so the only transition in play is the claim's.
+	at.a.resumeFn = func(ctx context.Context, name string) (store.Deployment, error) {
+		return store.Deployment{Name: name, State: store.StateLive}, nil
+	}
+
+	rr := doRequest(t, at.a.Handler(), "POST", "/deployments/app-main/resume", "", nil)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rr.Code)
+	}
+
+	building, other := 0, 0
+	deadline := time.After(500 * time.Millisecond)
+drain:
+	for {
+		select {
+		case e := <-ch:
+			switch {
+			case e.Type == "transition" && e.Transition != nil &&
+				e.Transition.Name == "app-main" && e.Transition.State == "building":
+				building++
+			default:
+				other++
+			}
+		case <-deadline:
+			break drain
+		}
+	}
+	if building != 1 || other != 0 {
+		t.Fatalf("published %d building and %d other events, want exactly one building transition", building, other)
+	}
+}
+
+// TestResumeRejectsNonStopped pins the guard at the API: only a stopped
+// deployment is resumable. A live or in-flight one is a 409 and nothing is
+// dispatched, so resume can never be a back door to restarting a live
+// deployment.
+func TestResumeRejectsNonStopped(t *testing.T) {
+	for _, state := range []store.State{store.StateLive, store.StateFailed, store.StateBuilding, store.StateStarting} {
+		t.Run(string(state), func(t *testing.T) {
+			at := newTestAPI(t, nil)
+			rec := liveProcessRecord("app-main")
+			rec.State = state
+			seedRecord(t, at.st, rec)
+
+			dispatched := false
+			at.a.resumeFn = func(ctx context.Context, name string) (store.Deployment, error) {
+				dispatched = true
+				return store.Deployment{}, nil
+			}
+
+			rr := doRequest(t, at.a.Handler(), "POST", "/deployments/app-main/resume", "", nil)
+			if rr.Code != http.StatusConflict {
+				t.Fatalf("status = %d, want 409; body %s", rr.Code, rr.Body.String())
+			}
+			assertErrorCode(t, rr, "conflict")
+
+			cur, err := at.st.Get("app-main")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cur.State != state {
+				t.Errorf("state after rejected resume = %q, want unchanged %q", cur.State, state)
+			}
+			if dispatched {
+				t.Error("a rejected resume dispatched a build")
+			}
+		})
+	}
+}
+
+func TestResumeMissing(t *testing.T) {
+	at := newTestAPI(t, nil)
+	rr := doRequest(t, at.a.Handler(), "POST", "/deployments/nope/resume", "", nil)
+	if rr.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", rr.Code)
+	}
+	assertErrorCode(t, rr, "not_found")
+}
+
+// TestResumeKeepsURLAndPortBlock drives a real resume through the API and the
+// orchestrator over a real (temporary) source repo: a stopped deployment ends
+// live again at the same URL and the same persisted block, with no
+// delete-and-recreate. It is the acceptance criterion at the API boundary; the
+// node state directory reuse that makes the URL stable is pinned in
+// internal/reconcile.
+func TestResumeKeepsURLAndPortBlock(t *testing.T) {
+	gitAvailable(t)
+	at := newTestAPI(t, nil)
+	addRepo(t, at, processRepo(newSourceRepo(t, t.TempDir())))
+	// No configured tag, so the fake node's ready line (which carries no tags)
+	// passes CheckTag; tag behaviour is not what this test is about.
+	at.cfg.Tag = ""
+	t.Cleanup(at.units.closeAll)
+
+	block, err := at.pa.Block("app-main", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := liveProcessRecord("app-main")
+	rec.State = store.StateStopped
+	rec.URL = "https://app-main.ts.net" // the URL the fake node reports for this name
+	rec.Ports = block
+	seedRecord(t, at.st, rec)
+
+	done := make(chan struct{})
+	at.a.resumeFn = func(ctx context.Context, name string) (store.Deployment, error) {
+		defer close(done)
+		return at.a.orch.Resume(ctx, name)
+	}
+
+	rr := doRequest(t, at.a.Handler(), "POST", "/deployments/app-main/resume", "", nil)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body %s", rr.Code, rr.Body.String())
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("resume job did not finish")
+	}
+
+	got, err := at.st.Get("app-main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != store.StateLive {
+		t.Fatalf("state = %q, want live; error %q", got.State, got.Error)
+	}
+	if got.URL != rec.URL {
+		t.Errorf("URL = %q, want unchanged %q", got.URL, rec.URL)
+	}
+	if !equalInts(got.Ports, block) {
+		t.Errorf("ports = %v, want the persisted block %v", got.Ports, block)
+	}
+	if got.CreatedAt.IsZero() {
+		t.Error("created_at lost on resume; the record must be updated, not recreated")
+	}
+}

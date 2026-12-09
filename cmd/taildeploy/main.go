@@ -1,6 +1,6 @@
 // Command taildeploy builds a repository at a ref and publishes it as a node
-// on a tailnet. Phase 1 ships the on-demand commands: build, up, down, ls, and
-// open.
+// on a tailnet. Phase 1 ships the on-demand commands: build, up, down, resume,
+// ls, and open.
 package main
 
 import (
@@ -219,30 +219,6 @@ func runUp(cmd *command, stdout io.Writer) error {
 	return nil
 }
 
-// runResume brings a stopped deployment back up (the deliberate revival the
-// TTL needs, and the counterpart to down). It reuses the record, the port
-// block, and the node state, so the URL is unchanged.
-func runResume(cmd *command, stdout io.Writer) error {
-	ctx := context.Background()
-	cfg, err := loadConfig(cmd.configPath)
-	if err != nil {
-		return err
-	}
-	if err := defaultPreflight().verify(cfg); err != nil {
-		return err
-	}
-	st, pa, rs, err := openState(cfg)
-	if err != nil {
-		return err
-	}
-	d, err := newOrchestrator(cfg, rs, st, pa).Resume(ctx, cmd.name)
-	if err != nil {
-		return err
-	}
-	fmt.Fprintln(stdout, d.URL)
-	return nil
-}
-
 // runDown stops a deployment and prints the node-name reaping note.
 func runDown(cmd *command, stdout io.Writer) error {
 	ctx := context.Background()
@@ -261,6 +237,40 @@ func runDown(cmd *command, stdout io.Writer) error {
 		return err
 	}
 	fmt.Fprintf(stdout, "stopped %s; the node is not logged out, so control holds its name until it reaps the offline node\n", cmd.name)
+	return nil
+}
+
+// runResume brings a deliberately stopped deployment back up, reusing its
+// stored node, URL, and port block. It is the explicit revival the API's
+// resume endpoint and the UI's Resume button perform: BeginResume claims the
+// stopped record (the one write that may leave stopped) and Resume converges
+// it, printing the public URL.
+func runResume(cmd *command, stdout io.Writer) error {
+	ctx := context.Background()
+	cfg, err := loadConfig(cmd.configPath)
+	if err != nil {
+		return err
+	}
+	// Starting the node again needs tssp and Linger, exactly as up does.
+	if err := defaultPreflight().verify(cfg); err != nil {
+		return err
+	}
+	st, pa, rs, err := openState(cfg)
+	if err != nil {
+		return err
+	}
+	orch := newOrchestrator(cfg, rs, st, pa)
+	if _, err := orch.BeginResume(cmd.name); err != nil {
+		if errors.Is(err, reconcile.ErrNotStopped) {
+			return fmt.Errorf("%s is not stopped; only a stopped deployment can be resumed", cmd.name)
+		}
+		return err
+	}
+	d, err := orch.Resume(ctx, cmd.name)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(stdout, d.URL)
 	return nil
 }
 

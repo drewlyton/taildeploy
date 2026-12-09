@@ -82,6 +82,12 @@ func TestParseArgsConfigPathAndCommands(t *testing.T) {
 			want: &command{verb: "down", name: "app-main", configPath: "./taildeploy.toml"},
 		},
 		{
+			name: "resume",
+			args: []string{"resume", "app-main"},
+			env:  nil,
+			want: &command{verb: "resume", name: "app-main", configPath: "./taildeploy.toml"},
+		},
+		{
 			name: "serve",
 			args: []string{"serve"},
 			env:  nil,
@@ -161,6 +167,11 @@ func TestParseArgsConfigPathAndCommands(t *testing.T) {
 		{
 			name:    "down wrong arity",
 			args:    []string{"down"},
+			wantErr: true,
+		},
+		{
+			name:    "resume wrong arity",
+			args:    []string{"resume"},
 			wantErr: true,
 		},
 	}

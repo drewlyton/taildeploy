@@ -140,7 +140,10 @@ active is marked stopped" is the in-flight (`building`/`starting`) case, and
 finds a stopped record aborts rather than reviving it, so a stop that lands
 during a create, a redeploy, or a poll converge wins. Recovery logs and
 continues past a single deployment's failure; one bad deployment must not stop
-the daemon.
+the daemon. The one deliberate exception is the explicit resume: `BeginResume`
+claims a stopped record (`stopped → building`) atomically, and `Resume` then
+converges it through the same `up`, reusing the node, port block, and URL.
+Nothing automatic calls either — see [05-api.md](05-api.md).
 
 ## Invariants
 
@@ -151,7 +154,8 @@ Carry them over rather than rediscovering them.
    deployment. Build, verify the artifact, and only then stop the running one.
 2. **Terminal states are authoritative.** `failed` and `stopped` are never
    overwritten by a later transition, so a concurrent stop cannot be reversed by
-   an in-flight build finishing.
+   an in-flight build finishing. The only way out of `stopped` is an explicit
+   resume, which claims the record before any build runs.
 3. **One in-flight release per deployment.** Serialize. A newer commit
    supersedes a queued older one; there is never a queue of more than one.
 4. **Builds are keyed by commit and completion is an atomic marker.** A release
@@ -183,7 +187,7 @@ Carry them over rather than rediscovering them.
 | Poll interval | `git ls-remote` per tracked, pollable ref; `StopExpired` per expired temporary record |
 | `POST /api/deployments` | Create, then build, then start — the same code path |
 | `POST .../redeploy` | Force a rebuild of the current commit |
-| `POST .../resume` | Bring a stopped deployment back up at the same URL |
+| `POST .../resume` | Claim a stopped record (`stopped → building`), then the same "make it live" path |
 | Daemon start | Recover, then a full poll |
 
 There is deliberately no webhook receiver. A tailnet host cannot receive an

@@ -80,21 +80,33 @@ layers into `spec.MergeBuild`/`MergeRun`, two name validators into
 superseded phase design docs (`docs/11`, `docs/12`) were deleted. Nothing
 observable changed; `deadcode` and `staticcheck` are clean.
 
-**Phase 6 — temporary deployments and reboot survival, done.** A deployment may
-now be created *temporary* with a lifetime in days (`ttl_days`, default 7;
-`temporary` is off by default). The record carries the deadline; the poll loop
-stops an expired temporary deployment through the shared per-name job slot — so
-a build or swap in flight settles first — without deleting anything, and a
-stopped deployment is brought back with `Resume` (`POST
-/api/deployments/{name}/resume`, `taildeploy resume`), reusing its node and URL.
-Non-temporary deployments survive a reboot: the daemon is installed as an
-enabled systemd user unit (`taildeploy service install`), and `reconcile.Recover`
-re-drives every non-temporary deployment meant to be up through the same `up`
-path a create uses, while a temporary one is honestly recorded `stopped`. The
-UI has a Temporary toggle with a days field and shows when a deployment expires.
-See [09-decisions.md](09-decisions.md) ("A temporary deployment expires...",
-"Reboot: an enabled daemon recovers...", "`Resume` is the one deliberate
-revival").
+**Resume — done, and verified end to end.** A deliberately stopped deployment
+can now be brought back explicitly: `POST /api/deployments/{name}/resume`,
+`taildeploy resume <name>`, and the UI's Resume button, all through one seam.
+`Orchestrator.BeginResume` atomically claims the stopped record
+(`stopped → building`, the only write in the system that may leave `stopped`)
+and `Orchestrator.Resume` then converges it through the same `up` every other
+path uses, so the node, port block, and URL are reused and the URL does not
+change. The poll loop and recovery still never revive a stop (pinned by
+tests). The earlier cleanup removed an unreachable `Revive` that threaded a
+flag into `up`; this re-adds revival against a real need, behind an explicit
+claim rather than a parameter. See [09-decisions.md](09-decisions.md) ("A
+converge never revives a stop; revival is explicit"), [05-api.md](05-api.md),
+and [07-reconciler.md](07-reconciler.md).
+
+**Temporary deployments and reboot survival — done.** A deployment may now be
+created *temporary* with a lifetime in days (`ttl_days`, default 7; `temporary`
+is off by default). The record carries the deadline; the poll loop stops an
+expired temporary deployment through the shared per-name job slot — so a build
+or swap in flight settles first — without deleting anything, and the stopped
+deployment is brought back with the same `Resume` above, which reuses its node
+and URL. Non-temporary deployments survive a reboot: the daemon is installed as
+an enabled systemd user unit (`taildeploy service install`), and
+`reconcile.Recover` re-drives every non-temporary deployment meant to be up
+through the same `up` path a create uses, while a temporary one is honestly
+recorded `stopped`. The UI has a Temporary toggle with a days field and shows
+when a deployment will expire. See [09-decisions.md](09-decisions.md) ("A
+temporary deployment expires...", "Reboot: an enabled daemon recovers...").
 
 ## Done
 
@@ -114,10 +126,10 @@ revival").
 | `internal/build` | Build to a release, atomic `.built` marker. |
 | `internal/units` | Transient systemd control, the readiness probe, and listener discovery. |
 | `internal/nodes` | Node lifecycle; reads the URL and the applied tags from the journal. |
-| `internal/reconcile` | The one "make it live" path: build, node, app, probe, live. Plus the poll loop (`Converge`), the TTL reaper (`StopExpired`), crash recovery (`Recover`), the deliberate revival (`Resume`), and the per-name `Loop`. |
+| `internal/reconcile` | The one "make it live" path: build, node, app, probe, live. Plus the poll loop (`Converge`), the TTL reaper (`StopExpired`), crash recovery (`Recover`), the explicit revival (`BeginResume`/`Resume`), and the per-name `Loop`. |
 | `cmd/taildeploy` | `build`, `up`, `down`, `resume`, `ls`, `open`, `repo` (`add`/`ls`/`rm`), `service` (`install`/`uninstall`), and `serve` (the daemon on its own node), with a Linger/tssp preflight. |
 | `hack/e2e/` | The fixture repo and the driver. Verified: a real node, reached from a second device. Offline mode (stub node) exercises the whole path against real systemd. |
-| `internal/web` + `web/` | The embedded SPA, served at the daemon; the Vite dev server is reverse-proxied under `-tags dev`. The screens are wired to the live API: list, create, detail (TanStack Router + Tailwind + shadcn/ui). |
+| `internal/web` + `web/` | The embedded SPA, served at the daemon; the Vite dev server is reverse-proxied under `-tags dev`. The screens are wired to the live API: list, create, detail (TanStack Router + Tailwind + shadcn/ui), including the temporary/expiry toggle and the resume/redeploy/restart/stop/delete actions. |
 | `internal/api` | The JSON and SSE contract in [05-api.md](05-api.md), plus async create/redeploy/resume, identity gating, and lock-free log streaming. |
 | `internal/events` | The one best-effort SSE fan-out hub; slow subscribers dropped, never blocking. |
 | `internal/jobs` | The per-name serialized job runner behind async create/redeploy/resume. |

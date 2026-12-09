@@ -18,7 +18,7 @@ Base path `/api`. All responses are `application/json` unless noted.
 | `GET` | `/api/deployments/{name}` | One deployment |
 | `POST` | `/api/deployments/{name}/restart` | Restart the application unit |
 | `POST` | `/api/deployments/{name}/redeploy` | Rebuild the current ref and swap |
-| `POST` | `/api/deployments/{name}/resume` | Bring a stopped deployment back up (same URL) |
+| `POST` | `/api/deployments/{name}/resume` | Revive a stopped deployment at its stored URL |
 | `POST` | `/api/deployments/{name}/stop` | Stop the application and the node |
 | `DELETE` | `/api/deployments/{name}` | Stop and remove, including state |
 | `GET` | `/api/deployments/{name}/logs` | Log lines, optionally streaming |
@@ -133,6 +133,25 @@ it is the wrong shape. Progress arrives over `/api/events`.
 Every creation path — the API and `taildeploy up` — goes through the same
 receiver (`internal/deploy`), so the persisted record always carries what was
 asked for.
+
+## Resuming a stopped deployment
+
+```
+POST /api/deployments/{name}/resume
+```
+
+Stopping is a deliberate, terminal state, so only an explicit resume brings a
+stopped deployment back: the poll loop and recovery never do (see
+[07-reconciler.md](07-reconciler.md)). Resume reuses the deployment's stored
+node, port block, and URL, so **the URL does not change**, and it re-registers
+the node from the same state directory rather than creating a new one.
+
+It answers `200` with the deployment in state `building` **before the build
+starts** — the same asynchronous shape as `redeploy` — and the ref is
+re-resolved, so a branch that moved while the deployment was stopped is rebuilt
+on the way back; a release already built for the resolved commit is reused. A
+`resume` on any state but `stopped` is a `409`, so a live or in-flight
+deployment is never silently restarted. An unknown name is `404`.
 
 ## Listing repos
 
@@ -263,7 +282,8 @@ record nothing when it is off.
 - All timestamps are RFC 3339 UTC.
 - Field names are snake_case.
 - Mutating endpoints are idempotent where it is meaningful: `stop` on a stopped
-  deployment is `200`, not an error. `restart` on a stopped one is `409`.
+  deployment is `200`, not an error. `restart` on a stopped one is `409`, and so
+  is `resume` on anything that is not stopped.
 - No endpoint blocks on a build.
 
 ## The UI's needs

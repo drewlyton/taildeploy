@@ -238,7 +238,7 @@ export function DeploymentDetail() {
         description={
           <>
             Stop <strong>{d.name}</strong>? The application and its node are taken
-            down. The deployment stays and can be resumed.
+            down. The deployment stays and can be resumed at the same URL.
           </>
         }
         confirmLabel="Stop"

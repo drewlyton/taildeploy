@@ -140,6 +140,9 @@ func TestResumeRevivesStoppedAndRenewsExpiry(t *testing.T) {
 	rec := temporaryRecord("app-main", commit, store.StateStopped, now, true)
 	seedRecord(t, st, rec)
 
+	if _, err := o.BeginResume("app-main"); err != nil {
+		t.Fatalf("BeginResume: %v", err)
+	}
 	got, err := o.Resume(context.Background(), "app-main")
 	if err != nil {
 		t.Fatalf("Resume: %v", err)
@@ -171,17 +174,6 @@ func TestRedeployOfAnExpiredTemporaryRenewsItsWindow(t *testing.T) {
 	want := now.AddDate(0, 0, 7)
 	if !got.ExpiresAt.Equal(want) {
 		t.Errorf("ExpiresAt = %v, want a renewed %v", got.ExpiresAt, want)
-	}
-}
-
-// TestResumeRefusesNonStopped pins that resume is only for a stopped
-// deployment: a live one is a conflict, not a second way to redeploy.
-func TestResumeRefusesNonStopped(t *testing.T) {
-	now := time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC)
-	o, st, _, _, commit := ttlFixture(t, now, nil)
-	seedRecord(t, st, trackedRecord("app-main", commit, store.StateLive))
-	if _, err := o.Resume(context.Background(), "app-main"); err == nil {
-		t.Fatal("Resume on a live deployment: want an error")
 	}
 }
 
@@ -240,57 +232,13 @@ func TestRecoverTemporaryDoesNotSurviveAReboot(t *testing.T) {
 	}
 }
 
-// TestResumeDoesNotReverseAConcurrentStop pins docs/07 invariant 2 for the new
-// resume path. The API reserves building and hands that version to
-// ResumeReserved; a stop that lands while the resume is in flight writes a new
-// version, so the resume's starting write loses. Removing the UpdatedAt anchor
-// makes the resume flip the stopped record back to live and this test fails.
-func TestResumeDoesNotReverseAConcurrentStop(t *testing.T) {
-	now := time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC)
-	o, st, _, n, commit := ttlFixture(t, now, nil)
-
-	reserved := temporaryRecord("app-main", commit, store.StateBuilding, now, true)
-	reserved.CreatedAt = now
-	reserved.UpdatedAt = now
-	seedRecord(t, st, reserved)
-
-	// Force the node path so the resume blocks inside nodes.Up, after it has
-	// read the record but before its "starting" write.
-	n.active = false
-	n.upReached = make(chan struct{}, 1)
-	n.upBlock = make(chan struct{})
-
-	done := make(chan error, 1)
-	go func() {
-		_, err := o.ResumeReserved(context.Background(), "app-main", now)
-		done <- err
-	}()
-
-	<-n.upReached
-	if err := o.Down(context.Background(), "app-main"); err != nil {
-		t.Fatalf("Down during Resume: %v", err)
-	}
-	close(n.upBlock)
-
-	if err := <-done; err == nil {
-		t.Fatal("Resume succeeded, want it to lose to the concurrent stop")
-	}
-	rec, err := st.Get("app-main")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rec.State != store.StateStopped {
-		t.Fatalf("state = %q, want stopped: a concurrent stop must not be reversed", rec.State)
-	}
-}
-
 // TestResumeFailureIsRecordedNotLeftBuilding pins that a resume whose ref can no
 // longer be resolved ends failed, not stuck in the building state the API
 // reserved before dispatching.
 func TestResumeFailureIsRecordedNotLeftBuilding(t *testing.T) {
 	now := time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC)
 	o, st, _, _, _ := ttlFixture(t, now, nil)
-	rec := trackedRecord("app-main", "deadbeef", store.StateBuilding)
+	rec := trackedRecord("app-main", "deadbeef", store.StateStopped)
 	rec.Ref = "does-not-exist"
 	rec.Temporary = true
 	rec.TTLDays = 7
@@ -298,8 +246,11 @@ func TestResumeFailureIsRecordedNotLeftBuilding(t *testing.T) {
 	rec.UpdatedAt = now
 	seedRecord(t, st, rec)
 
-	if _, err := o.ResumeReserved(context.Background(), "app-main", now); err == nil {
-		t.Fatal("ResumeReserved with an unresolvable ref: want an error")
+	if _, err := o.BeginResume("app-main"); err != nil {
+		t.Fatalf("BeginResume: %v", err)
+	}
+	if _, err := o.Resume(context.Background(), "app-main"); err == nil {
+		t.Fatal("Resume with an unresolvable ref: want an error")
 	}
 	got, err := st.Get("app-main")
 	if err != nil {

@@ -58,14 +58,13 @@ type API struct {
 	logf      func(format string, a ...any)
 	now       func() time.Time
 
-	// upFn and redeployFn are the seams that keep the async invariants
-	// deterministic in tests: they default to wrapping orch.Up/orch.Redeploy
-	// and can be swapped for a stub that blocks on a channel. resumeFn also
-	// carries the reservation time the handler wrote, so the revival is
-	// anchored to that version.
+	// upFn, redeployFn, and resumeFn are the seams that keep the async
+	// invariants deterministic in tests: they default to wrapping
+	// orch.Up/orch.Redeploy/orch.Resume and can be swapped for a stub that
+	// blocks on a channel.
 	upFn       func(ctx context.Context, repo, ref, name string) (store.Deployment, error)
 	redeployFn func(ctx context.Context, name string) (store.Deployment, error)
-	resumeFn   func(ctx context.Context, name string, reservedAt time.Time) (store.Deployment, error)
+	resumeFn   func(ctx context.Context, name string) (store.Deployment, error)
 }
 
 // New validates the required options, applies defaults, and returns a ready
@@ -123,8 +122,8 @@ func New(o Options) (*API, error) {
 	a.redeployFn = func(ctx context.Context, name string) (store.Deployment, error) {
 		return a.orch.Redeploy(ctx, name)
 	}
-	a.resumeFn = func(ctx context.Context, name string, reservedAt time.Time) (store.Deployment, error) {
-		return a.orch.ResumeReserved(ctx, name, reservedAt)
+	a.resumeFn = func(ctx context.Context, name string) (store.Deployment, error) {
+		return a.orch.Resume(ctx, name)
 	}
 	return a, nil
 }
