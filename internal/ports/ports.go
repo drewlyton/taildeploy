@@ -100,20 +100,6 @@ func (a *Allocator) Block(name string, n int) ([]int, error) {
 	return copyPorts(block), nil
 }
 
-// Assigned returns the block currently assigned to name, if any. The returned
-// slice is a copy.
-func (a *Allocator) Assigned(name string) ([]int, bool) {
-	db, err := a.load()
-	if err != nil {
-		return nil, false
-	}
-	ports, ok := db[name]
-	if !ok {
-		return nil, false
-	}
-	return copyPorts(ports), true
-}
-
 // Release forgets the block assigned to name, if any, so its ports become
 // available again. Releasing a name that has no block is a no-op.
 func (a *Allocator) Release(name string) error {

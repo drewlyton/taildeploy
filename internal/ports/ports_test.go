@@ -98,9 +98,9 @@ func TestBlockPersistsAcrossReopen(t *testing.T) {
 	}
 
 	// A fresh Allocator reads the existing file rather than reallocating.
-	got, ok := reopened.Assigned("app")
+	got, ok := reopened.Snapshot()["app"]
 	if !ok || !reflect.DeepEqual(got, before) {
-		t.Fatalf("Assigned(app) = %v, %v; want %v, true", got, ok, before)
+		t.Fatalf("Snapshot()[app] = %v, %v; want %v, true", got, ok, before)
 	}
 }
 
@@ -121,9 +121,9 @@ func TestBlockChangedSizeReturnsErrBlockChanged(t *testing.T) {
 	}
 
 	// The original block is untouched.
-	got, ok := a.Assigned("app")
+	got, ok := a.Snapshot()["app"]
 	if !ok || !reflect.DeepEqual(got, first) {
-		t.Fatalf("Assigned(app) = %v, %v; want %v, true", got, ok, first)
+		t.Fatalf("Snapshot()[app] = %v, %v; want %v, true", got, ok, first)
 	}
 }
 
@@ -222,8 +222,8 @@ func TestReleaseReturnsBlockToPool(t *testing.T) {
 	if err := a.Release("app"); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := a.Assigned("app"); ok {
-		t.Fatal("Assigned(app) = true after Release, want false")
+	if _, ok := a.Snapshot()["app"]; ok {
+		t.Fatal("Snapshot()[app] = true after Release, want false")
 	}
 
 	// Releasing an unknown name is a no-op.
@@ -241,10 +241,10 @@ func TestReleaseReturnsBlockToPool(t *testing.T) {
 	}
 }
 
-func TestAssignedUnknownName(t *testing.T) {
+func TestSnapshotUnknownName(t *testing.T) {
 	a := openAllocator(t)
-	if _, ok := a.Assigned("missing"); ok {
-		t.Fatal("Assigned(missing) = true, want false")
+	if _, ok := a.Snapshot()["missing"]; ok {
+		t.Fatal("Snapshot()[missing] = true, want false")
 	}
 }
 
@@ -259,11 +259,11 @@ func TestSnapshotReturnsCopy(t *testing.T) {
 	snap["app"][0] = 1
 	snap["extra"] = []int{9}
 
-	got, ok := a.Assigned("app")
+	got, ok := a.Snapshot()["app"]
 	if !ok || !reflect.DeepEqual(got, block) {
-		t.Fatalf("mutating Snapshot leaked into the database: Assigned = %v, %v; want %v, true", got, ok, block)
+		t.Fatalf("mutating Snapshot leaked into the database: Snapshot()[app] = %v, %v; want %v, true", got, ok, block)
 	}
-	if _, ok := a.Assigned("extra"); ok {
+	if _, ok := a.Snapshot()["extra"]; ok {
 		t.Fatal("mutating Snapshot's map leaked a name into the database")
 	}
 }

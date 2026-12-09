@@ -1344,7 +1344,7 @@ func TestReviveAfterDownReusesPortBlockAndNodeState(t *testing.T) {
 	if rec.State != store.StateStopped {
 		t.Fatalf("state after Down = %q, want stopped", rec.State)
 	}
-	assigned, ok := pa.Assigned("app-main")
+	assigned, ok := pa.Snapshot()["app-main"]
 	if !ok || !reflect.DeepEqual(assigned, d1.Ports) {
 		t.Fatalf("ports kept after Down = %v (ok=%v), want %v", assigned, ok, d1.Ports)
 	}
@@ -1676,7 +1676,7 @@ func TestRedeployForcesRebuildAndReusesURL(t *testing.T) {
 	if n.upCalls != 1 {
 		t.Errorf("nodes.Up called %d times, want 1: the node is reused, not restarted", n.upCalls)
 	}
-	if _, ok := pa.Assigned("app-main"); !ok {
+	if _, ok := pa.Snapshot()["app-main"]; !ok {
 		t.Error("port block released on redeploy; the node must be left alone")
 	}
 
@@ -1851,7 +1851,7 @@ func TestDeleteRemovesRecordPortsAndNodeState(t *testing.T) {
 	if _, err := st.Get("app-main"); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("Get after Delete = %v, want ErrNotFound", err)
 	}
-	if _, ok := pa.Assigned("app-main"); ok {
+	if _, ok := pa.Snapshot()["app-main"]; ok {
 		t.Error("port block still assigned after Delete")
 	}
 	if _, err := os.Stat(nodeDir); !os.IsNotExist(err) {
