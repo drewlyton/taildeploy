@@ -408,6 +408,7 @@ export function ProjectForm(props: Props) {
             />
             <BuildCommandHelp
               id="build-before-hint"
+              subject="build before"
               lead={
                 <>
                   A single argv run once before the build command — not a list
@@ -440,6 +441,7 @@ export function ProjectForm(props: Props) {
             />
             <BuildCommandHelp
               id="build-command-hint"
+              subject="build command"
               empty="Left empty, the host default is used."
             />
             <ArgvCaveat id="build-command-caveat" field={buildCommand} />
@@ -465,6 +467,7 @@ export function ProjectForm(props: Props) {
             />
             <RunCommandHelp
               id="start-hint"
+              subject="start command"
               empty="Left empty, the host default is used."
             />
             {shownStartErr !== undefined && (

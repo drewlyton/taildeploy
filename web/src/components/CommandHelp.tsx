@@ -1,13 +1,23 @@
+import { useState } from 'react'
 import type { ReactNode } from 'react'
+import { ChevronRightIcon } from 'lucide-react'
+import { cn } from '../lib/utils'
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from './ui/collapsible'
 
 /*
  * Help text for the command fields. See docs/04-config.md ("Placeholders") and
  * docs/06-ui.md.
  *
- * The two forms that edit a command -- the project editor and the deployment
- * dialog -- share this copy, so a command reads the same wherever it is set.
- * The variable list is the one in docs/04-config.md; if that table changes,
- * this one must too.
+ * The copy is long -- the argv rule, where a command runs, and the whole
+ * substitution-variable table -- so it is folded behind a "Help" disclosure and
+ * only the one-line "left empty" note stays on screen. The two forms that edit
+ * a command (the project editor and the deployment dialog) share this module,
+ * so a command reads the same wherever it is set. The variable list is the one
+ * in docs/04-config.md; if that table changes, this one must too.
  */
 
 /** An inline `${NAME}` token, set apart from the surrounding prose. */
@@ -70,6 +80,31 @@ const RUN_VARS: Array<{ token: string; meaning: ReactNode }> = [
   },
 ]
 
+/** The collapsible "Help" a command field's long copy lives in. `subject` names
+ * the field for the trigger's accessible label, so the page's several Help
+ * buttons are told apart. */
+function Help({ subject, children }: { subject: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <Collapsible open={open} onOpenChange={setOpen}>
+      <CollapsibleTrigger
+        aria-label={`Help: ${subject}`}
+        className="flex w-fit items-center gap-1 rounded-sm text-sm text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+      >
+        <ChevronRightIcon
+          className={cn('size-3.5 transition-transform', open && 'rotate-90')}
+        />
+        Help
+      </CollapsibleTrigger>
+      <CollapsibleContent className="pt-1.5">
+        <div className="flex flex-col gap-1.5 border-l border-border pl-3">
+          {children}
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
+  )
+}
+
 /**
  * Help for a build field. The command runs in the checkout and inherits the
  * daemon's environment; it is the one place a placeholder is *not* expanded, so
@@ -77,28 +112,32 @@ const RUN_VARS: Array<{ token: string; meaning: ReactNode }> = [
  */
 export function BuildCommandHelp({
   id,
+  subject,
   empty,
   lead,
 }: {
   id: string
+  subject: string
   empty: string
   /** An extra first line, for the field that has a rule of its own. */
   lead?: ReactNode
 }) {
   return (
-    <div id={id} className="flex flex-col gap-1.5 text-sm text-muted-foreground">
-      {lead !== undefined && <p>{lead}</p>}
-      <ArgvFormat />
-      <p>
-        Runs in the checkout, with the checkout as its working directory. A
-        build writes what it produces into <V>..</V>, the release root, which the
-        start command can then reach as <V>{'${RELEASE}/…'}</V>.
-      </p>
-      <p>
-        Substitution variables are expanded in the start command only, so{' '}
-        <V>{'${…}'}</V> stays literal here.
-      </p>
+    <div id={id} className="flex flex-col gap-2 text-sm text-muted-foreground">
       <p>{empty}</p>
+      <Help subject={subject}>
+        {lead !== undefined && <p>{lead}</p>}
+        <ArgvFormat />
+        <p>
+          Runs in the checkout, with the checkout as its working directory. A
+          build writes what it produces into <V>..</V>, the release root, which
+          the start command can then reach as <V>{'${RELEASE}/…'}</V>.
+        </p>
+        <p>
+          Substitution variables are expanded in the start command only, so{' '}
+          <V>{'${…}'}</V> stays literal here.
+        </p>
+      </Help>
     </div>
   )
 }
@@ -110,40 +149,44 @@ export function BuildCommandHelp({
  */
 export function RunCommandHelp({
   id,
+  subject,
   empty,
 }: {
   id: string
+  subject: string
   empty: string
 }) {
   return (
-    <div id={id} className="flex flex-col gap-1.5 text-sm text-muted-foreground">
-      <ArgvFormat />
-      <p>
-        This is the one command systemd runs, so its first token must be an
-        absolute path, a bare name on <V>PATH</V>, or a variable below that
-        expands to an absolute path. systemd never resolves it against the
-        working directory.
-      </p>
-      <div className="flex flex-col gap-1">
-        <p className="text-foreground">Substitution variables</p>
-        <ul className="flex list-none flex-col gap-1.5">
-          {RUN_VARS.map((v) => (
-            <li key={v.token} className="flex flex-col gap-0.5">
-              <code className="font-mono text-foreground">{v.token}</code>
-              <span>{v.meaning}</span>
-            </li>
-          ))}
-          <li className="flex flex-col gap-0.5">
-            <code className="font-mono text-foreground">{'${NAME}'}</code>
-            <span>Any name you declare in the environment.</span>
-          </li>
-        </ul>
-        <p>
-          A name the variables do not define is left as written, so a literal{' '}
-          <V>{'${FOO}'}</V> your application understands survives.
-        </p>
-      </div>
+    <div id={id} className="flex flex-col gap-2 text-sm text-muted-foreground">
       <p>{empty}</p>
+      <Help subject={subject}>
+        <ArgvFormat />
+        <p>
+          This is the one command systemd runs, so its first token must be an
+          absolute path, a bare name on <V>PATH</V>, or a variable below that
+          expands to an absolute path. systemd never resolves it against the
+          working directory.
+        </p>
+        <div className="flex flex-col gap-1">
+          <p className="text-foreground">Substitution variables</p>
+          <ul className="flex list-none flex-col gap-1.5">
+            {RUN_VARS.map((v) => (
+              <li key={v.token} className="flex flex-col gap-0.5">
+                <code className="font-mono text-foreground">{v.token}</code>
+                <span>{v.meaning}</span>
+              </li>
+            ))}
+            <li className="flex flex-col gap-0.5">
+              <code className="font-mono text-foreground">{'${NAME}'}</code>
+              <span>Any name you declare in the environment.</span>
+            </li>
+          </ul>
+          <p>
+            A name the variables do not define is left as written, so a literal{' '}
+            <V>{'${FOO}'}</V> your application understands survives.
+          </p>
+        </div>
+      </Help>
     </div>
   )
 }
