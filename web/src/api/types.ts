@@ -30,6 +30,14 @@ export interface Deployment {
   run: Run
   /** Whether the node is registered as ephemeral (control reaps it offline). */
   ephemeral: boolean
+  /** Whether this deployment expires and is stopped automatically. */
+  temporary: boolean
+  /** The lifetime the deployment was created with, in whole days. Zero when
+   * the deployment is persistent. */
+  ttl_days: number
+  /** When a temporary deployment is stopped, RFC3339 UTC. Empty when the
+   * deployment is persistent. */
+  expires_at: string
   state: State
   /** Empty until the node has reported it. Never computed on the client. */
   url: string
@@ -46,12 +54,18 @@ export interface Deployment {
 
 /** The body of POST /api/deployments. Only repo is required: the build and
  * start commands fall back to the repo's configured defaults, the branch to
- * the repo's default branch, and ephemeral to true. */
+ * the repo's default branch, ephemeral to true, and temporary to false. A
+ * temporary deployment's ttl_days defaults to 7 when it is omitted. */
 export interface CreateDeployment {
   repo: string
   branch?: string
   name?: string
   ephemeral?: boolean
+  /** When true, the deployment expires after `ttl_days` and is stopped
+   * automatically. */
+  temporary?: boolean
+  /** The lifetime of a temporary deployment in whole days. Defaults to 7. */
+  ttl_days?: number
   build?: Build
   run?: Run
 }

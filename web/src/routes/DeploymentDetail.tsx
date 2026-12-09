@@ -21,7 +21,7 @@ import {
 } from '../components/ui/card'
 import { Alert, AlertDescription, AlertTitle } from '../components/ui/alert'
 import { Badge } from '../components/ui/badge'
-import { shortCommit, when } from '../lib/format'
+import { expiresIn, shortCommit, when } from '../lib/format'
 import { rootRoute } from './__root'
 
 /**
@@ -39,6 +39,7 @@ export function DeploymentDetail() {
   const queryClient = useQueryClient()
 
   const [confirmStop, setConfirmStop] = useState(false)
+  const [confirmResume, setConfirmResume] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
 
   const query = useDeployment(name)
@@ -51,6 +52,7 @@ export function DeploymentDetail() {
   }
 
   const redeploy = useMutation({ mutationFn: () => api.redeploy(name), onSuccess: invalidate })
+  const resume = useMutation({ mutationFn: () => api.resume(name), onSuccess: invalidate })
   const restart = useMutation({ mutationFn: () => api.restart(name), onSuccess: invalidate })
   const stop = useMutation({ mutationFn: () => api.stop(name), onSuccess: invalidate })
   const remove = useMutation({ mutationFn: () => api.remove(name), onSuccess: invalidate })
@@ -73,9 +75,14 @@ export function DeploymentDetail() {
   if (d === undefined) return <LoadingDetail />
 
   const pending =
-    redeploy.isPending || restart.isPending || stop.isPending || remove.isPending
+    redeploy.isPending ||
+    resume.isPending ||
+    restart.isPending ||
+    stop.isPending ||
+    remove.isPending
   const busy = BUSY_STATES.has(d.state)
-  const actionError = redeploy.error ?? restart.error ?? stop.error ?? remove.error
+  const actionError =
+    redeploy.error ?? resume.error ?? restart.error ?? stop.error ?? remove.error
   const failed = d.state === 'failed' && d.error !== ''
 
   return (
@@ -139,13 +146,26 @@ export function DeploymentDetail() {
           <CardTitle>Actions</CardTitle>
         </CardHeader>
         <CardFooter className="flex-wrap">
-          <Button
-            type="button"
-            onClick={() => redeploy.mutate()}
-            disabled={pending || busy}
-          >
-            Redeploy
-          </Button>
+          {d.state === 'stopped' ? (
+            // A stopped deployment cannot be redeployed; the API resumes it.
+            // Resume rebuilds from the current ref and returns it to `building`,
+            // the same path redeploy takes.
+            <Button
+              type="button"
+              onClick={() => setConfirmResume(true)}
+              disabled={pending}
+            >
+              Resume
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              onClick={() => redeploy.mutate()}
+              disabled={pending || busy}
+            >
+              Redeploy
+            </Button>
+          )}
           <Button
             type="button"
             variant="outline"
@@ -153,7 +173,7 @@ export function DeploymentDetail() {
             disabled={pending || busy || d.state === 'stopped'}
             title={
               d.state === 'stopped'
-                ? 'A stopped deployment cannot be restarted. Redeploy it instead.'
+                ? 'A stopped deployment cannot be restarted. Resume it instead.'
                 : undefined
             }
           >
@@ -194,13 +214,31 @@ export function DeploymentDetail() {
       </Card>
 
       <ConfirmDialog
+        open={confirmResume}
+        onOpenChange={setConfirmResume}
+        title="Resume deployment"
+        description={
+          <>
+            Resume <strong>{d.name}</strong>? It is rebuilt from its current ref and
+            brought back up.
+          </>
+        }
+        confirmLabel="Resume"
+        confirmVariant="default"
+        onConfirm={() =>
+          resume.mutate(undefined, { onSettled: () => setConfirmResume(false) })
+        }
+        pending={resume.isPending}
+      />
+
+      <ConfirmDialog
         open={confirmStop}
         onOpenChange={setConfirmStop}
         title="Stop deployment"
         description={
           <>
             Stop <strong>{d.name}</strong>? The application and its node are taken
-            down. The deployment stays and can be redeployed.
+            down. The deployment stays and can be resumed.
           </>
         }
         confirmLabel="Stop"
@@ -278,6 +316,13 @@ function MetaGrid({ deployment }: { deployment: Deployment }) {
           {d.ephemeral ? 'ephemeral' : 'persistent'}
         </Badge>
       </MetaRow>
+      {d.temporary && (
+        <MetaRow label="Expires">
+          <span title={d.expires_at === '' ? undefined : when(d.expires_at)}>
+            {expiresIn(d.expires_at)}
+          </span>
+        </MetaRow>
+      )}
       <MetaRow label="Created">{when(d.created_at)}</MetaRow>
       <MetaRow label="Built">{when(d.built_at)}</MetaRow>
       <MetaRow label="Updated">{when(d.updated_at)}</MetaRow>

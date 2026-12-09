@@ -99,6 +99,11 @@ export const api = {
   redeploy: (name: string) =>
     request<Deployment>(`/api/deployments/${enc(name)}/redeploy`, { method: 'POST' }),
 
+  /** Brings a stopped deployment back, like redeploy. The API answers 409 when
+   * the deployment is not stopped. */
+  resume: (name: string) =>
+    request<Deployment>(`/api/deployments/${enc(name)}/resume`, { method: 'POST' }),
+
   stop: (name: string) =>
     request<Deployment>(`/api/deployments/${enc(name)}/stop`, { method: 'POST' }),
 

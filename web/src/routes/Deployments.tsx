@@ -7,7 +7,7 @@ import { errorMessage } from '../api/client'
 import { StateBadge } from '../components/StateBadge'
 import { Alert, AlertDescription, AlertTitle } from '../components/ui/alert'
 import { Button } from '../components/ui/button'
-import { age, shortCommit, stripScheme } from '../lib/format'
+import { age, expiresIn, shortCommit, stripScheme } from '../lib/format'
 import { rootRoute } from './__root'
 
 /*
@@ -129,6 +129,17 @@ function DeploymentRow({ d }: { d: Deployment }) {
           >
             {stripScheme(d.url)}
           </a>
+        )}
+        {/* A temporary deployment's deadline belongs in the row: a user scanning
+            the list should see which rows will expire without opening each one.
+            It rides inside the URL cell so the fixed column widths do not move. */}
+        {d.temporary && (
+          <p
+            className="mt-1 text-xs text-muted-foreground"
+            title={d.expires_at === '' ? undefined : d.expires_at}
+          >
+            {expiresIn(d.expires_at)}
+          </p>
         )}
       </td>
       <td className="px-3 py-3">

@@ -77,6 +77,17 @@ export function nameError(name: string): string | undefined {
   return undefined
 }
 
+/** The TTL in whole days a temporary deployment should carry, or undefined when
+ * the value is not a positive whole number. Only digits are accepted: a
+ * fractional, signed, or blank entry is not a day count the API can express, so
+ * it is refused here rather than rounded or rejected by the server. */
+export function ttlDays(value: string): number | undefined {
+  const s = value.trim()
+  if (!/^[0-9]+$/.test(s)) return undefined
+  const n = Number(s)
+  return Number.isSafeInteger(n) && n > 0 ? n : undefined
+}
+
 export function shortCommit(sha: string): string {
   return sha === '' ? '—' : sha.slice(0, 7)
 }
@@ -95,6 +106,20 @@ export function age(iso: string): string {
   if (s < 3600) return `${Math.round(s / 60)}m ago`
   if (s < 86400) return `${Math.round(s / 3600)}h ago`
   return `${Math.round(s / 86400)}d ago`
+}
+
+/** A compact countdown for a temporary deployment: "expires in 3d", down to
+ * "expires in 1m", then "expired" once the deadline has passed. "—" when the
+ * API did not report a timestamp. Pair it with `when` for the absolute time. */
+export function expiresIn(iso: string): string {
+  if (iso === '') return '—'
+  const t = Date.parse(iso)
+  if (Number.isNaN(t)) return '—'
+  const s = Math.round((t - Date.now()) / 1000)
+  if (s <= 0) return 'expired'
+  if (s < 3600) return `expires in ${Math.max(1, Math.round(s / 60))}m`
+  if (s < 86400) return `expires in ${Math.round(s / 3600)}h`
+  return `expires in ${Math.round(s / 86400)}d`
 }
 
 export function when(iso: string): string {

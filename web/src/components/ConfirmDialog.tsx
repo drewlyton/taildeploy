@@ -17,14 +17,19 @@ interface Props {
   /** Copy that names the thing about to be acted on. */
   description: ReactNode
   confirmLabel: string
+  /** The confirm button's style. Destructive by default; a non-destructive
+   * action like Resume passes "default" so it does not borrow the destructive
+   * accent. */
+  confirmVariant?: 'default' | 'destructive'
   onConfirm: () => void
   pending?: boolean
 }
 
 /**
- * A modal that confirms a destructive action. It is a real dialog, so it traps
- * focus and is dismissible with Escape, and the body names the deployment —
- * the rule from docs/06-ui.md is that confirmation names the subject.
+ * A modal that confirms an action before it is taken. It is a real dialog, so
+ * it traps focus and is dismissible with Escape, and the body names the
+ * deployment — the rule from docs/06-ui.md is that a confirmation names the
+ * subject. Destructive actions are the common case, but Resume reuses it.
  */
 export function ConfirmDialog({
   open,
@@ -32,6 +37,7 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel,
+  confirmVariant = 'destructive',
   onConfirm,
   pending = false,
 }: Props) {
@@ -51,7 +57,7 @@ export function ConfirmDialog({
           >
             Cancel
           </Button>
-          <Button type="button" variant="destructive" disabled={pending} onClick={onConfirm}>
+          <Button type="button" variant={confirmVariant} disabled={pending} onClick={onConfirm}>
             {pending && <LoaderCircleIcon className="animate-spin" />}
             {confirmLabel}
           </Button>

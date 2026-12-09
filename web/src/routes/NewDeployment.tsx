@@ -7,7 +7,7 @@ import { rootRoute } from './__root'
 import { api, errorMessage } from '../api/client'
 import { useRefs, useRepos } from '../api/queries'
 import type { CreateDeployment, Run } from '../api/types'
-import { argv, deriveName, nameError } from '../lib/format'
+import { argv, deriveName, nameError, ttlDays } from '../lib/format'
 import { RefCombobox } from '../components/RefCombobox'
 import { Alert, AlertDescription, AlertTitle } from '../components/ui/alert'
 import { Button } from '../components/ui/button'
@@ -119,6 +119,8 @@ export function NewDeployment() {
   const [name, setName] = useState('')
   const [envRows, setEnvRows] = useState<EnvRow[]>([])
   const [ephemeral, setEphemeral] = useState(true)
+  const [temporary, setTemporary] = useState(false)
+  const [ttlDaysInput, setTtlDaysInput] = useState('7')
 
   // Row ids are stable across add/remove so React keeps each input, and the
   // user's focus, with its data; a plain index would shuffle them.
@@ -150,6 +152,16 @@ export function NewDeployment() {
   const nameErr = trimmedName === '' ? undefined : nameError(trimmedName)
   const noRepos = repos.isSuccess && repoList.length === 0
 
+  // The TTL is only read when the toggle is on; a persistent deployment sends
+  // neither field. The same positive-integer rule the input hints at is
+  // enforced here, so an invalid entry blocks Deploy rather than reaching the
+  // API.
+  const ttlDaysValue = ttlDays(ttlDaysInput)
+  const ttlErr =
+    temporary && ttlDaysValue === undefined
+      ? 'Enter a whole number of days, 1 or more.'
+      : undefined
+
   const create = useMutation({
     mutationFn: (body: CreateDeployment) => api.create(body),
     // The API answers 201 before the build starts, so this arrives immediately.
@@ -163,11 +175,22 @@ export function NewDeployment() {
 
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (repo === '' || create.isPending || nameErr !== undefined || envInvalid) return
+    if (
+      repo === '' ||
+      create.isPending ||
+      nameErr !== undefined ||
+      envInvalid ||
+      ttlErr !== undefined
+    )
+      return
 
     const body: CreateDeployment = { repo, ephemeral }
     if (branch !== '') body.branch = branch
     if (trimmedName !== '') body.name = trimmedName
+    if (temporary && ttlDaysValue !== undefined) {
+      body.temporary = true
+      body.ttl_days = ttlDaysValue
+    }
 
     const build = argv(buildCommand)
     if (build !== undefined) body.build = { command: build }
@@ -186,7 +209,11 @@ export function NewDeployment() {
   }
 
   const submitDisabled =
-    repo === '' || create.isPending || nameErr !== undefined || envInvalid
+    repo === '' ||
+    create.isPending ||
+    nameErr !== undefined ||
+    envInvalid ||
+    ttlErr !== undefined
 
   return (
     <div className="mx-auto w-full max-w-2xl">
@@ -460,6 +487,52 @@ export function NewDeployment() {
                 Control reaps an ephemeral node when it goes offline. A preview should be
                 ephemeral; a long-running service should not.
               </p>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="temporary"
+                  checked={temporary}
+                  onCheckedChange={(checked) => setTemporary(checked === true)}
+                  aria-describedby="temporary-hint"
+                />
+                <Label htmlFor="temporary">Temporary</Label>
+              </div>
+              <p id="temporary-hint" className="text-sm text-muted-foreground">
+                A temporary deployment expires on a deadline and is stopped
+                automatically. This is different from an ephemeral node, which is
+                reaped only once it goes offline.
+              </p>
+              {temporary && (
+                <div className="mt-1 flex flex-col gap-1">
+                  <Label htmlFor="ttl-days">Expires after (days)</Label>
+                  <Input
+                    id="ttl-days"
+                    type="number"
+                    min={1}
+                    step={1}
+                    inputMode="numeric"
+                    className="w-32"
+                    value={ttlDaysInput}
+                    onChange={(e) => setTtlDaysInput(e.target.value)}
+                    aria-invalid={ttlErr !== undefined}
+                    aria-describedby={
+                      ttlErr !== undefined ? 'ttl-hint ttl-error' : 'ttl-hint'
+                    }
+                  />
+                  <p id="ttl-hint" className="text-sm text-muted-foreground">
+                    A whole number of days. The deployment is stopped automatically
+                    when this much time has passed; the deadline is fixed when it is
+                    created.
+                  </p>
+                  {ttlErr !== undefined && (
+                    <p id="ttl-error" role="alert" className="text-sm text-destructive">
+                      {ttlErr}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
           </CardContent>
 
