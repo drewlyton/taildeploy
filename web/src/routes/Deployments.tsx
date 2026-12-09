@@ -43,8 +43,8 @@ function TableShell({ children }: { children: ReactNode }) {
     <div className="overflow-x-auto rounded-xl border border-border bg-card shadow-sm">
       <table className="w-full min-w-[54rem] table-fixed border-collapse text-sm">
         <caption className="sr-only">
-          Deployments, newest first: name, repo, ref, commit, state, URL, and when
-          each was last updated.
+          Sites, newest first: name, repo, ref, commit, state, URL, and when each
+          was last updated.
         </caption>
         <colgroup>
           {COL_WIDTHS.map((width, i) => (
@@ -175,13 +175,13 @@ function EmptyState() {
   return (
     <div className="flex flex-col items-center gap-5 rounded-xl border border-dashed border-border bg-card px-6 py-16 text-center">
       <div className="max-w-md space-y-1">
-        <h2 className="text-base font-medium">No deployments yet</h2>
+        <h2 className="text-base font-medium">No sites yet</h2>
         <p className="text-sm text-muted-foreground">
           Point tailsite at a repository and a branch. It builds it, runs it, and
           publishes it on your tailnet at its own address.
         </p>
       </div>
-      <Button render={<Link to="/new" />}>New deployment</Button>
+      <Button render={<Link to="/new" />}>New site</Button>
     </div>
   )
 }
@@ -197,15 +197,15 @@ export function Deployments() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-4">
-        <h1 className="text-xl font-semibold tracking-tight">Deployments</h1>
-        <Button render={<Link to="/new" />}>New deployment</Button>
+        <h1 className="text-xl font-semibold tracking-tight">Sites</h1>
+        <Button render={<Link to="/new" />}>New site</Button>
       </div>
 
       {/* Shown above any data that is already on screen: a failed poll must not
           throw away a list the user is reading. */}
       {query.isError && (
         <Alert variant="destructive">
-          <AlertTitle>Could not load deployments</AlertTitle>
+          <AlertTitle>Could not load sites</AlertTitle>
           <AlertDescription className="flex flex-col gap-3">
             <span>{errorMessage(query.error)}</span>
             <Button

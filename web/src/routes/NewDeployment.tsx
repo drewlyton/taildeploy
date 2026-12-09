@@ -220,7 +220,7 @@ export function NewDeployment() {
       <form onSubmit={onSubmit} className="flex flex-col">
         <Card>
           <CardHeader>
-            <CardTitle>New deployment</CardTitle>
+            <CardTitle>New site</CardTitle>
             <CardDescription>
               Build a repository at a ref and publish it as a node on the tailnet.
             </CardDescription>
@@ -297,7 +297,7 @@ export function NewDeployment() {
                 />
               </div>
               <p id="branch-hint" className="text-sm text-muted-foreground">
-                Left empty, the remote's default branch is used, and the deployment is
+                Left empty, the remote's default branch is used, and the site is
                 named after the repository alone.
               </p>
             </div>
@@ -431,7 +431,7 @@ export function NewDeployment() {
               </div>
               <p id="env-hint" className="text-sm text-muted-foreground">
                 Left empty, the repo's configured environment is used. These values
-                are not secret: they are stored with the deployment and read back by
+                are not secret: they are stored with the site and read back by
                 the API.
               </p>
             </div>
@@ -501,7 +501,7 @@ export function NewDeployment() {
                 <Label htmlFor="temporary">Temporary</Label>
               </div>
               <p id="temporary-hint" className="text-sm text-muted-foreground">
-                A temporary deployment expires on a deadline and is stopped
+                A temporary site expires on a deadline and is stopped
                 automatically. This is different from an ephemeral node, which is
                 reaped only once it goes offline.
               </p>
@@ -523,7 +523,7 @@ export function NewDeployment() {
                     }
                   />
                   <p id="ttl-hint" className="text-sm text-muted-foreground">
-                    A whole number of days. The deployment is stopped automatically
+                    A whole number of days. The site is stopped automatically
                     when this much time has passed; the deadline is fixed when it is
                     created.
                   </p>
@@ -540,7 +540,7 @@ export function NewDeployment() {
           <CardFooter className="flex-col items-stretch gap-3">
             {create.isError && (
               <Alert variant="destructive">
-                <AlertTitle>Could not create the deployment</AlertTitle>
+                <AlertTitle>Could not create the site</AlertTitle>
                 <AlertDescription>{errorMessage(create.error)}</AlertDescription>
               </Alert>
             )}
@@ -549,7 +549,7 @@ export function NewDeployment() {
               Deploy
             </Button>
             <p className="text-sm text-muted-foreground">
-              The build runs in the background, so you are taken to the deployment
+              The build runs in the background, so you are taken to the site
               straight away to watch it.
             </p>
           </CardFooter>

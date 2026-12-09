@@ -9,7 +9,7 @@ export function NotFound() {
         That page does not exist.
       </p>
       <Button className="mt-6" render={<Link to="/" />}>
-        Back to deployments
+        Back to sites
       </Button>
     </div>
   )

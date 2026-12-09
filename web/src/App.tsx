@@ -27,14 +27,14 @@ export function AppLayout() {
               activeProps={{ className: 'text-foreground' }}
               className="text-muted-foreground transition-colors hover:text-foreground"
             >
-              Deployments
+              Sites
             </Link>
             <Link
               to="/new"
               activeProps={{ className: 'text-foreground' }}
               className="text-muted-foreground transition-colors hover:text-foreground"
             >
-              New deployment
+              New site
             </Link>
           </nav>
           <span className="flex-1" />

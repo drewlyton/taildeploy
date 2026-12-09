@@ -70,7 +70,7 @@ function waitingMessage(state: State): string {
     case 'failed':
       return 'The node never reported a URL. A rejected auth key is the usual cause.'
     case 'stopped':
-      return 'This deployment is stopped, so it has no URL while it is down.'
+      return 'This site is stopped, so it has no URL while it is down.'
     case 'live':
       return 'The node is live but has not reported a URL yet.'
   }
