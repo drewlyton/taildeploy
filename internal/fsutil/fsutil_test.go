@@ -92,6 +92,16 @@ func TestWritableDirRefusesUnwritableDir(t *testing.T) {
 	}
 }
 
+func TestFreeBytes(t *testing.T) {
+	free, err := FreeBytes(t.TempDir())
+	if err != nil {
+		t.Fatalf("FreeBytes: %v", err)
+	}
+	if free <= 0 {
+		t.Errorf("FreeBytes = %d, want > 0", free)
+	}
+}
+
 func readFile(t *testing.T, path string) string {
 	t.Helper()
 	b, err := os.ReadFile(path)

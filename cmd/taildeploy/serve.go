@@ -40,6 +40,27 @@ func uiNodeSpec(cfg *config.Config) nodes.Spec {
 	}
 }
 
+// sweepLoop runs the release garbage collector every interval until ctx is
+// done. The collector holds the global build lock, so a tick that lands during
+// a build waits for it rather than racing it.
+func sweepLoop(ctx context.Context, orch *reconcile.Orchestrator, interval time.Duration) {
+	if interval <= 0 {
+		interval = time.Hour
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if _, err := orch.SweepReleases(ctx); err != nil {
+				log.Printf("taildeploy: gc: %v", err)
+			}
+		}
+	}
+}
+
 // buildMux routes /api/* to apiHandler (strip-prefixed) and everything else to
 // web.New(). The "/api/" pattern carries a trailing slash so a bare "/api"
 // still routes to the API, and web's own APIPrefix guard then never sees API
@@ -127,6 +148,17 @@ func runServe(cmd *command, stdout, stderr io.Writer) error {
 	// logged and continues past a single deployment's failure.
 	runCtx, cancelRun := context.WithCancel(context.Background())
 	defer cancelRun()
+
+	// Reclaim what the previous shutdown leaked — an interrupted build's scratch
+	// and half-built releases — before recovery starts new builds that need the
+	// space. It is not fatal: a collector that cannot run must not stop the
+	// daemon from recovering.
+	if cfg.GC.Enabled {
+		if _, err := orch.SweepReleases(runCtx); err != nil {
+			log.Printf("taildeploy: gc: %v", err)
+		}
+	}
+
 	log.Printf("taildeploy: recovering deployments")
 	if err := orch.Recover(runCtx); err != nil {
 		_ = nm.Down(context.Background(), spec)
@@ -147,6 +179,12 @@ func runServe(cmd *command, stdout, stderr io.Writer) error {
 		Logf:      log.Printf,
 	})
 	go loop.Run(runCtx)
+
+	// The garbage collector is box-wide, not per deployment, so it runs on its
+	// own slow ticker rather than in the poll loop.
+	if cfg.GC.Enabled {
+		go sweepLoop(runCtx, orch, cfg.GC.Interval)
+	}
 
 	select {
 	case <-sigCh:

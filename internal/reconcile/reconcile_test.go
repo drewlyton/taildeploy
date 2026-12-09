@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"os"
 	"os/exec"
@@ -1899,5 +1900,172 @@ func TestBuildLogWrittenWithCommandOutput(t *testing.T) {
 	}
 	if !strings.Contains(string(data2), "built-marker-output") {
 		t.Error("build.log lost the original build output on a reused build")
+	}
+}
+
+// TestFailedBuildKeepsReleaseInRecord pins the reason the record carries
+// Release at all: build-before-swap leaves the previous release running when a
+// new commit fails to build, so the record's Commit moves to the failing commit
+// while Release must keep naming the release that is actually up. Without it a
+// garbage sweep would see the running release as unreferenced and delete it.
+func TestFailedBuildKeepsReleaseInRecord(t *testing.T) {
+	gitAvailable(t)
+	ctx := context.Background()
+
+	stateDir := t.TempDir()
+	repoURL := newSourceRepo(t, t.TempDir())
+	cfg := &config.Config{StateDir: stateDir}
+	u := newFakeUnits()
+	defer u.closeAll()
+	o, st, _ := newTestOrchestrator(t, cfg, u, &fakeNodes{}, projects.Project{
+		Name:  "app",
+		URL:   repoURL,
+		Build: &spec.Build{Command: []string{"/bin/sh", "-c", "test ! -f FAIL"}},
+		Run:   &spec.Run{Command: []string{"true"}},
+	})
+
+	first, err := o.Up(ctx, "app", "main", "")
+	if err != nil {
+		t.Fatalf("first Up: %v", err)
+	}
+	if first.Release != first.Commit {
+		t.Fatalf("Release = %q, want the built commit %q", first.Release, first.Commit)
+	}
+	// The API's deploy service marks a created deployment tracked; a bare Up
+	// does not, and Converge only owns a tracked record.
+	if _, err := st.Update("app-main", false, func(cur *store.Deployment) error {
+		cur.Tracked = true
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Advance main to a commit whose build fails.
+	if err := os.WriteFile(filepath.Join(repoURL, "FAIL"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, repoURL, "add", "FAIL")
+	runGit(t, repoURL, "commit", "-q", "-m", "break the build")
+
+	if _, err := o.Converge(ctx, "app-main"); err == nil {
+		t.Fatal("Converge with a failing build succeeded, want error")
+	}
+	rec, err := st.Get("app-main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.State != store.StateFailed {
+		t.Errorf("state = %q, want failed", rec.State)
+	}
+	if rec.Commit == first.Commit {
+		t.Error("Commit did not move to the failing commit")
+	}
+	if rec.Release != first.Release {
+		t.Errorf("Release = %q, want %q (the release still running)", rec.Release, first.Release)
+	}
+}
+
+// TestBuildRefusedBelowMinFree pins the free-space guard: a build refuses to
+// start when the state filesystem has less than gc.min_free free, and the
+// deployment is marked failed rather than a compiler dying partway through.
+func TestBuildRefusedBelowMinFree(t *testing.T) {
+	gitAvailable(t)
+	ctx := context.Background()
+
+	stateDir := t.TempDir()
+	repoURL := newSourceRepo(t, t.TempDir())
+	cfg := &config.Config{StateDir: stateDir}
+	cfg.GC.MinFree = math.MaxInt64 // no filesystem can satisfy this
+	u := newFakeUnits()
+	defer u.closeAll()
+	o, st, _ := newTestOrchestrator(t, cfg, u, &fakeNodes{}, processProject(repoURL))
+
+	_, err := o.Up(ctx, "app", "main", "")
+	if err == nil || !strings.Contains(err.Error(), "insufficient disk") {
+		t.Fatalf("Up error = %v, want an insufficient-disk error", err)
+	}
+	rec, gerr := st.Get("app-main")
+	if gerr != nil {
+		t.Fatal(gerr)
+	}
+	if rec.State != store.StateFailed {
+		t.Errorf("state = %q, want failed", rec.State)
+	}
+	// The build never ran, so no release directory was created.
+	if entries, _ := os.ReadDir(filepath.Join(stateDir, "builds")); len(entries) != 0 {
+		t.Errorf("builds dir has %d entries, want none: the build must not have started", len(entries))
+	}
+}
+
+// TestSweepReleases pins the collector's reachability rule end to end: a release
+// named by a record's Commit or its Release is kept, an unreferenced or
+// incomplete one is removed, an in-flight build is spared, and the emptied
+// project directory goes with its last release.
+func TestSweepReleases(t *testing.T) {
+	stateDir := t.TempDir()
+	cfg := &config.Config{StateDir: stateDir}
+	o, st, _ := newTestOrchestrator(t, cfg, newFakeUnits(), &fakeNodes{})
+
+	builds := filepath.Join(stateDir, "builds")
+	mk := func(project, commit string, built bool) {
+		t.Helper()
+		root := filepath.Join(builds, project, commit)
+		if err := os.MkdirAll(root, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if built {
+			if err := os.WriteFile(filepath.Join(root, ".built"), nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	mk("app", "bycommit", true)  // referenced through Commit
+	mk("app", "byrelease", true) // referenced only through Release (a failed build moved Commit on)
+	mk("app", "orphan", true)    // unreferenced
+	mk("app", "incomplete", false)
+	mk("solo", "only", true) // its removal empties the project dir
+
+	for _, d := range []store.Deployment{
+		{Name: "one", Project: "app", Commit: "bycommit", Release: "bycommit", State: store.StateLive},
+		{Name: "two", Project: "app", Commit: "failed-commit", Release: "byrelease", State: store.StateFailed},
+	} {
+		if err := st.Put(d); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// An in-flight build is protected even though no record names it yet.
+	done := o.reserveRelease("app", "orphan")
+	res, err := o.SweepReleases(context.Background())
+	if err != nil {
+		t.Fatalf("SweepReleases: %v", err)
+	}
+	if res.Deleted != 2 {
+		t.Errorf("first sweep Deleted = %d, want 2 (incomplete, solo/only)", res.Deleted)
+	}
+	if _, err := os.Stat(filepath.Join(builds, "app", "orphan")); err != nil {
+		t.Errorf("in-flight release was removed: %v", err)
+	}
+	done()
+
+	res, err = o.SweepReleases(context.Background())
+	if err != nil {
+		t.Fatalf("SweepReleases: %v", err)
+	}
+	if res.Deleted != 1 {
+		t.Errorf("second sweep Deleted = %d, want 1 (orphan)", res.Deleted)
+	}
+	for _, keep := range []string{"app/bycommit", "app/byrelease"} {
+		if _, err := os.Stat(filepath.Join(builds, keep)); err != nil {
+			t.Errorf("referenced release %s was removed: %v", keep, err)
+		}
+	}
+	for _, gone := range []string{"app/orphan", "app/incomplete", "solo/only"} {
+		if _, err := os.Stat(filepath.Join(builds, gone)); !os.IsNotExist(err) {
+			t.Errorf("collectable release %s survived (stat err = %v)", gone, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(builds, "solo")); !os.IsNotExist(err) {
+		t.Errorf("emptied project dir survived (stat err = %v)", err)
 	}
 }

@@ -145,15 +145,24 @@ on `serve` start (docs/03, docs/09).
 
 ```
 <state_dir>/projects.json
-<state_dir>/builds/<project>/<sha>/{src,meta.json,.built}
+<state_dir>/builds/<project>/<sha>/{src,.tmp,build.log,meta.json,.built}
 <state_dir>/deployments/<name>/{deployment.json,env,data/}
 <state_dir>/nodes/<hostname>/tailscaled.state
 <state_dir>/ports.json
+<state_dir>/trash/<project>/<sha>/      # a release mid-delete
 ```
 
 There is no per-repository state. A build materializes its commit into
 `builds/<project>/<sha>/src` by fetching that one ref at depth 1; nothing about a
 repository is cached under the state directory between builds.
+
+`.tmp` is the build's own scratch dir: the build command runs with `TMPDIR` and
+`GOTMPDIR` pointing at it, so a build killed by a restart leaves its leftovers
+inside the release it was writing rather than in the system temp dir. A release
+is reclaimed by the garbage collector (internal/gc) when no deployment record
+and no build in flight refers to it; a release being deleted is renamed under
+`trash/` first, so an interrupted delete is finished on the next sweep. `data/`
+is never collected.
 
 `<state_dir>/nodes/` must persist. Losing it costs a new node, a new URL, and a
 new certificate. The daemon must fail loudly if it is not writable.

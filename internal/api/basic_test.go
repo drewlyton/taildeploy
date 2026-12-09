@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -115,8 +116,18 @@ func TestHealth(t *testing.T) {
 	if ct := rr.Header().Get("Content-Type"); ct != "application/json" {
 		t.Errorf("Content-Type = %q, want application/json", ct)
 	}
-	if strings.TrimSpace(rr.Body.String()) != `{"status":"ok"}` {
-		t.Errorf("body = %q, want {\"status\":\"ok\"}", rr.Body.String())
+	var body map[string]string
+	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode body %q: %v", rr.Body.String(), err)
+	}
+	if body["status"] != "ok" {
+		t.Errorf("status = %q, want ok", body["status"])
+	}
+	// The state filesystem is real, so the free-space figure must be a
+	// positive number.
+	free, err := strconv.ParseInt(body["disk_free_bytes"], 10, 64)
+	if err != nil || free <= 0 {
+		t.Errorf("disk_free_bytes = %q (err %v), want a positive integer", body["disk_free_bytes"], err)
 	}
 }
 

@@ -31,6 +31,8 @@ import (
 
 	"github.com/drewlyton/taildeploy/internal/build"
 	"github.com/drewlyton/taildeploy/internal/config"
+	"github.com/drewlyton/taildeploy/internal/fsutil"
+	"github.com/drewlyton/taildeploy/internal/gc"
 	"github.com/drewlyton/taildeploy/internal/git"
 	"github.com/drewlyton/taildeploy/internal/naming"
 	"github.com/drewlyton/taildeploy/internal/nodes"
@@ -85,8 +87,16 @@ type Orchestrator struct {
 
 	// buildMu serializes builds across every deployment: docs/07's "one build
 	// at a time", so a push storm that moves many refs on one poll tick cannot
-	// saturate the box. It covers the build only, not the swap.
+	// saturate the box. It covers the build only, not the swap. A garbage sweep
+	// holds it too, so no build starts or finishes under a sweep.
 	buildMu sync.Mutex
+
+	// inFlight names the releases a build is currently producing, keyed
+	// "<project>\x00<commit>". A release is unreferenced between the moment its
+	// .built marker lands and the moment the record that names it is written;
+	// the reservation spans that window so a sweep cannot delete it.
+	inFlightMu sync.Mutex
+	inFlight   map[string]struct{}
 
 	// readinessTimeout is how long Up waits for the application to answer on
 	// its port. It is a field so tests can pin the "still running but never
@@ -134,6 +144,7 @@ func New(o Options) *Orchestrator {
 		onTransition:     o.OnTransition,
 		now:              now,
 		readinessTimeout: defaultReadinessTimeout,
+		inFlight:         map[string]struct{}{},
 	}
 }
 
@@ -255,8 +266,24 @@ func (o *Orchestrator) up(ctx context.Context, project projects.Project, ref, na
 	// <buildsDir>/<project>/<commit>/build.log (created or truncated), which the
 	// API tails. When an existing .built marker is reused the file is left
 	// untouched.
+
+	// Pin the resolved release for the whole operation. It is unreferenced
+	// between the moment the build writes .built (or, for a release this call
+	// reuses, the moment it decides to use it) and the moment setStarting below
+	// records it; a sweep in that window would delete what this call is about to
+	// run.
+	release := o.reserveRelease(project.Name, commit)
+	defer release()
+
 	marker := build.Exists(o.buildsDir, project.Name, commit)
 	if !marker || req.forceBuild {
+		// Refuse to start a build that cannot finish for want of disk: give the
+		// collector a chance to reclaim, then fail with a clear error if space
+		// is still short, rather than let a compiler die with "no space left on
+		// device" partway through and leave a half-written release.
+		if err := o.ensureFreeSpace(ctx); err != nil {
+			return store.Deployment{}, o.markFailed(ctx, name, project, ref, commit, nil, existing != nil, err)
+		}
 		o.logf("reconcile: %s: building %s@%s", name, project.Name, commit)
 		srcDir := filepath.Join(o.buildsDir, project.Name, commit, "src")
 		// One build at a time across every deployment: a push storm that moves
@@ -354,6 +381,11 @@ func (o *Orchestrator) up(ctx context.Context, project projects.Project, ref, na
 		cur.RepoURL = project.URL
 		cur.Ref = ref
 		cur.Commit = built
+		// The release directory is keyed by the resolved commit (commit), the
+		// same key the build wrote and ${RELEASE} expands to. It is what a
+		// garbage sweep must keep; Commit may differ when the ref moved between
+		// resolve and fetch.
+		cur.Release = commit
 		cur.State = store.StateStarting
 		cur.Build = effBuild
 		cur.Run = effRun
@@ -602,6 +634,99 @@ func (o *Orchestrator) Delete(ctx context.Context, name string) error {
 		o.logf("reconcile: delete %q: remove node state dir: %v", name, err)
 	}
 	return nil
+}
+
+// SweepReleases deletes release directories that no deployment record refers to
+// and no build is producing (internal/gc). It is the daemon's garbage
+// collector: run once at startup, to reclaim whatever a build killed by the
+// previous shutdown leaked, and periodically thereafter.
+//
+// It holds the global build lock for the whole sweep, so no build starts or
+// finishes under it. A release that is built but not yet recorded is not
+// protected by the lock — the lock is released between the build and the
+// record write — so it is protected by the in-flight reservation instead.
+func (o *Orchestrator) SweepReleases(ctx context.Context) (gc.Result, error) {
+	if err := ctx.Err(); err != nil {
+		return gc.Result{}, err
+	}
+	o.buildMu.Lock()
+	defer o.buildMu.Unlock()
+
+	recs, err := o.store.List()
+	if err != nil {
+		return gc.Result{}, fmt.Errorf("reconcile: sweep: list deployments: %w", err)
+	}
+	refs := gc.Refs{
+		Referenced: func(project, commit string) bool {
+			for _, d := range recs {
+				if d.Project != project {
+					continue
+				}
+				// Release is the release directory; Commit is the commit that was
+				// fetched into it. A record written before Release existed has it
+				// empty and falls back to Commit, which is the same value in the
+				// ordinary case.
+				if d.Commit == commit || d.Release == commit {
+					return true
+				}
+			}
+			return false
+		},
+		Building: o.isBuilding,
+	}
+	return gc.Sweep(o.buildsDir, filepath.Join(o.cfg.StateDir, "trash"), refs, o.logf)
+}
+
+// ensureFreeSpace reports an error when the state filesystem has less than
+// gc.min_free free, after giving the collector one chance to reclaim space. A
+// zero min_free disables the check, and a filesystem whose free space cannot be
+// measured is allowed through — neither may block every build.
+func (o *Orchestrator) ensureFreeSpace(ctx context.Context) error {
+	min := o.cfg.GC.MinFree
+	if min <= 0 {
+		return nil
+	}
+	free, err := fsutil.FreeBytes(o.cfg.StateDir)
+	if err != nil {
+		o.logf("reconcile: free-space check skipped: %v", err)
+		return nil
+	}
+	if free >= min {
+		return nil
+	}
+	o.logf("reconcile: %s free, below gc.min_free %s; sweeping releases first", gc.HumanBytes(free), gc.HumanBytes(min))
+	if _, err := o.SweepReleases(ctx); err != nil {
+		o.logf("reconcile: sweep before build: %v", err)
+	}
+	free, err = fsutil.FreeBytes(o.cfg.StateDir)
+	if err != nil || free >= min {
+		return nil
+	}
+	return fmt.Errorf("insufficient disk: %s free on %s, need %s (gc.min_free)", gc.HumanBytes(free), o.cfg.StateDir, gc.HumanBytes(min))
+}
+
+// reserveRelease records that a build for <project>/<commit> is in flight, so a
+// concurrent garbage sweep keeps the release until the record that names it is
+// written. The returned function clears the reservation and must be called when
+// the operation ends.
+func (o *Orchestrator) reserveRelease(project, commit string) func() {
+	key := project + "\x00" + commit
+	o.inFlightMu.Lock()
+	o.inFlight[key] = struct{}{}
+	o.inFlightMu.Unlock()
+	return func() {
+		o.inFlightMu.Lock()
+		delete(o.inFlight, key)
+		o.inFlightMu.Unlock()
+	}
+}
+
+// isBuilding reports whether a build for <project>/<commit> is in flight.
+func (o *Orchestrator) isBuilding(project, commit string) bool {
+	o.inFlightMu.Lock()
+	defer o.inFlightMu.Unlock()
+	_, ok := o.inFlight[project+"\x00"+commit]
+	return ok
 }
 
 // emit fires the OnTransition callback, if one was configured, with the record

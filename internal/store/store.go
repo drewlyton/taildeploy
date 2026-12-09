@@ -67,6 +67,14 @@ type Deployment struct {
 	RepoURL string `json:"repo_url,omitempty"`
 	Ref     string `json:"ref"`
 	Commit  string `json:"commit"`
+	// Release is the build-on-disk key of the release this deployment is
+	// pointed at: the directory <state_dir>/builds/<project>/<release>. It is
+	// set when a build succeeds and preserved when a later build fails, so the
+	// record names the release that is actually running even after a failed
+	// build moved Commit forward — the garbage collector uses it to tell a
+	// running release from an abandoned one. Empty on a record written before
+	// the field existed; Release then falls back to Commit.
+	Release string `json:"release,omitempty"`
 
 	State State `json:"state"`
 

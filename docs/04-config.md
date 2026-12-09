@@ -72,6 +72,27 @@ override either. `command` is always an **argv array**, never a shell string. If
 a project genuinely needs shell features, use `["/bin/sh", "-c", "..."]`
 explicitly and accept that a shell then sits in the process tree.
 
+### `[gc]`
+
+The release garbage collector runs once at startup and then every `interval`. It
+deletes a release only when no deployment record and no build in flight refers
+to it, so a stopped or failed deployment keeps its release for as long as its
+record exists; a record written before `release` existed falls back to its
+`commit`. It also removes a leftover build scratch directory (`.tmp`) from a
+release that stays, and finishes a delete an earlier crash interrupted.
+
+```toml
+[gc]
+enabled  = true      # run at startup and on interval
+interval = "1h"      # how often to run while serving
+min_free = "1GiB"    # a build refuses to start below this much free space
+```
+
+`min_free` accepts a bare byte count or a `KiB`/`MiB`/`GiB`/`TiB` suffix
+(1024-based), or `KB`/`MB`/`GB`/`TB` (1000-based). A build that finds less than
+`min_free` free on the state filesystem fails at once with a clear error rather
+than dying inside the compiler with `no space left on device`.
+
 ## `<state_dir>/projects.json`
 
 The project list the API and the create form offer, and where per-project
@@ -340,6 +361,8 @@ Startup must fail, with a message naming the offending key, when:
 - `state_dir` is missing or not writable
 - `auth_key_file` is missing, empty, or not mode `0600`
 - `listen` does not parse as `host:port`
+- `gc.interval` is not a positive duration
+- `gc.min_free` is unparseable or negative
 
 The `Linger=yes` requirement is checked at startup by `cmd/taildeploy`'s
 preflight, not by config parsing (see [03-runtime.md](03-runtime.md)). A project
