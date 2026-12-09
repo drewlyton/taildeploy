@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link, createRoute } from '@tanstack/react-router'
 import Fuse from 'fuse.js'
-import { SearchIcon, SettingsIcon } from 'lucide-react'
+import { PlusIcon, SearchIcon, SettingsIcon } from 'lucide-react'
 import { rootRoute } from './__root'
 import { errorMessage } from '../api/client'
 import { useProjectList } from '../api/queries'
@@ -129,7 +129,8 @@ function EmptyState() {
         </p>
       </div>
       <Link to="/projects/new" className={buttonVariants()}>
-        New project
+        <PlusIcon />
+        Add project
       </Link>
     </div>
   )
@@ -176,7 +177,8 @@ export function Projects() {
       <div className="flex items-center justify-between gap-4">
         <h1 className="text-xl font-semibold tracking-tight">Projects</h1>
         <Link to="/projects/new" className={buttonVariants()}>
-          New project
+          <PlusIcon />
+          Add project
         </Link>
       </div>
 
