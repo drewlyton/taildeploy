@@ -166,7 +166,10 @@ taildeploy serve   # API + UI at https://<ui_name>.<tailnet>.ts.net
 `taildeploy serve` publishes the daemon itself as a node and serves a React
 application there, so most of the time you never touch the CLI.
 
-- **Deployments** is a list with live state, URL, and commit, updated over SSE.
+- **All deployments** is a list with live state, URL, and commit, updated over
+  SSE, with a project filter and a fuzzy search over deployment name and branch.
+- **Projects** lists the projects; each one opens its own screen of that
+  project's deployments, with **Configure** leading to the project editor.
 - **New deployment** lets you pick a project and a branch (searchable across all
   remote heads), override the build and run commands and the environment, set a
   name, and choose whether the node is ephemeral or the deployment is temporary.

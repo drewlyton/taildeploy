@@ -9,10 +9,10 @@ import { Card, CardContent, CardHeader } from '../components/ui/card'
 import { Skeleton } from '../components/ui/skeleton'
 
 /**
- * The edit route. It does not render the form until the entry has loaded,
- * because `PUT` is a whole-entry replacement: seeding the form from an empty
- * placeholder and saving would silently wipe every override the project
- * declares.
+ * The edit route, `/projects/$name/edit`, reached from a project's **Configure**
+ * button. It does not render the form until the entry has loaded, because `PUT`
+ * is a whole-entry replacement: seeding the form from an empty placeholder and
+ * saving would silently wipe every override the project declares.
  */
 export function ProjectEdit() {
   const { name } = projectEditRoute.useParams()
@@ -21,10 +21,11 @@ export function ProjectEdit() {
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
       <Link
-        to="/projects"
+        to="/projects/$name"
+        params={{ name }}
         className="w-fit text-sm text-muted-foreground transition-colors hover:text-foreground"
       >
-        ← Projects
+        ← {name}
       </Link>
       {query.isPending ? (
         <FormSkeleton />
@@ -106,6 +107,6 @@ function LoadFailure({
 
 export const projectEditRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: '/projects/$name',
+  path: '/projects/$name/edit',
   component: ProjectEdit,
 })

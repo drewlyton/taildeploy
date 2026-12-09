@@ -27,8 +27,9 @@ import { argvLine } from '../lib/format'
  * A project is the top-level primitive a deployment is created from, so this
  * screen shows the effective picture -- what a create would inherit -- rather
  * than the raw entry: each build/run field the project declares, and the
- * lifecycle constants where it declares none. Edit is a real link to the edit
- * route; nothing here is a whole-card link.
+ * lifecycle constants where it declares none. The card is not one link: the
+ * name opens the project's own screen (its deployments), and **Edit** is a
+ * separate link to the editor. Delete is a real button.
  */
 
 /** How a stored lifecycle pointer reads: the constant it inherits, or the
@@ -147,11 +148,19 @@ function ProjectCard({
     <Card className="gap-4">
       <CardHeader>
         <CardTitle className="min-w-0">
-          <span className="block truncate">{project.name}</span>
+          {/* The name is the way to the project's own screen; the sidebar has
+              the same entry, and this keeps the list navigable from itself. */}
+          <Link
+            to="/projects/$name"
+            params={{ name: project.name }}
+            className="block truncate transition-colors hover:text-muted-foreground"
+          >
+            {project.name}
+          </Link>
         </CardTitle>
         <CardAction className="flex items-center gap-2">
           <Link
-            to="/projects/$name"
+            to="/projects/$name/edit"
             params={{ name: project.name }}
             aria-label={`Edit ${project.name}`}
             className={buttonVariants({ variant: 'outline', size: 'sm' })}

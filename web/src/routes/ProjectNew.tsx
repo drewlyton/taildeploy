@@ -4,7 +4,7 @@ import { ProjectForm } from '../components/ProjectForm'
 
 /** The create route: the shared form in create mode. The entry's name is the
  * only field an edit cannot change, so it is editable here and read-only on
- * `/projects/$name`. */
+ * `/projects/$name/edit`. */
 export function ProjectNew() {
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">

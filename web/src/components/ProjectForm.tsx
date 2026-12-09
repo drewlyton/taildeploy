@@ -124,7 +124,8 @@ function portsError(value: string): string | undefined {
 type Props = { mode: 'create' } | { mode: 'edit'; initial: Project }
 
 /**
- * The project add/edit form, shared by `/projects/new` and `/projects/$name`.
+ * The project add/edit form, shared by `/projects/new` and
+ * `/projects/$name/edit`.
  *
  * A project write is a whole-entry replacement, so a field the payload omits is
  * *cleared*. The form therefore sends `build`/`run` only when at least one
@@ -210,7 +211,7 @@ export function ProjectForm(props: Props) {
         : api.createProject(body),
     // Invalidate the name list and the entry: the list screen fans out from the
     // names, and the create form's project picker reads the names directly. Then
-    // go back to the list so the change is visible where it was made.
+    // go to the project's own screen, which is where the change is visible.
     onSuccess: (project) => {
       void queryClient.invalidateQueries({ queryKey: ['projects'] })
       void queryClient.invalidateQueries({ queryKey: ['project', project.name] })
@@ -219,7 +220,7 @@ export function ProjectForm(props: Props) {
         description: `${project.name} is ready to deploy from.`,
         type: 'success',
       })
-      void navigate({ to: '/projects' })
+      void navigate({ to: '/projects/$name', params: { name: project.name } })
     },
   })
 
@@ -530,10 +531,22 @@ export function ProjectForm(props: Props) {
               {submitLabel}
             </Button>
             {/* A link that looks like a button, rather than Button's `render`:
-                Base UI's Button would take the link role away from the anchor. */}
-            <Link to="/projects" className={buttonVariants({ variant: 'outline' })}>
-              Cancel
-            </Link>
+                Base UI's Button would take the link role away from the anchor.
+                Cancel returns where the form was opened from: the project's
+                own screen on edit, the list on create. */}
+            {props.mode === 'edit' ? (
+              <Link
+                to="/projects/$name"
+                params={{ name: props.initial.name }}
+                className={buttonVariants({ variant: 'outline' })}
+              >
+                Cancel
+              </Link>
+            ) : (
+              <Link to="/projects" className={buttonVariants({ variant: 'outline' })}>
+                Cancel
+              </Link>
+            )}
           </div>
         </CardFooter>
       </Card>

@@ -192,14 +192,19 @@ be a design change recorded here first, not a class added to a document element.
 `npx shadcn@latest add sidebar -y -o`, which also brought its dependencies
 (`sheet`, `tooltip`, `separator`, `skeleton`, `use-mobile`). `App.tsx` renders
 `TooltipProvider` → `SidebarProvider` → `Sidebar collapsible="icon"` →
-`SidebarInset`. The destinations — `/` "Deployments", `/new` "New deployment",
-and `/projects` "Projects" (added later, with the projects-management screen) —
-are `SidebarMenuButton`s in a `SidebarGroup` inside `SidebarContent`, and the
-sidebar has no header above them. The `/api/me` identity and the collapse
-control share the `SidebarFooter`, trigger last. The active state comes from the
-router (`useMatchRoute`: exact by default, and `fuzzy` for the project entry,
-which stays lit across its list, create, and edit routes) and the anchor is the
-button's `render={<Link … />}` — Base UI's `render`, not Radix's `asChild`.
+`SidebarInset`. The destinations — `/` "All deployments", `/projects`
+"Projects" with one `SidebarMenuSubButton` per project beneath it, and `/new`
+"New deployment" — are `SidebarMenuButton`s in a `SidebarGroup` inside
+`SidebarContent`, and the sidebar has no header above them. (The project
+sub-entries, the project screen they open, and the search and filter on the
+deployments screen came later; see "Projects are listed in the sidebar, and a
+project is its own screen" and "Client-side search and filtering with fuse.js"
+below.) The `/api/me` identity and the collapse control share the `SidebarFooter`,
+trigger last. The active state comes from the router (`useMatchRoute`: exact by
+default on the fixed entries, and `fuzzy` with the project's own params on each
+project entry, which stays lit across its screen and its editor) and the anchor
+is the button's `render={<Link … />}` — Base UI's `render`, not Radix's
+`asChild`.
 
 **Why.** Two destinations in a header was already cramped, and on a narrow
 viewport those links competed with the identity for the same row. The registry
@@ -237,6 +242,75 @@ tailnet ACL does not provide.
 `AppLayout`, above every route; the page content keeps the same readable
 `max-w-6xl` container; and `go build ./...` / `go test ./...` still need no Node,
 because the sidebar is frontend-only.
+
+---
+
+## Projects are listed in the sidebar, and a project is its own screen
+
+**Decision.** The sidebar's fixed items are **All deployments** (`/`),
+**Projects** (`/projects`) with one entry per project beneath it and an **Add
+project** entry at the foot of that list (which links to `/projects/new`), and
+**New deployment** (`/new`). A project entry opens `/projects/$name`, a
+project's own screen: its title, its deployments, and a **Configure** secondary
+button on the right that leads to the editor. The editor moved from
+`/projects/$name` to `/projects/$name/edit`.
+
+**Why.** The flat three-link nav made a project reachable only through the
+Projects list, and the list's only action was Edit, so "look at this project"
+and "change this project" were the same screen. The object a user returns to is
+a project — to see what is deployed from it — so it belongs in the nav: one
+click to a project's deployments. Splitting the project from its editor gives
+the project a screen that is a list, and puts the write surface behind a
+deliberate **Configure**.
+
+**Where the project list comes from.** `useProjects()` — the same
+`/api/projects` query the create form's picker already used — read once in
+`AppLayout` and sorted alphabetically, so a poll cannot reorder a row under the
+pointer. There is no second source and no second request for the sidebar.
+
+**The project screen is the deployments screen, cut the other way.** The card,
+grid, and skeleton are one module (`components/DeploymentCards.tsx`) shared by
+`/` and `/projects/$name`; the project screen filters the polled list to one
+project. That it filters on the client is what lets a deployment outlive its
+project — the API deliberately does not consult deployments on delete — and
+still be visible and openable.
+
+**Cost.** The sidebar now depends on a query: while it loads, or if it fails,
+the Projects entry simply has no children (the Projects list page still shows
+the error and a Retry). A long project name truncates in the sidebar. `/projects/new`
+still shadows a project named `new`, now for both screens; that is unchanged.
+
+---
+
+## Client-side search and filtering with fuse.js
+
+**Decision.** The deployments screen filters by project with a `Select` on the
+**left** of the search box, and searches by deployment `name` or `ref` (the
+branch) with **`fuse.js`** (`ignoreLocation: true`), both over the polled
+`/api/deployments` list. `/new` accepts a `?project=` search parameter, the
+form's only one, which preselects the project.
+
+**Why client-side.** `/api/deployments` is small and already fetched whole and
+polled; a server-side query would be a new API contract and a second source of
+truth for the same rows. Filtering first and searching the remainder is what
+makes the two compose without a shared query language.
+
+**Why fuse.js rather than hand-rolled.** A subsequence matcher is twenty lines
+and a bad one: it has no scoring, no typo tolerance, and no multi-key search, and
+the branch names it has to match are long. fuse.js is small, has no peer
+dependencies, and is the one frontend runtime dependency that is neither from
+the shadcn registry nor TanStack. Recorded here because the frontend's small
+dependency surface is itself the decision — see the "Stack" section of
+[06-ui.md](06-ui.md).
+
+**The project filter offers only projects that have deployments**, so it cannot
+select something that would only empty the list, and uses Base UI's null value
+for "All projects", which cannot collide with a project literally named `all`.
+A search that matches nothing says so and offers **Clear filters**, rather than
+showing the first-run empty state, which means "no deployments at all".
+
+**Cost.** Roughly ten kilobytes gzipped in the bundle; nothing in the Go build
+or test path is touched.
 
 ---
 

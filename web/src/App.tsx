@@ -1,7 +1,8 @@
+import { useMemo } from 'react'
 import { Link, Outlet, useMatchRoute } from '@tanstack/react-router'
 import { FolderGit2Icon, LayoutGridIcon, PlusIcon } from 'lucide-react'
 import { useDeploymentEvents } from './api/events'
-import { useMe } from './api/queries'
+import { useMe, useProjects } from './api/queries'
 import {
   Sidebar,
   SidebarContent,
@@ -12,6 +13,9 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
   SidebarProvider,
   SidebarTrigger,
   useSidebar,
@@ -80,16 +84,31 @@ export function AppLayout() {
 }
 
 /**
- * The destinations. `isActive` comes from the router rather than the link's
- * own `activeProps`, because the shadcn button needs to know it is active for
- * its styling and its tooltip. `matchRoute` is exact by default, which is what
- * keeps "Deployments" from lighting up on `/new` and `/d/$name`; the Projects
- * entry opts into `fuzzy` so it stays lit across its list, create, and edit
- * routes without any of them spelling the others out.
+ * The destinations: **All deployments**, **Projects** with one entry per
+ * project beneath it (and an **Add project** entry at the foot of that list),
+ * and **New deployment**. The project list is read from `/api/projects`, the
+ * same query the create form's picker uses, so a project added or removed
+ * anywhere is reflected here without a second source.
+ *
+ * `isActive` comes from the router rather than the link's own `activeProps`,
+ * because the shadcn button needs to know it is active for its styling and its
+ * tooltip. `matchRoute` is exact by default, which is what keeps "All
+ * deployments" from lighting up on `/d/$name` and keeps the Projects entry,
+ * which points at the list, from lighting up on a project's own screen. Each
+ * project entry opts into `fuzzy` so it stays lit on its screen and its editor
+ * without either spelling the other out.
  */
 function Navigation() {
   const matchRoute = useMatchRoute()
   const { isMobile, setOpenMobile } = useSidebar()
+  const projects = useProjects()
+
+  // Alphabetical, so a poll that reorders the API's names does not move a row
+  // out from under the pointer.
+  const projectNames = useMemo(
+    () => [...(projects.data ?? [])].sort((a, b) => a.localeCompare(b)),
+    [projects.data],
+  )
 
   // A link tapped in the mobile Sheet should close the Sheet; on desktop the
   // sidebar stays put.
@@ -104,13 +123,62 @@ function Navigation() {
           <SidebarMenuItem>
             <SidebarMenuButton
               isActive={matchRoute({ to: '/' }) !== false}
-              tooltip="Deployments"
+              tooltip="All deployments"
               render={<Link to="/" onClick={closeOnNavigate} />}
             >
               <LayoutGridIcon />
-              <span>Deployments</span>
+              <span>All deployments</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
+
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              isActive={matchRoute({ to: '/projects' }) !== false}
+              tooltip="Projects"
+              render={<Link to="/projects" onClick={closeOnNavigate} />}
+            >
+              <FolderGit2Icon />
+              <span>Projects</span>
+            </SidebarMenuButton>
+            {/* One entry per project, then the way to add one. The whole sub
+                list is hidden when the sidebar is collapsed to icons
+                (`SidebarMenuSub` is), so the Projects icon is the only thing
+                there -- which is why it carries the tooltip. */}
+            <SidebarMenuSub>
+              {projectNames.map((name) => (
+                <SidebarMenuSubItem key={name}>
+                  <SidebarMenuSubButton
+                    isActive={
+                      matchRoute({
+                        to: '/projects/$name',
+                        params: { name },
+                        fuzzy: true,
+                      }) !== false
+                    }
+                    render={
+                      <Link
+                        to="/projects/$name"
+                        params={{ name }}
+                        onClick={closeOnNavigate}
+                      />
+                    }
+                  >
+                    <span>{name}</span>
+                  </SidebarMenuSubButton>
+                </SidebarMenuSubItem>
+              ))}
+              <SidebarMenuSubItem>
+                <SidebarMenuSubButton
+                  isActive={matchRoute({ to: '/projects/new' }) !== false}
+                  render={<Link to="/projects/new" onClick={closeOnNavigate} />}
+                >
+                  <PlusIcon />
+                  <span>Add project</span>
+                </SidebarMenuSubButton>
+              </SidebarMenuSubItem>
+            </SidebarMenuSub>
+          </SidebarMenuItem>
+
           <SidebarMenuItem>
             <SidebarMenuButton
               isActive={matchRoute({ to: '/new' }) !== false}
@@ -119,16 +187,6 @@ function Navigation() {
             >
               <PlusIcon />
               <span>New deployment</span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              isActive={matchRoute({ to: '/projects', fuzzy: true }) !== false}
-              tooltip="Projects"
-              render={<Link to="/projects" onClick={closeOnNavigate} />}
-            >
-              <FolderGit2Icon />
-              <span>Projects</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>

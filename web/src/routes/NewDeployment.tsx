@@ -56,6 +56,11 @@ import {
  * `run.env` is validated here with the same rules the API enforces, so an
  * illegal name or a control character is reported on the row rather than as a
  * 422 after the request.
+ *
+ * The route accepts `?project=`, which the project screen's empty state uses to
+ * open the form with the project already chosen. It seeds the project field's
+ * initial state only; it is a starting value, not a two-way-bound URL, and no
+ * other query parameter is read.
  */
 export function NewDeployment() {
   const navigate = useNavigate()
@@ -64,7 +69,8 @@ export function NewDeployment() {
   const projects = useProjects()
   const projectList = projects.data ?? []
 
-  const [project, setProject] = useState('')
+  const { project: projectParam } = newRoute.useSearch()
+  const [project, setProject] = useState(projectParam ?? '')
   const refs = useRefs(project)
   const projectEntry = useProject(project)
   const [branch, setBranch] = useState('')
@@ -564,5 +570,11 @@ export function NewDeployment() {
 export const newRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/new',
+  // The only search parameter the form carries: the project to preselect. It is
+  // optional, so a plain `/new` link (the sidebar, the home screen) is unchanged.
+  validateSearch: (search: Record<string, unknown>): { project?: string } =>
+    typeof search.project === 'string' && search.project !== ''
+      ? { project: search.project }
+      : {},
   component: NewDeployment,
 })

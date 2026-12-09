@@ -5,6 +5,7 @@ import { newRoute } from './routes/NewDeployment'
 import { deploymentRoute } from './routes/DeploymentDetail'
 import { projectsRoute } from './routes/Projects'
 import { projectNewRoute } from './routes/ProjectNew'
+import { projectDeploymentsRoute } from './routes/ProjectDeployments'
 import { projectEditRoute } from './routes/ProjectEdit'
 import { NotFound } from './routes/NotFound'
 
@@ -13,9 +14,10 @@ import { NotFound } from './routes/NotFound'
  * plugin: a handful of routes and a root do not justify a codegen step, and this
  * keeps the route table readable in one place.
  *
- * `/projects/new` is registered alongside `/projects/$name`: the static segment
- * outranks the dynamic one, so a project literally named "new" cannot be edited.
- * That is accepted and recorded in docs/06-ui.md.
+ * A project's screen is `/projects/$name` (its deployments) and its editor is
+ * `/projects/$name/edit`. `/projects/new` is registered alongside them: the
+ * static segment outranks the dynamic one, so a project literally named "new"
+ * cannot be viewed or edited. That is accepted and recorded in docs/06-ui.md.
  *
  * Deep links survive a reload because the Go server falls back to index.html
  * for any non-asset path (internal/web/web.go), which is what a history-based
@@ -27,6 +29,7 @@ const routeTree = rootRoute.addChildren([
   deploymentRoute,
   projectsRoute,
   projectNewRoute,
+  projectDeploymentsRoute,
   projectEditRoute,
 ])
 
