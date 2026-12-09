@@ -2,14 +2,12 @@ import { Link, Outlet, useMatchRoute } from '@tanstack/react-router'
 import { LayoutGridIcon, PlusIcon } from 'lucide-react'
 import { useDeploymentEvents } from './api/events'
 import { useMe } from './api/queries'
-import { Separator } from './components/ui/separator'
 import {
   Sidebar,
   SidebarContent,
   SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
-  SidebarHeader,
   SidebarInset,
   SidebarMenu,
   SidebarMenuButton,
@@ -31,6 +29,11 @@ import { TooltipProvider } from './components/ui/tooltip'
  * visible as icons with tooltips, so navigation never needs the mobile Sheet
  * opened to be reachable. The provider writes the open/collapsed choice to a
  * cookie on every toggle, which `initialSidebarOpen` reads back on load.
+ *
+ * The sidebar carries no header: the destinations are the first thing in it,
+ * and the collapse control sits at its foot. The app bar that holds the
+ * mobile-Sheet trigger is `md:hidden`, so on a wide viewport -- where the
+ * sidebar is a column and never off screen -- there is no bar at all.
  */
 export function AppLayout() {
   useDeploymentEvents()
@@ -40,42 +43,32 @@ export function AppLayout() {
     <TooltipProvider>
       <SidebarProvider defaultOpen={initialSidebarOpen()}>
         <Sidebar collapsible="icon">
-          <SidebarHeader>
-            <div className="flex h-10 items-center gap-2 px-1">
-              <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-sidebar-primary text-sm font-semibold text-sidebar-primary-foreground">
-                t
-              </span>
-              <span className="truncate text-sm font-semibold tracking-tight group-data-[collapsible=icon]:hidden">
-                tailsite
-              </span>
-            </div>
-          </SidebarHeader>
           <SidebarContent>
             <Navigation />
           </SidebarContent>
-          {/* Identity is only shown when the node injects it. Rendering an
-              empty box would imply authentication that is not there. */}
-          {me.data?.authenticated === true && (
-            <SidebarFooter>
+          <SidebarFooter>
+            {/* Identity is only shown when the node injects it. Rendering an
+                empty box would imply authentication that is not there. */}
+            {me.data?.authenticated === true && (
               <span
                 className="truncate px-2 text-sm text-muted-foreground group-data-[collapsible=icon]:hidden"
                 title={me.data.name !== '' ? me.data.name : me.data.login}
               >
                 {me.data.login}
               </span>
-            </SidebarFooter>
-          )}
+            )}
+            {/* The collapse control lives here. Under `md` the sidebar is a
+                Sheet instead of a column, so the control that opens it is in
+                the app bar below rather than inside the Sheet. */}
+            <SidebarTrigger className="hidden md:flex" />
+          </SidebarFooter>
         </Sidebar>
         <SidebarInset>
-          <header className="sticky top-0 z-40 flex h-14 shrink-0 items-center gap-2 border-b border-border bg-background/90 px-4 backdrop-blur">
+          {/* Narrow viewports only: the sidebar is a Sheet there, and this is
+              what opens it. */}
+          <header className="sticky top-0 z-40 flex h-14 shrink-0 items-center gap-2 border-b border-border bg-background/90 px-4 backdrop-blur md:hidden">
             <SidebarTrigger className="-ml-1" />
-            <Separator
-              orientation="vertical"
-              className="mr-1 data-[orientation=vertical]:h-4"
-            />
-            <span className="text-sm font-semibold tracking-tight md:hidden">
-              tailsite
-            </span>
+            <span className="text-sm font-semibold tracking-tight">tailsite</span>
           </header>
           <div className="mx-auto w-full max-w-6xl px-4 py-6">
             <Outlet />

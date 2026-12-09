@@ -9,8 +9,7 @@ const LABELS: Record<State, string> = {
   stopped: 'stopped',
 }
 
-/** Fixed colours per state, not layout-dependent, so a refresh cannot move the
- * row. */
+/** Fixed colours per state, not layout-dependent. */
 const STYLES: Record<State, string> = {
   building: 'border-warning/40 bg-warning/15 text-warning',
   starting: 'border-primary/30 bg-primary/10 text-primary',
@@ -29,8 +28,10 @@ const DOTS: Record<State, string> = {
 
 /**
  * The state badge. It is a live region, so a transition from `building` to
- * `live` is announced to assistive technology without a focus change. The
- * minimum width keeps the row from reflowing as the label changes.
+ * `live` is announced to assistive technology without a focus change.
+ *
+ * It hugs its label: there is no minimum width, so the chip is the size of the
+ * word in it and nothing else.
  */
 export function StateBadge({ state, className }: { state: State; className?: string }) {
   return (
@@ -39,7 +40,7 @@ export function StateBadge({ state, className }: { state: State; className?: str
       aria-live="polite"
       aria-atomic="true"
       className={cn(
-        'inline-flex min-w-20 items-center justify-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium capitalize tabular',
+        'inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium capitalize tabular',
         STYLES[state],
         className,
       )}

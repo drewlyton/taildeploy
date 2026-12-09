@@ -75,23 +75,25 @@ inline nav were replaced by the registry's `Sidebar` (added with
 `npx shadcn@latest add sidebar -y -o`, which also brought `sheet`, `tooltip`,
 `separator`, `skeleton`, and `use-mobile`). `App.tsx` renders
 `TooltipProvider` → `SidebarProvider` → `Sidebar collapsible="icon"` →
-`SidebarInset`: the wordmark in a `SidebarHeader`, the two destinations (`/`
+`SidebarInset`: no header, the two destinations (`/`
 "Sites", `/new` "New site") as `SidebarMenuButton`s whose active state comes
-from the router and whose anchor is the button's `render={<Link … />}`, the
-`/api/me` identity in a `SidebarFooter`, and a `SidebarTrigger` in the inset
-header that also opens the mobile Sheet. The collapsed choice is cookie-persisted
+from the router and whose anchor is the button's `render={<Link … />}`, and the
+`/api/me` identity plus the collapse trigger sharing a `SidebarFooter`. The app
+bar that opens the mobile Sheet is `md:hidden`, so a wide viewport has no bar at
+all. The collapsed choice is cookie-persisted
 (read back by `initialSidebarOpen`, since the generated provider only writes it).
 Dark mode stays OS-driven and there is no user menu. See
 [09-decisions.md](09-decisions.md) ("The navigation shell is shadcn's Sidebar").
 
-**The Sites screen is now a card grid.** The home list replaced its table with
-a responsive grid of cards (one column on narrow screens, two from `lg`): the
-name as a link to detail, the branch — or the pinned commit — in monospace,
-repository/state/commit badges, the URL as its own new-tab link, and the
-last-updated age. A failed site keeps its error on the card and a temporary one
-keeps its countdown, so the list still answers both while scanning. The
-newest-first sort, the empty state, and the retry alert are unchanged; the
-skeleton was rebuilt as placeholder cards in the same grid.
+**The Sites screen is a card grid.** The home list is a responsive grid of cards
+(one column on narrow screens, two from `lg`): the name with the state badge at
+the right of that same line, a repository badge (and the commit, when the branch
+line carries the ref), a branch line in monospace with the age on its right,
+then, below the rule, the URL on the left and a **Visit** button on the right. A
+failed site keeps its error on the card and a temporary one keeps its countdown,
+so the list still answers both while scanning. The newest-first sort, the empty
+state, and the retry alert are unchanged; the skeleton was rebuilt to the same
+shape. The state badge has no minimum width any more, so it hugs its label.
 
 **The create form now leads with its default path.** Repository and Branch stay
 visible; the build and start commands, the environment rows, the name override,

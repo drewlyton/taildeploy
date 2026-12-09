@@ -190,28 +190,33 @@ be a design change recorded here first, not a class added to a document element.
 `npx shadcn@latest add sidebar -y -o`, which also brought its dependencies
 (`sheet`, `tooltip`, `separator`, `skeleton`, `use-mobile`). `App.tsx` renders
 `TooltipProvider` → `SidebarProvider` → `Sidebar collapsible="icon"` →
-`SidebarInset`. The wordmark is a `SidebarHeader`, the two destinations (`/`
-"Sites", `/new` "New site") are `SidebarMenuButton`s in a `SidebarGroup` inside
-`SidebarContent`, and the `/api/me` identity moved to a `SidebarFooter`. The
-collapse control is a `SidebarTrigger` in a header inside the inset, so it is
-reachable with the sidebar collapsed and from the mobile `Sheet`. The active
-state comes from the router (`useMatchRoute`, exact) and the anchor is the
-button's `render={<Link … />}` — Base UI's `render`, not Radix's `asChild`.
+`SidebarInset`. The two destinations (`/` "Sites", `/new` "New site") are
+`SidebarMenuButton`s in a `SidebarGroup` inside `SidebarContent`, and the
+sidebar has no header above them. The `/api/me` identity and the collapse
+control share the `SidebarFooter`, trigger last. The active state comes from the
+router (`useMatchRoute`, exact) and the anchor is the button's
+`render={<Link … />}` — Base UI's `render`, not Radix's `asChild`.
 
 **Why.** Two destinations in a header was already cramped, and on a narrow
 viewport those links competed with the identity for the same row. The registry
-sidebar replaces that
-with one accessible, responsive frame: icon-only collapse with tooltips keeps
-every destination reachable without opening the mobile Sheet, the Sheet is the
-same component tree at a small width rather than a second navigation to
-maintain, and routing uses `render` rather than nesting an `<a>` in a `<button>`.
-It is the registry's component, added by the CLI, consistent with the
-base-nova decision above.
+sidebar replaces that with one accessible, responsive frame: icon-only collapse
+with tooltips keeps every destination reachable without opening the mobile
+Sheet, the Sheet is the same component tree at a small width rather than a second
+navigation to maintain, and routing uses `render` rather than nesting an `<a>` in
+a `<button>`. It is the registry's component, added by the CLI, consistent with
+the base-nova decision above.
 
 **What happened to the header.** The old `sticky` header with the wordmark, the
-two links, and the identity was removed. A thin header inside the inset keeps
-only the `SidebarTrigger` (and the wordmark under `md`, where the sidebar is
-closed); the page content keeps its `max-w-6xl` container.
+two links, and the identity was removed, and the sidebar has no header either:
+the destinations are the first thing in it, which is why nothing above them
+competes for attention. The collapse control sits at the foot of the sidebar, so
+it reads as belonging to the navigation rather than to the page.
+
+That leaves one case the footer cannot cover: on a narrow viewport the sidebar
+*is* a `Sheet`, and a control inside it cannot open it. So the inset's app bar is
+`md:hidden` and carries a `SidebarTrigger` (and the wordmark) for exactly that
+case. On a wide viewport there is no app bar at all, and the page starts at the
+top. The page content keeps its `max-w-6xl` container.
 
 **Cookie-persisted collapsed state.** `SidebarProvider` writes the open/collapsed
 choice to a `sidebar_state` cookie on every toggle but never reads it back — it

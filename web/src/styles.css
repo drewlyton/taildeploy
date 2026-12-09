@@ -175,9 +175,9 @@
 }
 
 /*
- * No layout shift when data refreshes. A polling refetch that changes a row's
- * text must not make the page twitch, so table cells reserve their line and
- * the state badge has a fixed minimum width.
+ * No layout shift when data refreshes. A polling refetch that changes a card's
+ * text must not make the page twitch, so ages and counts are set in tabular
+ * figures.
  */
 .tabular {
   font-variant-numeric: tabular-nums;

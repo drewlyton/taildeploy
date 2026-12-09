@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import type { ReactNode } from 'react'
 import { Link, createRoute, useNavigate } from '@tanstack/react-router'
+import { ExternalLinkIcon } from 'lucide-react'
 import type { Deployment } from '../api/types'
 import { useDeployments } from '../api/queries'
 import { errorMessage } from '../api/client'
@@ -10,8 +11,8 @@ import { Badge } from '../components/ui/badge'
 import { Button, buttonVariants } from '../components/ui/button'
 import {
   Card,
+  CardAction,
   CardContent,
-  CardDescription,
   CardFooter,
   CardHeader,
   CardTitle,
@@ -24,10 +25,10 @@ import { rootRoute } from './__root'
  * The sites list. See docs/06-ui.md.
  *
  * Two properties drive the shape here. First, the URL is the object of value,
- * so it gets its own link on the card and opens in a new tab without the
- * card's click swallowing it. Second, the list is polled every 10s, so the
- * order is stable and the URL line is always present: a refresh must not move
- * a card.
+ * so it has its own row and, with the Visit control beside it, opens in a new
+ * tab without the card's click swallowing it. Second, the list is polled every
+ * 10s, so the order is stable and every line of a card is always present: a
+ * refresh must not move a card.
  */
 
 /** Newest first by creation time, falling back to the last update, with the
@@ -82,11 +83,11 @@ function SiteCard({ d }: { d: Deployment }) {
             {d.name}
           </Link>
         </CardTitle>
-        {/* The branch, or the commit when the site is pinned to one, so this
-            line is never blank. */}
-        <CardDescription className="truncate font-mono text-xs">
-          {hasRef ? d.ref : shortCommit(d.commit)}
-        </CardDescription>
+        {/* The state sits on the right of the title line, in the registry's own
+            CardAction slot, so it hugs the top-right corner. */}
+        <CardAction>
+          <StateBadge state={d.state} />
+        </CardAction>
       </CardHeader>
 
       <CardContent className="flex flex-col gap-3">
@@ -94,9 +95,8 @@ function SiteCard({ d }: { d: Deployment }) {
           <Badge variant="outline" className="max-w-full">
             <span className="truncate">{d.repo}</span>
           </Badge>
-          <StateBadge state={d.state} />
-          {/* The commit rides as a badge when the line above shows a branch,
-              so the detail is on the card without duplicating it. */}
+          {/* The commit rides as a badge when the branch line below carries the
+              ref, so the detail is on the card without duplicating it. */}
           {hasRef && (
             <Badge variant="outline" className="font-mono tabular">
               {shortCommit(d.commit)}
@@ -104,27 +104,22 @@ function SiteCard({ d }: { d: Deployment }) {
           )}
         </div>
 
-        {d.url === '' ? (
-          <span className="text-xs text-muted-foreground">—</span>
-        ) : (
-          <a
-            href={d.url}
-            target="_blank"
-            rel="noreferrer"
-            aria-label={`Open ${d.url}`}
-            title={d.url}
-            onClick={(e) => e.stopPropagation()}
-            className="block truncate font-mono text-xs text-primary underline-offset-4 hover:underline"
-          >
-            {stripScheme(d.url)}
-          </a>
-        )}
-
         {/* The failure belongs on the card: a user scanning the list should
             not have to open a site to learn why it failed. */}
         {d.state === 'failed' && d.error !== '' && (
           <p className="line-clamp-3 text-xs break-words text-muted-foreground">{d.error}</p>
         )}
+
+        {/* What is running, and when it last changed: the branch (or the
+            pinned commit) on the left, the age on the right. */}
+        <div className="flex items-center justify-between gap-3">
+          <span className="truncate font-mono text-xs">
+            {hasRef ? d.ref : shortCommit(d.commit)}
+          </span>
+          <span className="shrink-0 text-xs text-muted-foreground tabular">
+            Updated {age(d.updated_at)}
+          </span>
+        </div>
 
         {/* A temporary site's deadline belongs on the card: a user scanning
             the list should see which sites will expire without opening each
@@ -139,8 +134,31 @@ function SiteCard({ d }: { d: Deployment }) {
         )}
       </CardContent>
 
-      <CardFooter className="mt-auto text-xs text-muted-foreground">
-        <span className="tabular">Updated {age(d.updated_at)}</span>
+      {/* The address, and the one control that acts on it. */}
+      <CardFooter className="mt-auto items-center justify-between gap-3">
+        {d.url === '' ? (
+          <span className="text-xs text-muted-foreground">—</span>
+        ) : (
+          <>
+            <span
+              className="min-w-0 truncate font-mono text-xs text-muted-foreground"
+              title={d.url}
+            >
+              {stripScheme(d.url)}
+            </span>
+            <a
+              href={d.url}
+              target="_blank"
+              rel="noreferrer"
+              aria-label={`Visit ${d.url}`}
+              onClick={(e) => e.stopPropagation()}
+              className={buttonVariants({ variant: 'outline', size: 'sm' })}
+            >
+              <ExternalLinkIcon />
+              Visit
+            </a>
+          </>
+        )}
       </CardFooter>
     </Card>
   )
@@ -156,17 +174,23 @@ function SkeletonCards() {
           <Card className="h-full gap-3">
             <CardHeader>
               <Skeleton className="h-5 w-1/2" />
-              <Skeleton className="h-3 w-1/3" />
+              <CardAction>
+                <Skeleton className="h-5 w-16" />
+              </CardAction>
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
               <div className="flex flex-wrap items-center gap-2">
                 <Skeleton className="h-5 w-28" />
                 <Skeleton className="h-5 w-20" />
               </div>
-              <Skeleton className="h-3 w-2/3" />
+              <div className="flex items-center justify-between gap-3">
+                <Skeleton className="h-3 w-1/3" />
+                <Skeleton className="h-3 w-20" />
+              </div>
             </CardContent>
-            <CardFooter className="mt-auto">
-              <Skeleton className="h-3 w-16" />
+            <CardFooter className="mt-auto items-center justify-between gap-3">
+              <Skeleton className="h-3 w-2/3" />
+              <Skeleton className="h-6 w-20" />
             </CardFooter>
           </Card>
         </li>
