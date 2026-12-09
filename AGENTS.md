@@ -1,4 +1,4 @@
-# Working on taildeploy
+# Working on tailsite
 
 Conventions and constraints for anyone — human or agent — changing this
 repository. Read [docs/02-architecture.md](docs/02-architecture.md) before
@@ -74,7 +74,7 @@ NAMING_CORPUS=/tmp/branches.txt go test ./internal/naming -run Corpus -v
   for exactly this reason. Committed fixtures must be synthetic.
 - **Internal hostnames, clone URLs, tailnet names, or filesystem paths.**
   Example configs use placeholders. Real values go in `local/` or
-  `taildeploy.toml`, both gitignored.
+  `tailsite.toml`, both gitignored.
 - **Auth keys, node state, or anything under a state directory.**
 
 ## Commits
@@ -82,7 +82,7 @@ NAMING_CORPUS=/tmp/branches.txt go test ./internal/naming -run Corpus -v
 One logical change per commit. Prefix with what changed:
 
 ```
-cmd/taildeploy: <summary>
+cmd/tailsite: <summary>
 internal/<package>: <summary>
 web: <summary>
 docs: <summary>

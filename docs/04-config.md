@@ -2,24 +2,24 @@
 
 Two files, two owners.
 
-- **`taildeploy.toml`** is host and operator configuration: where state lives,
+- **`tailsite.toml`** is host and operator configuration: where state lives,
   what the daemon listens on, how it registers nodes, and the default build and
   run scripts every repository inherits. It is read once at startup.
 - **`<state_dir>/repos.json`** is the repository list: the names, clone URLs,
   and per-repo build/run overrides a create request resolves against. It is
-  daemon data, written by `taildeploy repo add|rm` while the daemon runs.
+  daemon data, written by `tailsite repo add|rm` while the daemon runs.
 
 There are no declared deployments in either file. Every deployment is created on
 demand through the same request ([05-api.md](05-api.md)); the two files supply
 the repo allowlist and the fallback build/run a request may override.
 
-## `taildeploy.toml`
+## `tailsite.toml`
 
 | Key | Default | Meaning |
 |---|---|---|
 | `state_dir` | required | Everything below lives here. Must be writable. |
 | `listen` | `127.0.0.1:8080` | Where the daemon serves the API and UI. Loopback only; the node fronts it. |
-| `ui_name` | `taildeploy` | The daemon's own node name, so the UI is at `https://<ui_name>.<tailnet>.ts.net`. |
+| `ui_name` | `tailsite` | The daemon's own node name, so the UI is at `https://<ui_name>.<tailnet>.ts.net`. |
 | `auth_key_file` | required | Path to a reusable auth key that may register nodes. Mode `0600`. |
 | `tag` | none | ACL tag applied to every deployment node. |
 | `identity` | `false` | Inject the caller's tailnet identity as headers. |
@@ -34,7 +34,7 @@ leftover `[[repo]]` table (repositories live in `repos.json` now) or a removed
 `output = ...` fails loudly instead of being silently ignored:
 
 ```
-parse taildeploy.toml: unknown key(s): repo, repo.name, repo.url
+parse tailsite.toml: unknown key(s): repo, repo.name, repo.url
 ```
 
 ### `[defaults.build]` and `[defaults.run]`
@@ -98,9 +98,9 @@ a JSON file.
 The `repo` command manages it:
 
 ```
-taildeploy repo add <name> <url>   # add an entry (name and url only)
-taildeploy repo ls                 # NAME<TAB>URL, in file order
-taildeploy repo rm <name>          # remove an entry
+tailsite repo add <name> <url>   # add an entry (name and url only)
+tailsite repo ls                 # NAME<TAB>URL, in file order
+tailsite repo rm <name>          # remove an entry
 ```
 
 `repo add` sets only `name` and `url`. Per-repo `build`/`run` overrides are
@@ -243,18 +243,18 @@ configuration, and it is passed to the unit as a plain `--setenv` value.)
   every user on the box. Declared `env` is, and that is exactly why it is for
   non-secrets.
 
-`taildeploy` never writes secret values. It references files the operator
+`tailsite` never writes secret values. It references files the operator
 creates.
 
 ## Example
 
-`taildeploy.toml`:
+`tailsite.toml`:
 
 ```toml
-state_dir     = "/var/lib/taildeploy"
+state_dir     = "/var/lib/tailsite"
 listen        = "127.0.0.1:8080"
-ui_name       = "taildeploy"
-auth_key_file = "/etc/taildeploy/authkey"
+ui_name       = "tailsite"
+auth_key_file = "/etc/tailsite/authkey"
 tag           = "tag:preview"
 poll_interval = "30s"
 
@@ -265,7 +265,7 @@ command = ["npm", "ci"]
 ports = 1
 ```
 
-`/var/lib/taildeploy/repos.json` (or via the CLI):
+`/var/lib/tailsite/repos.json` (or via the CLI):
 
 ```json
 {
@@ -303,7 +303,7 @@ Startup must fail, with a message naming the offending key, when:
 - `auth_key_file` is missing, empty, or not mode `0600`
 - `listen` does not parse as `host:port`
 
-The `Linger=yes` requirement is checked at startup by `cmd/taildeploy`'s
+The `Linger=yes` requirement is checked at startup by `cmd/tailsite`'s
 preflight, not by config parsing (see [03-runtime.md](03-runtime.md)). A repo
 whose effective `run.command` is empty is not a startup error: a create request
 can supply one.

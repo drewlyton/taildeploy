@@ -1,5 +1,5 @@
 // Package lockfile takes an exclusive advisory lock on a path, so that two
-// taildeploy processes cannot read-modify-write the same state file at once.
+// tailsite processes cannot read-modify-write the same state file at once.
 //
 // The CLI is one process per invocation, which means a user can run `up` and
 // `down` concurrently. The store and the port allocator both need their

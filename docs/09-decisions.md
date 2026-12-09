@@ -5,6 +5,31 @@ explaining what replaced what and why.
 
 ---
 
+## The project is named tailsite
+
+**Decision.** The project, its binary, its Go module, its config file, its
+environment-variable prefix, and its systemd unit prefix are all `tailsite`. It
+was called `taildeploy` through Phase 4.
+
+**Why.** The name that stuck.
+
+**What changed.** Module path `github.com/drewlyton/tailsite`; the command at
+`cmd/tailsite`; the config `tailsite.toml` and `$TAILSITE_CONFIG`; the example
+`tailsite.toml.example`; every CLI/daemon variable from `TAILDEPLOY_*` to
+`TAILSITE_*` (including the harness's `TAILSITE_E2E_STUB`); the transient unit
+names `tailsite-<deployment>-node` / `-app`; the default `ui_name`; the naming
+package's empty-name fallback; and the UI's default label and page titles.
+`tssp` — the separate external tool that registers and fronts each node — keeps
+its name, and `hack/e2e/stub-tssp/` is unchanged except for the paths it reads.
+
+**Cost.** Nothing migrates on its own. A host with pre-rename state is left
+with orphaned `taildeploy-*` units, an ignored `taildeploy.toml`, and a
+`TAILDEPLOY_*` environment nothing reads; at Alpha a real deployment is
+recreated rather than migrated. The module path resolves only once the GitHub
+repository is renamed to match.
+
+---
+
 ## Go for the daemon
 
 **Decision.** The daemon and CLI are Go.
@@ -297,7 +322,7 @@ different tradeoffs. Recorded here so it is not quietly attempted.
 
 ## Phase 1 is CLI-direct: no daemon yet
 
-**Decision.** `taildeploy up|down|ls|build` orchestrate directly. There is no
+**Decision.** `tailsite up|down|ls|build` orchestrate directly. There is no
 `serve` daemon and no HTTP API in Phase 1.
 
 **Why.** The exit criterion is a deployment coming up from a CLI. The API is an
@@ -506,7 +531,7 @@ plain `OnTransition` callback so it never learns the hub exists.
 
 ## The daemon is itself a node, through the same node path
 
-**Decision.** `taildeploy serve` starts one node fronting its own loopback
+**Decision.** `tailsite serve` starts one node fronting its own loopback
 `listen`/`http_port`, using `internal/nodes` and `internal/units` exactly as a
 deployment does (`ui_name` as hostname, state dir `nodes/ui`, stable URL). On
 shutdown it drains HTTP and stops its own node; deployments run on.
@@ -514,7 +539,7 @@ shutdown it drains HTTP and stops its own node; deployments run on.
 **Why.** The one rule — a deployment is a local port fronted by a node — applies
 to the daemon too, so there must not be a second node mechanism. Reusing the
 phase-1 seam also inherits the journal-scoped URL read and the tag check for
-free. `ui` is reserved so the daemon's `taildeploy-ui-node` unit cannot collide
+free. `ui` is reserved so the daemon's `tailsite-ui-node` unit cannot collide
 with a deployment.
 
 ---
@@ -550,13 +575,13 @@ cannot do is force Tailscale to release the node name immediately; that reaping
 
 ## Host config in TOML; repositories in repos.json
 
-**Decision.** `taildeploy.toml` is host and operator configuration only:
+**Decision.** `tailsite.toml` is host and operator configuration only:
 `state_dir`, `listen`, `ui_name`, `auth_key_file`, `tag`, `identity`,
 `poll_interval`, the unit limits, and `[defaults.build]`/`[defaults.run]`. The
 repository list — name, clone URL, and optional per-repo build/run overrides —
 moves to `<state_dir>/repos.json`, a daemon-owned JSON file written atomically
 (temp file + rename) under a process mutex and an advisory lockfile, with
-`taildeploy repo add|ls|rm` as its CLI (`internal/repos`, reusing
+`tailsite repo add|ls|rm` as its CLI (`internal/repos`, reusing
 `internal/lockfile`). A create request keeps its exact shape; the daemon
 resolves `repo` against `repos.json`, layers the request's build/run over the
 repo's overrides over the host defaults, and persists the **repo URL** and the
@@ -722,7 +747,7 @@ the reconciler's own principle.
 — never leaves a `stopped` record, and neither do `Redeploy`, the poll loop, or
 recovery. `deploy.Create` refuses an existing name and `Redeploy` still refuses
 a `stopped` record. Revival is a separate, explicit action — `POST
-/api/deployments/{name}/resume`, `taildeploy resume <name>`, and the UI's
+/api/deployments/{name}/resume`, `tailsite resume <name>`, and the UI's
 Resume button — behind one seam:
 
 - `Orchestrator.BeginResume(name)` is the *only* write in the system that may
@@ -841,7 +866,7 @@ development mode, so the panel a preview serves is a Vite development build:
 the built bundle behaves as a local dev instance without running Vite's dev
 server.
 
-**Why.** taildeploy exists to test changes and hand out branch previews, so a
+**Why.** tailsite exists to test changes and hand out branch previews, so a
 preview should behave like the developer's local `devcontrol`, not like
 production. Dev-only affordances — the onboarding survey's Skip link,
 `serverUrl()` pointing at the deployment's own host instead of
@@ -860,7 +885,7 @@ still one commit, built once.
 dev warnings, an unminified bundle — which is the point, but it means the
 preview is not a faithful production smoke test. The mode lives in per-repo
 `repos.json`, not in code, so it is a convention an operator applies, not
-something taildeploy enforces.
+something tailsite enforces.
 
 ## A temporary deployment expires; expiry stops it, never deletes it
 
@@ -909,8 +934,8 @@ walks the records and brings every non-temporary deployment that is meant to be
 up back through the same `up` path a create uses. Temporary deployments are
 transient and are **not** recovered: a temporary `live` whose application unit
 is not active after a start is honestly recorded `stopped`. `serve` is installed
-as a user unit with `taildeploy service install` (written to
-`$XDG_CONFIG_HOME/systemd/user/taildeploy.service`, then `daemon-reload` and
+as a user unit with `tailsite service install` (written to
+`$XDG_CONFIG_HOME/systemd/user/tailsite.service`, then `daemon-reload` and
 `enable`); `Linger=yes` — already a preflight requirement — makes the user
 manager start it at boot. Per-deployment persistent unit files were considered
 and rejected.
@@ -935,7 +960,7 @@ non-temporary `live` record whose application unit is not active. `stopped` and
 not started, so a preview never outlives a boot.
 
 **Cost.** If the daemon is not enabled at boot, nothing comes back; that is the
-same one-time operator step as `Linger=yes`, made explicit by `taildeploy
+same one-time operator step as `Linger=yes`, made explicit by `tailsite
 service install`. Between boot and the daemon's recovery the deployments are
 briefly down; recovery is seconds.
 

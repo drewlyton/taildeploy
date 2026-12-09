@@ -61,10 +61,10 @@ export function deriveName(
 
   const parts = isDefault ? [repoSlug] : [repoSlug, branchSlug]
   let name = parts.filter((p) => p !== '').join('-').replace(/^-+|-+$/g, '')
-  if (name === '') name = 'taildeploy'
+  if (name === '') name = 'tailsite'
   if (name.length <= MAX_LABEL_LEN) return { name, truncated: false }
 
-  const prefix = name.slice(0, MAX_LABEL_LEN - 8).replace(/-+$/, '') || 'taildeploy'
+  const prefix = name.slice(0, MAX_LABEL_LEN - 8).replace(/-+$/, '') || 'tailsite'
   return { name: `${prefix}-…`, truncated: true }
 }
 

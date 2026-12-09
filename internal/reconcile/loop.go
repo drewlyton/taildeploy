@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/drewlyton/taildeploy/internal/store"
+	"github.com/drewlyton/tailsite/internal/store"
 )
 
 // Runner serializes work per name. *jobs.Runner satisfies it, and the daemon

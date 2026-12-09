@@ -4,7 +4,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/drewlyton/taildeploy/internal/git"
+	"github.com/drewlyton/tailsite/internal/git"
 )
 
 // refsJSON is the wire shape of GET /repos/{repo}/refs. Refs is an array never

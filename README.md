@@ -1,8 +1,8 @@
-# taildeploy
+# tailsite
 
 Deploy internal tools and preview environments to your tailnet.
 
-Point `taildeploy` at a repository and a branch. It builds the app, runs it as
+Point `tailsite` at a repository and a branch. It builds the app, runs it as
 a local process on an allocated port, and publishes it on your tailnet at its
 own address, `https://<name>.<tailnet>.ts.net`. It keeps deployments rebuilt as
 the branch moves, and ships a web UI so this can be done from a browser.
@@ -43,7 +43,7 @@ The docs are the specification and the work plan.
 
 - Linux with systemd, `systemd --user` working, and
   **`Linger=yes`** for the service user. Without it, units die at logout and do
-  not start at boot. `taildeploy` refuses to run rather than appear healthy.
+  not start at boot. `tailsite` refuses to run rather than appear healthy.
 - [`tssp`](https://github.com/drewlyton/tssp) v0.4.0 or later, on `PATH`.
 - `git`.
 - A tailnet with **MagicDNS and HTTPS certificates both enabled**. Without them
@@ -70,18 +70,18 @@ compiling or testing.
 ## Getting started
 
 ```sh
-cp taildeploy.toml.example taildeploy.toml
-$EDITOR taildeploy.toml          # your state dir, auth key path, tag
-taildeploy repo add <name> <url> # repositories live in <state_dir>/repos.json
+cp tailsite.toml.example tailsite.toml
+$EDITOR tailsite.toml          # your state dir, auth key path, tag
+tailsite repo add <name> <url> # repositories live in <state_dir>/repos.json
 make build
-./bin/taildeploy up <repo> [branch]
+./bin/tailsite up <repo> [branch]
 ```
 
-`taildeploy.toml` is host settings only; the repository list is
-`<state_dir>/repos.json`, managed with `taildeploy repo add|ls|rm`.
+`tailsite.toml` is host settings only; the repository list is
+`<state_dir>/repos.json`, managed with `tailsite repo add|ls|rm`.
 
-It prints the URL the deployment is reachable at. `taildeploy ls` lists what is
-up and `taildeploy down <name>` takes it away. `taildeploy serve` runs the
+It prints the URL the deployment is reachable at. `tailsite ls` lists what is
+up and `tailsite down <name>` takes it away. `tailsite serve` runs the
 daemon (API and UI) on its own node. The branch defaults to the repository's
 default branch; a create also takes its own build/start commands, a name, and an
 ephemeral flag — see [docs/05-api.md](docs/05-api.md).
@@ -89,7 +89,7 @@ ephemeral flag — see [docs/05-api.md](docs/05-api.md).
 ## Layout
 
 ```
-cmd/taildeploy/       CLI and daemon
+cmd/tailsite/       CLI and daemon
 internal/config/      TOML host settings and build/run defaults
 internal/repos/       the repository list (repos.json)
 internal/spec/        the shared Build/Run value types and their merge

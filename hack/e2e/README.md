@@ -1,8 +1,8 @@
 # End-to-end harness
 
-A driven, throwaway proof of the Phase 1 exit criterion: `taildeploy up <repo>
+A driven, throwaway proof of the Phase 1 exit criterion: `tailsite up <repo>
 [branch]` builds a real application, starts it behind a real node, and
-`taildeploy down <name>` takes it away.
+`tailsite down <name>` takes it away.
 
 ## What lives here
 
@@ -10,7 +10,7 @@ A driven, throwaway proof of the Phase 1 exit criterion: `taildeploy up <repo>
 |---|---|
 | `app/` | A tiny static-site fixture with a real `build` step (`node build.mjs` → `dist/`) and a real `start` step (`node server.mjs` → HTTP on `127.0.0.1:$PORT0`). No external dependencies. |
 | `setup.sh` | Builds a throwaway **bare** git repo from `app/` with `main` and `feature/x` branches; prints the bare repo path. Idempotent. |
-| `taildeploy.toml` | The committed config **template**, host settings only and placeholders only. `run.sh` resolves it into `.state/taildeploy.toml`. The repository list is not config: it lives in `<state_dir>/repos.json`. |
+| `tailsite.toml` | The committed config **template**, host settings only and placeholders only. `run.sh` resolves it into `.state/tailsite.toml`. The repository list is not config: it lives in `<state_dir>/repos.json`. |
 | `write-repos.sh` | Writes the fixture repo's `<state_dir>/repos.json` entry (name, `file://` URL, and its build/run overrides), so the harness never needs a `[[repo]]` table. |
 | `run.sh` | The driver: build the daemon, stand up the fixture, deploy, prove the app serves locally, tear down, prove the units are gone. |
 | `run-api.sh` | The Phase 2 driver: `serve`, then the whole API contract with `curl` — async create (201), live state watching over `/api/events`, logs, restart/redeploy/stop, delete, and deployments surviving the daemon. |
@@ -26,12 +26,12 @@ and gitignored. Real auth-key paths and the throwaway repo URL exist only in
 1. `setup.sh` produces a bare repo deployable by branch (`file://<repo.git>`,
    refs `main` and `feature/x`).
 2. The daemon's build step really runs `node build.mjs`: the served page
-   contains the injected marker `taildeploy-e2e-build-marker:v1`.
+   contains the injected marker `tailsite-e2e-build-marker:v1`.
 3. Deploying `feature/x` really checks out `feature/x`: the page contains the
    branch paragraph `<p id="branch">feature/x</p>` that only that ref carries.
 4. The application comes up behind a node and is reachable at
    `http://127.0.0.1:<PORT0>/` (the port the daemon allocated and recorded).
-5. `taildeploy down <name>` stops the app and node units; `run.sh` fails if
+5. `tailsite down <name>` stops the app and node units; `run.sh` fails if
    either stays active.
 
 ### What `run-poll.sh` adds (Phase 3)
@@ -48,7 +48,7 @@ window. It proves the Phase 3 exit criterion in
    unchanged, and `127.0.0.1:<PORT0>` serves the new revision. The URL is read
    from the node once and never recomputed.
 3. Pushing a commit that breaks the build reaches `state == "failed"` while the
-   app unit `taildeploy-<name>-app` stays active and keeps serving the last good
+   app unit `tailsite-<name>-app` stays active and keeps serving the last good
    revision — docs/07 invariant 1 (build before swap).
 4. Pushing a fix, then killing the daemon (`SIGKILL`) mid-build of the newest
    commit leaves the record in `building`. On restart, recovery must converge it
@@ -79,12 +79,12 @@ SIGTERMing the daemon and stopping its four transient units simulates a reboot:
 on restart, recovery brings the persistent deployment back to `live` on the same
 URL with no human, while the temporary one stays `stopped` (and resumable).
 
-**This harness must not run while another taildeploy daemon is running.** The
-daemon's own UI node unit is unavoidably named `taildeploy-ui-node` (the name is
+**This harness must not run while another tailsite daemon is running.** The
+daemon's own UI node unit is unavoidably named `tailsite-ui-node` (the name is
 not configurable), so a second daemon would re-register the first one's UI node.
 Stop any running daemon first. To coexist with a live daemon for other harnesses,
 `run-ttl.sh` isolates itself: it listens on `127.0.0.1:18080` (override with
-`TAILDEPLOY_E2E_LISTEN`), uses its own state directory `.state-ttl`, and
+`TAILSITE_E2E_LISTEN`), uses its own state directory `.state-ttl`, and
 pre-reserves ports 20000–29999 in its `ports.json` so its allocations start at
 30000 and cannot collide with a daemon allocating from 20000.
 
@@ -97,16 +97,16 @@ pre-reserves ports 20000–29999 in its `ports.json` so its allocations start at
 #   - Go, Node (24), git, curl
 #   - a reusable Tailscale auth key, mode 0600, never committed anywhere
 
-export TAILDEPLOY_AUTH_KEY_FILE=/path/outside/the/repo/authkey
+export TAILSITE_AUTH_KEY_FILE=/path/outside/the/repo/authkey
 hack/e2e/run.sh                      # deploys fixture @ feature/x
 hack/e2e/run.sh fixture main         # deploy the other branch
-TAILDEPLOY_E2E_STUB=1 hack/e2e/run-api.sh   # Phase 2 API, offline (tssp stubbed)
-TAILDEPLOY_E2E_STUB=1 hack/e2e/run-poll.sh  # Phase 3 reconciler, offline
-TAILDEPLOY_E2E_STUB=1 hack/e2e/run-ttl.sh   # temporary deployments (stop the daemon first)
+TAILSITE_E2E_STUB=1 hack/e2e/run-api.sh   # Phase 2 API, offline (tssp stubbed)
+TAILSITE_E2E_STUB=1 hack/e2e/run-poll.sh  # Phase 3 reconciler, offline
+TAILSITE_E2E_STUB=1 hack/e2e/run-ttl.sh   # temporary deployments (stop the daemon first)
 ```
 
 Optional overrides for tags or anything else the template does not cover: drop
-a complete config at `hack/e2e/local/taildeploy.toml` (gitignored) and point it
+a complete config at `hack/e2e/local/tailsite.toml` (gitignored) and point it
 at a repo path you created with `setup.sh`. A repository and its build/run live
 in `<state_dir>/repos.json`, not the config; `write-repos.sh` shows the shape.
 

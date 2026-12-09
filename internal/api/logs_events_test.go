@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/drewlyton/taildeploy/internal/events"
-	"github.com/drewlyton/taildeploy/internal/lockfile"
-	"github.com/drewlyton/taildeploy/internal/store"
+	"github.com/drewlyton/tailsite/internal/events"
+	"github.com/drewlyton/tailsite/internal/lockfile"
+	"github.com/drewlyton/tailsite/internal/store"
 )
 
 func TestLogsAppTail(t *testing.T) {
@@ -34,8 +34,8 @@ func TestLogsAppTail(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rr.Code)
 	}
-	if gotUnit != "taildeploy-app-main-app" {
-		t.Errorf("Journal unit = %q, want taildeploy-app-main-app", gotUnit)
+	if gotUnit != "tailsite-app-main-app" {
+		t.Errorf("Journal unit = %q, want tailsite-app-main-app", gotUnit)
 	}
 	if gotTail != 3 {
 		t.Errorf("Journal tail = %d, want 3", gotTail)
@@ -81,7 +81,7 @@ func TestLogsAppTailAfterUnitStops(t *testing.T) {
 	at := newTestAPI(t, nil)
 	rec := liveProcessRecord("app-main")
 	rec.State = store.StateFailed
-	rec.Error = "units: application unit taildeploy-app-main-app exited during startup"
+	rec.Error = "units: application unit tailsite-app-main-app exited during startup"
 	seedRecord(t, at.st, rec)
 
 	at.units.journalFn = func(ctx context.Context, unit string, lines int) ([]string, error) {
@@ -89,15 +89,15 @@ func TestLogsAppTailAfterUnitStops(t *testing.T) {
 	}
 	at.units.activeFn = func(context.Context, string) (bool, error) { return false, nil }
 	at.units.journalUnitFn = func(ctx context.Context, unit string, lines int) ([]string, error) {
-		if unit != "taildeploy-app-main-app" {
-			t.Errorf("JournalUnit unit = %q, want taildeploy-app-main-app", unit)
+		if unit != "tailsite-app-main-app" {
+			t.Errorf("JournalUnit unit = %q, want tailsite-app-main-app", unit)
 		}
 		if lines != 200 {
 			t.Errorf("JournalUnit lines = %d, want the requested 200", lines)
 		}
 		return []string{
 			"failed to create mock OIDC listener: listen tcp 127.0.0.1:31602: bind: address already in use",
-			"taildeploy-app-main-app.service: Main process exited, code=exited, status=1/FAILURE",
+			"tailsite-app-main-app.service: Main process exited, code=exited, status=1/FAILURE",
 		}, nil
 	}
 
@@ -106,7 +106,7 @@ func TestLogsAppTailAfterUnitStops(t *testing.T) {
 		t.Fatalf("status = %d, want 200", rr.Code)
 	}
 	want := "failed to create mock OIDC listener: listen tcp 127.0.0.1:31602: bind: address already in use\n" +
-		"taildeploy-app-main-app.service: Main process exited, code=exited, status=1/FAILURE\n"
+		"tailsite-app-main-app.service: Main process exited, code=exited, status=1/FAILURE\n"
 	if rr.Body.String() != want {
 		t.Errorf("body = %q, want the stopped unit's last output %q", rr.Body.String(), want)
 	}

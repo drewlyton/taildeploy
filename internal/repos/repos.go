@@ -3,7 +3,7 @@
 // A repository is a name, a clone URL, and optional build/run overrides. The
 // list lives in one JSON file, <state_dir>/repos.json, owned by the daemon: the
 // TOML config carries host settings only, and a repo is added, listed, or
-// removed through the CLI (`taildeploy repo add|ls|rm`). The daemon reads it at
+// removed through the CLI (`tailsite repo add|ls|rm`). The daemon reads it at
 // deployment-creation time.
 //
 // Writes are atomic — a temp file in the same directory, fsynced, renamed over
@@ -22,9 +22,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/drewlyton/taildeploy/internal/fsutil"
-	"github.com/drewlyton/taildeploy/internal/lockfile"
-	"github.com/drewlyton/taildeploy/internal/spec"
+	"github.com/drewlyton/tailsite/internal/fsutil"
+	"github.com/drewlyton/tailsite/internal/lockfile"
+	"github.com/drewlyton/tailsite/internal/spec"
 )
 
 // ErrNotFound is returned when a name has no entry in repos.json.

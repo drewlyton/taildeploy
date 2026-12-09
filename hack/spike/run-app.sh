@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
-# Start a process on an allocated port block, the way taildeploy does.
+# Start a process on an allocated port block, the way tailsite does.
 #
 # Usage:  run-app.sh <port-base> <command> [args...]
 #
 # Exported to the process:
-#   PORT0 .. PORTn-1   the block, n = TAILDEPLOY_PORTS
+#   PORT0 .. PORTn-1   the block, n = TAILSITE_PORTS
 #   PORT               alias for PORT0
 #   DATA               a directory that survives restarts
 #   PUBLIC_URL         the URL the fronting node will serve
 #
 # Environment:
-#   TAILDEPLOY_PORTS       consecutive ports to reserve (default 1)
-#   TAILDEPLOY_DATA_DIR    default /tmp/taildeploy-spike/data
-#   TAILDEPLOY_PUBLIC_URL  the URL the node reports (default a local placeholder)
-#   TAILDEPLOY_APP_UNIT    run as this systemd unit, so the process survives
+#   TAILSITE_PORTS       consecutive ports to reserve (default 1)
+#   TAILSITE_DATA_DIR    default /tmp/tailsite-spike/data
+#   TAILSITE_PUBLIC_URL  the URL the node reports (default a local placeholder)
+#   TAILSITE_APP_UNIT    run as this systemd unit, so the process survives
 #                          whatever started this script (previews in the real
 #                          tool are transient units; services are unit files)
 #
@@ -28,10 +28,10 @@ if [[ $# -eq 0 ]]; then
   exit 2
 fi
 
-PORTS="${TAILDEPLOY_PORTS:-1}"
-DATA="${TAILDEPLOY_DATA_DIR:-/tmp/taildeploy-spike/data}"
-PUBLIC_URL="${TAILDEPLOY_PUBLIC_URL:-http://127.0.0.1:${BASE}/}"
-UNIT="${TAILDEPLOY_APP_UNIT:-}"
+PORTS="${TAILSITE_PORTS:-1}"
+DATA="${TAILSITE_DATA_DIR:-/tmp/tailsite-spike/data}"
+PUBLIC_URL="${TAILSITE_PUBLIC_URL:-http://127.0.0.1:${BASE}/}"
+UNIT="${TAILSITE_APP_UNIT:-}"
 
 mkdir -p "$DATA"
 

@@ -11,7 +11,7 @@ import (
 
 // command is the parsed form of one invocation:
 //
-//	taildeploy [-config path] <verb> [args]
+//	tailsite [-config path] <verb> [args]
 type command struct {
 	verb       string
 	configPath string
@@ -28,14 +28,14 @@ type command struct {
 }
 
 // configPathFrom resolves the config path: the -config flag (already applied
-// by parseArgs via a value flag), else $TAILDEPLOY_CONFIG, else the default.
+// by parseArgs via a value flag), else $TAILSITE_CONFIG, else the default.
 func configPathFrom(getenv func(string) string) string {
 	if getenv != nil {
-		if v := getenv("TAILDEPLOY_CONFIG"); v != "" {
+		if v := getenv("TAILSITE_CONFIG"); v != "" {
 			return v
 		}
 	}
-	return "./taildeploy.toml"
+	return "./tailsite.toml"
 }
 
 // parseArgs parses the global flag (stdlib flag package only) and the
@@ -46,9 +46,9 @@ func configPathFrom(getenv func(string) string) string {
 func parseArgs(args []string, getenv func(string) string) (*command, error) {
 	cmd := &command{configPath: configPathFrom(getenv)}
 
-	fs := flag.NewFlagSet("taildeploy", flag.ContinueOnError)
+	fs := flag.NewFlagSet("tailsite", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	fs.StringVar(&cmd.configPath, "config", cmd.configPath, "path to the taildeploy TOML config")
+	fs.StringVar(&cmd.configPath, "config", cmd.configPath, "path to the tailsite TOML config")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil, flag.ErrHelp

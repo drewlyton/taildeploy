@@ -34,7 +34,7 @@ and a config file.
 ## Components
 
 ```
-cmd/taildeploy/       CLI and daemon entry point
+cmd/tailsite/       CLI and daemon entry point
 internal/config/      TOML host settings, and the build/run defaults
 internal/repos/       the repository list (repos.json): add, get, list, remove
 internal/naming/      repo + branch -> node name                      [done]

@@ -8,7 +8,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/drewlyton/taildeploy/internal/spec"
+	"github.com/drewlyton/tailsite/internal/spec"
 )
 
 func newStore(t *testing.T) *Store {

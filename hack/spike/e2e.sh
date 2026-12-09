@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The whole runtime chain, with no taildeploy code involved.
+# The whole runtime chain, with no tailsite code involved.
 #
 #     tssp node  ->  a local port  ->  an application that already knows its
 #                                      public URL
@@ -18,26 +18,26 @@
 #   e2e.sh status
 #
 # Environment:
-#   TAILDEPLOY_AUTH_KEY_FILE   required for `up`; a reusable auth key, mode 0600
-#   TAILDEPLOY_TAG             optional ACL tag to request, e.g. tag:preview
-#   TAILDEPLOY_PUBLIC_URL      use this instead of the URL the node reports
-#   TAILDEPLOY_BASE            port base (default 32100)
-#   TAILDEPLOY_PORTS           how many consecutive ports (default 1)
+#   TAILSITE_AUTH_KEY_FILE   required for `up`; a reusable auth key, mode 0600
+#   TAILSITE_TAG             optional ACL tag to request, e.g. tag:preview
+#   TAILSITE_PUBLIC_URL      use this instead of the URL the node reports
+#   TAILSITE_BASE            port base (default 32100)
+#   TAILSITE_PORTS           how many consecutive ports (default 1)
 
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BASE="${TAILDEPLOY_BASE:-32100}"
-NODE_UNIT="taildeploy-spike-node"
-APP_UNIT="taildeploy-spike-app"
-HOSTNAME_OVERRIDE="taildeploy-spike"
-SITE_DIR="/tmp/taildeploy-spike/site"
+BASE="${TAILSITE_BASE:-32100}"
+NODE_UNIT="tailsite-spike-node"
+APP_UNIT="tailsite-spike-app"
+HOSTNAME_OVERRIDE="tailsite-spike"
+SITE_DIR="/tmp/tailsite-spike/site"
 
 up() {
   local cmd=("$@")
   if [[ ${#cmd[@]} -eq 0 ]]; then
     mkdir -p "$SITE_DIR"
-    printf '<!doctype html><h1>taildeploy spike backend</h1>\n' >"$SITE_DIR/index.html"
+    printf '<!doctype html><h1>tailsite spike backend</h1>\n' >"$SITE_DIR/index.html"
     cmd=(/bin/sh -c 'exec python3 -m http.server "$PORT0" --bind 127.0.0.1')
   fi
 
@@ -47,7 +47,7 @@ up() {
   echo "-> node"
   local ready_line url
   ready_line="$("$HERE/run-node.sh" "$BASE" "$NODE_UNIT" "$HOSTNAME_OVERRIDE")"
-  url="${TAILDEPLOY_PUBLIC_URL:-$(printf '%s\n' "$ready_line" | sed -n 's/^ready: //p')}"
+  url="${TAILSITE_PUBLIC_URL:-$(printf '%s\n' "$ready_line" | sed -n 's/^ready: //p')}"
   printf '%s\n' "$ready_line" | sed 's/^/   /'
   if [[ -z "$url" ]]; then
     echo "e2e.sh: the node did not report a URL" >&2
@@ -56,9 +56,9 @@ up() {
 
   # 2. Then the application, told the URL it is reachable at.
   echo "-> application"
-  cd "${TAILDEPLOY_APP_DIR:-$HERE}"
+  cd "${TAILSITE_APP_DIR:-$HERE}"
   local out
-  out="$(TAILDEPLOY_APP_UNIT="$APP_UNIT" TAILDEPLOY_PUBLIC_URL="$url" "$HERE/run-app.sh" "$BASE" "${cmd[@]}")"
+  out="$(TAILSITE_APP_UNIT="$APP_UNIT" TAILSITE_PUBLIC_URL="$url" "$HERE/run-app.sh" "$BASE" "${cmd[@]}")"
   echo "   $out"
 
   echo

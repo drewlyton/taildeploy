@@ -35,7 +35,7 @@ const indexFile = "/index.html"
 // build, and saying so is more useful than a blank page.
 const placeholderPage = `<!doctype html>
 <meta charset="utf-8">
-<title>taildeploy</title>
+<title>tailsite</title>
 <style>
   body { font: 15px/1.5 ui-sans-serif, system-ui, sans-serif; max-width: 40rem;
          margin: 4rem auto; padding: 0 1.5rem; }

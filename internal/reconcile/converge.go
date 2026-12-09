@@ -5,9 +5,9 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/drewlyton/taildeploy/internal/git"
-	"github.com/drewlyton/taildeploy/internal/store"
-	"github.com/drewlyton/taildeploy/internal/units"
+	"github.com/drewlyton/tailsite/internal/git"
+	"github.com/drewlyton/tailsite/internal/store"
+	"github.com/drewlyton/tailsite/internal/units"
 )
 
 // pollable reports whether the poll loop owns a record: it must be tracked (a

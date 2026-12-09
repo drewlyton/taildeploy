@@ -14,7 +14,7 @@
 # and tailnet names belong here, never in a committed file.
 /local/
 *.local.toml
-/taildeploy.toml
+/tailsite.toml
 
 # Runtime state, if anyone points state_dir at the checkout.
 /state/

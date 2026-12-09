@@ -1,17 +1,17 @@
-# Copy to taildeploy.toml and edit. That file is gitignored: real hostnames,
+# Copy to tailsite.toml and edit. That file is gitignored: real hostnames,
 # clone URLs, and key paths belong there, never in a committed file.
 #
 # Full reference: docs/04-config.md
 #
 # This file is HOST SETTINGS ONLY. The repository list — names, clone URLs, and
 # per-repo build/run overrides — lives in <state_dir>/repos.json, managed with
-# `taildeploy repo add <name> <url>`, `taildeploy repo ls`, and
-# `taildeploy repo rm <name>`.
+# `tailsite repo add <name> <url>`, `tailsite repo ls`, and
+# `tailsite repo rm <name>`.
 
-state_dir     = "/var/lib/taildeploy"
+state_dir     = "/var/lib/tailsite"
 listen        = "127.0.0.1:8080"
-ui_name       = "taildeploy"
-auth_key_file = "/etc/taildeploy/authkey" # mode 0600
+ui_name       = "tailsite"
+auth_key_file = "/etc/tailsite/authkey" # mode 0600
 tag           = "tag:preview"
 poll_interval = "30s"
 
@@ -28,7 +28,7 @@ ports = 1
 # ---------------------------------------------------------------------------
 # A repository is added with the CLI, or by editing <state_dir>/repos.json:
 #
-#   taildeploy repo add dashboard git@github.com:example/dashboard.git
+#   tailsite repo add dashboard git@github.com:example/dashboard.git
 #
 # repos.json:
 #

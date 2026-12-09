@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/drewlyton/taildeploy/internal/units"
+	"github.com/drewlyton/tailsite/internal/units"
 )
 
 // fakeUnits is the fake units.Manager the node tests drive. It records what
@@ -223,8 +223,8 @@ func TestUpFindsURL(t *testing.T) {
 	if !reflect.DeepEqual(ready.Tags, []string{"tag:preview"}) {
 		t.Errorf("Tags = %v, want [tag:preview]", ready.Tags)
 	}
-	if len(f.journalCalls) == 0 || f.journalCalls[0] != "taildeploy-myapp-node" {
-		t.Errorf("Journal queried for %v, want taildeploy-myapp-node", f.journalCalls)
+	if len(f.journalCalls) == 0 || f.journalCalls[0] != "tailsite-myapp-node" {
+		t.Errorf("Journal queried for %v, want tailsite-myapp-node", f.journalCalls)
 	}
 	if len(f.journalN) == 0 || f.journalN[0] <= 0 {
 		t.Errorf("Journal requested %v lines, want a positive bounded tail", f.journalN)
@@ -292,8 +292,8 @@ func TestDownStopsNodeUnit(t *testing.T) {
 	if err := m.Down(context.Background(), Spec{Deployment: "myapp", Name: "n", Port: 1, StateDir: "/s", AuthKeyFile: "/k"}); err != nil {
 		t.Fatalf("Down: %v", err)
 	}
-	if !reflect.DeepEqual(f.stopped, []string{"taildeploy-myapp-node"}) {
-		t.Errorf("stopped = %v, want [taildeploy-myapp-node]", f.stopped)
+	if !reflect.DeepEqual(f.stopped, []string{"tailsite-myapp-node"}) {
+		t.Errorf("stopped = %v, want [tailsite-myapp-node]", f.stopped)
 	}
 }
 
@@ -307,8 +307,8 @@ func TestActiveProxies(t *testing.T) {
 	if !ok {
 		t.Error("Active = false, want true")
 	}
-	if !reflect.DeepEqual(f.activeCalls, []string{"taildeploy-myapp-node"}) {
-		t.Errorf("Active queried for %v, want taildeploy-myapp-node", f.activeCalls)
+	if !reflect.DeepEqual(f.activeCalls, []string{"tailsite-myapp-node"}) {
+		t.Errorf("Active queried for %v, want tailsite-myapp-node", f.activeCalls)
 	}
 }
 
@@ -322,7 +322,7 @@ func TestTagsReadsRunningNode(t *testing.T) {
 	if !reflect.DeepEqual(tags, []string{"tag:dev-preview"}) {
 		t.Errorf("Tags = %v, want [tag:dev-preview]", tags)
 	}
-	if !reflect.DeepEqual(f.journalCalls, []string{"taildeploy-myapp-node"}) {
-		t.Errorf("Journal queried for %v, want taildeploy-myapp-node", f.journalCalls)
+	if !reflect.DeepEqual(f.journalCalls, []string{"tailsite-myapp-node"}) {
+		t.Errorf("Journal queried for %v, want tailsite-myapp-node", f.journalCalls)
 	}
 }

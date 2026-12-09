@@ -49,7 +49,7 @@ tested against a real remote, including one whose `HEAD` is unborn.
 ## Testable with a tailnet but no repository
 
 `hack/spike/` is a shell harness that brings up a real deployment using
-`tssp` directly, with no `taildeploy` code involved. Use it to validate the
+`tssp` directly, with no `tailsite` code involved. Use it to validate the
 runtime assumptions changed underneath you:
 
 - the node comes up and reports `ready:`

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# End-to-end driver for taildeploy Phase 1.
+# End-to-end driver for tailsite Phase 1.
 #
 # Builds the daemon, prepares the throwaway fixture repo (main + feature/x),
-# writes a resolved config, runs `taildeploy up <repo> <ref>`, proves the
+# writes a resolved config, runs `tailsite up <repo> <ref>`, proves the
 # application serves the built page on 127.0.0.1:<PORT0>, runs
-# `taildeploy down <name>`, and asserts the app and node units are gone.
+# `tailsite down <name>`, and asserts the app and node units are gone.
 #
 # Usage:
-#   TAILDEPLOY_AUTH_KEY_FILE=... ./run.sh [repo] [ref]
+#   TAILSITE_AUTH_KEY_FILE=... ./run.sh [repo] [ref]
 #
 # Defaults: repo=fixture, ref=feature/x (feature/x carries a distinguishable
 # paragraph so deploying-by-branch is actually proven, not just assumed).
@@ -15,7 +15,7 @@
 # Requirements (checked here; the daemon adds its own Linger/tssp/state checks):
 #   - go, node, git, curl, stat, tssp on PATH
 #   - systemd user units with Linger=yes
-#   - TAILDEPLOY_AUTH_KEY_FILE -> a reusable auth key, mode 0600
+#   - TAILSITE_AUTH_KEY_FILE -> a reusable auth key, mode 0600
 #
 # What this CANNOT verify from a single host: that a *second device* on the
 # tailnet can open the printed public URL. The host that runs a node usually
@@ -29,8 +29,8 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 STATE="$HERE/.state"
-BIN="$STATE/taildeploy"
-CONFIG="$STATE/taildeploy.toml"
+BIN="$STATE/tailsite"
+CONFIG="$STATE/tailsite.toml"
 STATEROOT="$STATE/state"
 
 REPO="${1:-fixture}"
@@ -67,18 +67,18 @@ unit_gone() {
 }
 
 # -- offline mode ----------------------------------------------------------
-# TAILDEPLOY_E2E_STUB=1 replaces tssp on PATH with a stub that prints the same
+# TAILSITE_E2E_STUB=1 replaces tssp on PATH with a stub that prints the same
 # ready: line. The whole path is exercised against real systemd; only Tailscale
 # itself is replaced. A dummy auth key is created because the config requires a
 # 0600 file, which the stub never reads.
-if [[ "${TAILDEPLOY_E2E_STUB:-}" == 1 ]]; then
+if [[ "${TAILSITE_E2E_STUB:-}" == 1 ]]; then
   export PATH="$HERE/stub-tssp:$PATH"
-  if [[ -z "${TAILDEPLOY_AUTH_KEY_FILE:-}" ]]; then
+  if [[ -z "${TAILSITE_AUTH_KEY_FILE:-}" ]]; then
     STUB_KEY="$(mktemp)"
     printf 'stub\n' > "$STUB_KEY"
     chmod 600 "$STUB_KEY"
-    TAILDEPLOY_AUTH_KEY_FILE="$STUB_KEY"
-    export TAILDEPLOY_AUTH_KEY_FILE
+    TAILSITE_AUTH_KEY_FILE="$STUB_KEY"
+    export TAILSITE_AUTH_KEY_FILE
   fi
   printf '\033[1m==> offline mode: tssp replaced by %s/stub-tssp/tssp\033[0m\n' "$HERE"
 fi
@@ -87,21 +87,21 @@ fi
 for tool in go node git curl stat tssp; do
   command -v "$tool" >/dev/null 2>&1 || die "required tool not on PATH: $tool"
 done
-: "${TAILDEPLOY_AUTH_KEY_FILE:?set TAILDEPLOY_AUTH_KEY_FILE to a reusable auth key, mode 0600}"
-[[ -f "$TAILDEPLOY_AUTH_KEY_FILE" ]] ||
-  die "auth key file not found: $TAILDEPLOY_AUTH_KEY_FILE"
-[[ "$(stat -c '%a' "$TAILDEPLOY_AUTH_KEY_FILE")" == 600 ]] ||
-  die "auth key file must be mode 0600: $TAILDEPLOY_AUTH_KEY_FILE"
-[[ -d "$ROOT/cmd/taildeploy" ]] ||
-  die "cmd/taildeploy does not exist yet; this harness needs the CLI"
+: "${TAILSITE_AUTH_KEY_FILE:?set TAILSITE_AUTH_KEY_FILE to a reusable auth key, mode 0600}"
+[[ -f "$TAILSITE_AUTH_KEY_FILE" ]] ||
+  die "auth key file not found: $TAILSITE_AUTH_KEY_FILE"
+[[ "$(stat -c '%a' "$TAILSITE_AUTH_KEY_FILE")" == 600 ]] ||
+  die "auth key file must be mode 0600: $TAILSITE_AUTH_KEY_FILE"
+[[ -d "$ROOT/cmd/tailsite" ]] ||
+  die "cmd/tailsite does not exist yet; this harness needs the CLI"
 
 # -- fresh throwaway state ------------------------------------------------
 rm -rf "$STATE"
 mkdir -p "$STATE" "$STATEROOT"
 
 # -- build the daemon -----------------------------------------------------
-log "building taildeploy"
-(cd "$ROOT" && go build -o "$BIN" ./cmd/taildeploy)
+log "building tailsite"
+(cd "$ROOT" && go build -o "$BIN" ./cmd/tailsite)
 
 # -- throwaway fixture repo ------------------------------------------------
 log "preparing fixture repo (main + feature/x)"
@@ -110,19 +110,19 @@ REPO_GIT="$(bash "$HERE/setup.sh" "$STATE/work")"
 # -- resolved config -------------------------------------------------------
 log "writing resolved config"
 sed -e "s|@STATE_DIR@|$STATEROOT|g" \
-  -e "s|@AUTH_KEY_FILE@|$TAILDEPLOY_AUTH_KEY_FILE|g" \
-  "$HERE/taildeploy.toml" > "$CONFIG"
+  -e "s|@AUTH_KEY_FILE@|$TAILSITE_AUTH_KEY_FILE|g" \
+  "$HERE/tailsite.toml" > "$CONFIG"
 
 # The repository list is daemon data, not config: write the fixture repo's
 # entry to <state_dir>/repos.json.
 bash "$HERE/write-repos.sh" "$STATEROOT" "file://$REPO_GIT"
 
 # -- deploy ----------------------------------------------------------------
-log "taildeploy up $REPO $REF"
+log "tailsite up $REPO $REF"
 UP_OUT="$("$BIN" -config "$CONFIG" up "$REPO" "$REF")"
 printf '%s\n' "$UP_OUT" | sed 's/^/    /'
 URL="$(printf '%s\n' "$UP_OUT" | grep -Eo 'https?://[^[:space:]]+' | tail -1)"
-[[ -n "$URL" ]] || die '`taildeploy up` did not print a URL'
+[[ -n "$URL" ]] || die '`tailsite up` did not print a URL'
 
 # The daemon allocates a stable port block and records it in ports.json. The
 # key is the deployment name; the first value is PORT0 (PORT is its alias).
@@ -137,15 +137,15 @@ NAME="${INFO[0]:-}"
 PORT0="${INFO[1]:-}"
 [[ -n "$NAME" && -n "$PORT0" ]] ||
   die "could not read deployment name and PORT0 from $STATEROOT/ports.json"
-APP_UNIT="taildeploy-$NAME-app"
-NODE_UNIT="taildeploy-$NAME-node"
+APP_UNIT="tailsite-$NAME-app"
+NODE_UNIT="tailsite-$NAME-node"
 log "deployment name: $NAME (PORT0=$PORT0, app unit $APP_UNIT)"
 
 # -- local proof of life ----------------------------------------------------
 log "fetching http://127.0.0.1:$PORT0/ (the app itself, not the node)"
 BODY="$(curl -fsS --max-time 15 "http://127.0.0.1:$PORT0/")" ||
   die "local fetch of the application failed"
-grep -qF "taildeploy-e2e-build-marker:v1" <<<"$BODY" ||
+grep -qF "tailsite-e2e-build-marker:v1" <<<"$BODY" ||
   die "build marker not found in the served page"
 if [[ "$REF" == "feature/x" ]]; then
   grep -qF 'id="branch">feature/x</p>' <<<"$BODY" ||
@@ -159,7 +159,7 @@ printf 'the host running the node usually cannot reach its own URL; open it\n'
 printf 'from another device on the tailnet to verify end to end.\n\n'
 
 # -- down ---------------------------------------------------------------------
-log "taildeploy down $NAME"
+log "tailsite down $NAME"
 "$BIN" -config "$CONFIG" down "$NAME"
 
 unit_gone "$APP_UNIT" || die "app unit $APP_UNIT is still active after down"

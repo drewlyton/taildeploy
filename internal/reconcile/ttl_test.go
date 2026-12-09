@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/drewlyton/taildeploy/internal/config"
-	"github.com/drewlyton/taildeploy/internal/repos"
-	"github.com/drewlyton/taildeploy/internal/store"
+	"github.com/drewlyton/tailsite/internal/config"
+	"github.com/drewlyton/tailsite/internal/repos"
+	"github.com/drewlyton/tailsite/internal/store"
 )
 
 // ttlFixture is recoverFixture with a pinned clock and an optional transition

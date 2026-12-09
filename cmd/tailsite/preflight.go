@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/drewlyton/taildeploy/internal/config"
-	"github.com/drewlyton/taildeploy/internal/fsutil"
+	"github.com/drewlyton/tailsite/internal/config"
+	"github.com/drewlyton/tailsite/internal/fsutil"
 )
 
 // preflight checks the environment a deployment needs before any unit is

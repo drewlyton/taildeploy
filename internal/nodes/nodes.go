@@ -15,7 +15,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/drewlyton/taildeploy/internal/units"
+	"github.com/drewlyton/tailsite/internal/units"
 )
 
 // Spec describes the tssp node for one deployment.

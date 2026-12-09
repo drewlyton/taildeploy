@@ -3,7 +3,7 @@
 // Uses only the Node standard library. Prints PUBLIC_URL from the environment
 // at startup, exactly the way a real application would consume it.
 //
-// This is what `hack/e2e/taildeploy.toml` runs as `["node", "server.mjs"]`.
+// This is what `hack/e2e/tailsite.toml` runs as `["node", "server.mjs"]`.
 
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";

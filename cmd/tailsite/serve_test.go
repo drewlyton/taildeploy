@@ -7,8 +7,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/drewlyton/taildeploy/internal/config"
-	"github.com/drewlyton/taildeploy/internal/nodes"
+	"github.com/drewlyton/tailsite/internal/config"
+	"github.com/drewlyton/tailsite/internal/nodes"
 )
 
 func TestUINodeSpec(t *testing.T) {
@@ -41,7 +41,7 @@ func TestUINodeSpec(t *testing.T) {
 }
 
 func TestUINodeSpecDefaultsIdentityOff(t *testing.T) {
-	cfg := &config.Config{StateDir: "/state", UIName: "taildeploy", HTTPPort: 8080}
+	cfg := &config.Config{StateDir: "/state", UIName: "tailsite", HTTPPort: 8080}
 	got := uiNodeSpec(cfg)
 	if got.Identity {
 		t.Errorf("uiNodeSpec Identity = true, want false")

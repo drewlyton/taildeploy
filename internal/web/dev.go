@@ -17,7 +17,7 @@ const devServer = "http://127.0.0.1:5173"
 // server. The API is served by this binary, not proxied, so a single origin
 // works during development the same way it does in production.
 //
-// Build with: go run -tags dev ./cmd/taildeploy serve
+// Build with: go run -tags dev ./cmd/tailsite serve
 func New() http.Handler {
 	target, err := url.Parse(devServer)
 	if err != nil {

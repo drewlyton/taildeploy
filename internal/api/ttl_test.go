@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/drewlyton/taildeploy/internal/store"
+	"github.com/drewlyton/tailsite/internal/store"
 )
 
 // TestCreateDeploymentTemporary pins the create-side TTL contract: a

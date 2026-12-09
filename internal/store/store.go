@@ -34,9 +34,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/drewlyton/taildeploy/internal/fsutil"
-	"github.com/drewlyton/taildeploy/internal/lockfile"
-	"github.com/drewlyton/taildeploy/internal/spec"
+	"github.com/drewlyton/tailsite/internal/fsutil"
+	"github.com/drewlyton/tailsite/internal/lockfile"
+	"github.com/drewlyton/tailsite/internal/spec"
 )
 
 // State is the single mutable fact a reconciler keeps about a deployment.

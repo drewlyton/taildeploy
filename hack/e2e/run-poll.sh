@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# End-to-end driver for taildeploy Phase 3: the reconciler.
+# End-to-end driver for tailsite Phase 3: the reconciler.
 #
-# Runs `taildeploy serve` against real systemd with only tssp replaced in
-# offline mode (TAILDEPLOY_E2E_STUB=1, exactly like run-api.sh) and proves the
+# Runs `tailsite serve` against real systemd with only tssp replaced in
+# offline mode (TAILSITE_E2E_STUB=1, exactly like run-api.sh) and proves the
 # Phase 3 exit criterion in docs/01-plan.md:
 #
 #   push a commit to a tracked ref and the deployment rebuilds and swaps
@@ -24,13 +24,13 @@
 #      served, proving a stale in-flight state is not left behind.
 #
 # Usage:
-#   TAILDEPLOY_E2E_STUB=1 ./run-poll.sh            # offline: only tssp replaced
-#   TAILDEPLOY_AUTH_KEY_FILE=... ./run-poll.sh     # real node
+#   TAILSITE_E2E_STUB=1 ./run-poll.sh            # offline: only tssp replaced
+#   TAILSITE_AUTH_KEY_FILE=... ./run-poll.sh     # real node
 #
 # Requirements (checked here; the daemon adds its own Linger/tssp/state checks):
 #   - go, node, git, curl, stat, tssp on PATH
 #   - systemd user units with Linger=yes
-#   - TAILDEPLOY_AUTH_KEY_FILE -> a reusable auth key, mode 0600 (offline mode
+#   - TAILSITE_AUTH_KEY_FILE -> a reusable auth key, mode 0600 (offline mode
 #     creates a throwaway one because the stub never reads it)
 #
 # What this CANNOT verify from a single host: a *second device* on the tailnet
@@ -44,18 +44,18 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 STATE="$HERE/.state"
-BIN="$STATE/taildeploy"
-CONFIG="$STATE/taildeploy.toml"
+BIN="$STATE/tailsite"
+CONFIG="$STATE/tailsite.toml"
 STATEROOT="$STATE/state"
 
 BASE="http://127.0.0.1:8080"
 NAME="poll"
 BRANCH="main"
-MARKER="taildeploy-e2e-build-marker:v1"
+MARKER="tailsite-e2e-build-marker:v1"
 
-UI_UNIT="taildeploy-ui-node"
-APP_UNIT="taildeploy-$NAME-app"
-NODE_UNIT="taildeploy-$NAME-node"
+UI_UNIT="tailsite-ui-node"
+APP_UNIT="tailsite-$NAME-app"
+NODE_UNIT="tailsite-$NAME-node"
 RECORD="$STATEROOT/deployments/$NAME/deployment.json"
 
 SERVE_PID=""
@@ -208,18 +208,18 @@ commit_push() {
 }
 
 # -- offline mode ----------------------------------------------------------
-# TAILDEPLOY_E2E_STUB=1 replaces tssp on PATH with a stub that prints the same
+# TAILSITE_E2E_STUB=1 replaces tssp on PATH with a stub that prints the same
 # ready: line. The whole path is exercised against real systemd; only Tailscale
 # itself is replaced. A dummy auth key is created because the config requires a
 # 0600 file, which the stub never reads.
-if [[ "${TAILDEPLOY_E2E_STUB:-}" == 1 ]]; then
+if [[ "${TAILSITE_E2E_STUB:-}" == 1 ]]; then
   export PATH="$HERE/stub-tssp:$PATH"
-  if [[ -z "${TAILDEPLOY_AUTH_KEY_FILE:-}" ]]; then
+  if [[ -z "${TAILSITE_AUTH_KEY_FILE:-}" ]]; then
     STUB_KEY="$(mktemp)"
     printf 'stub\n' > "$STUB_KEY"
     chmod 600 "$STUB_KEY"
-    TAILDEPLOY_AUTH_KEY_FILE="$STUB_KEY"
-    export TAILDEPLOY_AUTH_KEY_FILE
+    TAILSITE_AUTH_KEY_FILE="$STUB_KEY"
+    export TAILSITE_AUTH_KEY_FILE
   fi
   printf '\033[1m==> offline mode: tssp replaced by %s/stub-tssp/tssp\033[0m\n' "$HERE"
 fi
@@ -228,21 +228,21 @@ fi
 for tool in go node git curl stat tssp; do
   command -v "$tool" >/dev/null 2>&1 || die "required tool not on PATH: $tool"
 done
-: "${TAILDEPLOY_AUTH_KEY_FILE:?set TAILDEPLOY_AUTH_KEY_FILE to a reusable auth key, mode 0600}"
-[[ -f "$TAILDEPLOY_AUTH_KEY_FILE" ]] ||
-  die "auth key file not found: $TAILDEPLOY_AUTH_KEY_FILE"
-[[ "$(stat -c '%a' "$TAILDEPLOY_AUTH_KEY_FILE")" == 600 ]] ||
-  die "auth key file must be mode 0600: $TAILDEPLOY_AUTH_KEY_FILE"
-[[ -d "$ROOT/cmd/taildeploy" ]] ||
-  die "cmd/taildeploy does not exist yet; this harness needs the daemon"
+: "${TAILSITE_AUTH_KEY_FILE:?set TAILSITE_AUTH_KEY_FILE to a reusable auth key, mode 0600}"
+[[ -f "$TAILSITE_AUTH_KEY_FILE" ]] ||
+  die "auth key file not found: $TAILSITE_AUTH_KEY_FILE"
+[[ "$(stat -c '%a' "$TAILSITE_AUTH_KEY_FILE")" == 600 ]] ||
+  die "auth key file must be mode 0600: $TAILSITE_AUTH_KEY_FILE"
+[[ -d "$ROOT/cmd/tailsite" ]] ||
+  die "cmd/tailsite does not exist yet; this harness needs the daemon"
 
 # -- fresh throwaway state ------------------------------------------------
 rm -rf "$STATE"
 mkdir -p "$STATE/serve" "$STATEROOT"
 
 # -- build the daemon -----------------------------------------------------
-log "building taildeploy"
-(cd "$ROOT" && go build -o "$BIN" ./cmd/taildeploy)
+log "building tailsite"
+(cd "$ROOT" && go build -o "$BIN" ./cmd/tailsite)
 
 # -- throwaway fixture repo ------------------------------------------------
 log "preparing fixture repo (main + feature/x)"
@@ -255,8 +255,8 @@ REPO_GIT="$(bash "$HERE/setup.sh" "$STATE/work")"
 # the first [table] (the template is never modified).
 log "writing resolved config (poll_interval=2s)"
 sed -e "s|@STATE_DIR@|$STATEROOT|g" \
-  -e "s|@AUTH_KEY_FILE@|$TAILDEPLOY_AUTH_KEY_FILE|g" \
-  "$HERE/taildeploy.toml" |
+  -e "s|@AUTH_KEY_FILE@|$TAILSITE_AUTH_KEY_FILE|g" \
+  "$HERE/tailsite.toml" |
   awk '{ print } /^auth_key_file[[:space:]]*=/ { print "poll_interval = \"2s\"" }' > "$CONFIG"
 
 # The repository list is daemon data, not config: write the fixture repo's
@@ -269,7 +269,7 @@ awk '/^\[/ { exit } /^poll_interval/ { found = 1 } END { exit(found ? 0 : 1) }' 
   die "poll_interval is not a top-level key in the resolved config"
 
 # -- serve ------------------------------------------------------------------
-log "taildeploy serve (API on $BASE)"
+log "tailsite serve (API on $BASE)"
 "$BIN" -config "$CONFIG" serve >"$SERVE_LOG" 2>&1 &
 SERVE_PID=$!
 poll_ready
@@ -302,8 +302,8 @@ assert_serves "$PORT0" "$MARKER"
 CLONE="$STATE/poll-clone"
 git clone --quiet "file://$REPO_GIT" "$CLONE"
 git -C "$CLONE" checkout --quiet "$BRANCH"
-git -C "$CLONE" config user.name "taildeploy e2e"
-git -C "$CLONE" config user.email "taildeploy-e2e@example.invalid"
+git -C "$CLONE" config user.name "tailsite e2e"
+git -C "$CLONE" config user.email "tailsite-e2e@example.invalid"
 
 # -- 1. the poll moves a tracked ref; the URL does not change ----------------
 log "pushing revision 1 to $BRANCH; the poll must rebuild without changing the URL"

@@ -13,14 +13,14 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/drewlyton/taildeploy/internal/api"
-	"github.com/drewlyton/taildeploy/internal/config"
-	"github.com/drewlyton/taildeploy/internal/events"
-	"github.com/drewlyton/taildeploy/internal/jobs"
-	"github.com/drewlyton/taildeploy/internal/nodes"
-	"github.com/drewlyton/taildeploy/internal/reconcile"
-	"github.com/drewlyton/taildeploy/internal/store"
-	"github.com/drewlyton/taildeploy/internal/web"
+	"github.com/drewlyton/tailsite/internal/api"
+	"github.com/drewlyton/tailsite/internal/config"
+	"github.com/drewlyton/tailsite/internal/events"
+	"github.com/drewlyton/tailsite/internal/jobs"
+	"github.com/drewlyton/tailsite/internal/nodes"
+	"github.com/drewlyton/tailsite/internal/reconcile"
+	"github.com/drewlyton/tailsite/internal/store"
+	"github.com/drewlyton/tailsite/internal/web"
 )
 
 // uiNodeSpec assembles the daemon's own node description from config
@@ -107,7 +107,7 @@ func runServe(cmd *command, stdout, stderr io.Writer) error {
 	if err := nodes.CheckTag(cfg.Tag, ready.Tags); err != nil {
 		return err
 	}
-	log.Printf("taildeploy: ui at %s", ready.URL)
+	log.Printf("tailsite: ui at %s", ready.URL)
 	fmt.Fprintf(stdout, "%s\n", ready.URL)
 
 	srv := &http.Server{Addr: cfg.Listen, Handler: buildMux(apiObj.Handler())}
@@ -127,7 +127,7 @@ func runServe(cmd *command, stdout, stderr io.Writer) error {
 	// logged and continues past a single deployment's failure.
 	runCtx, cancelRun := context.WithCancel(context.Background())
 	defer cancelRun()
-	log.Printf("taildeploy: recovering deployments")
+	log.Printf("tailsite: recovering deployments")
 	if err := orch.Recover(runCtx); err != nil {
 		_ = nm.Down(context.Background(), spec)
 		return err

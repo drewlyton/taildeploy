@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/drewlyton/taildeploy/internal/git"
-	"github.com/drewlyton/taildeploy/internal/ports"
-	"github.com/drewlyton/taildeploy/internal/store"
+	"github.com/drewlyton/tailsite/internal/git"
+	"github.com/drewlyton/tailsite/internal/ports"
+	"github.com/drewlyton/tailsite/internal/store"
 )
 
 // errInternalMessage is the fixed body of every 500. It must never mention a

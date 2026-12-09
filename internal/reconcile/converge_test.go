@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/drewlyton/taildeploy/internal/config"
-	"github.com/drewlyton/taildeploy/internal/spec"
-	"github.com/drewlyton/taildeploy/internal/store"
+	"github.com/drewlyton/tailsite/internal/config"
+	"github.com/drewlyton/tailsite/internal/spec"
+	"github.com/drewlyton/tailsite/internal/store"
 )
 
 // TestConvergeResolvesRefAtRunTime pins the supersession mechanism at the

@@ -10,7 +10,7 @@ and the whole system is drivable with `curl`: create a deployment (201 before
 the build), watch it move `building → starting → live` over `/api/events`,
 stream its build and app logs, restart/redeploy/stop/delete it, and kill the
 daemon while its deployments keep running. [`hack/e2e/run-api.sh`](../hack/e2e/run-api.sh)
-is the harness; `TAILDEPLOY_E2E_STUB=1` proves the whole path against real
+is the harness; `TAILSITE_E2E_STUB=1` proves the whole path against real
 systemd with only `tssp` stubbed.
 
 Creation was then unified: one receiver (`internal/deploy`) serves both the API
@@ -21,9 +21,9 @@ unused `[[service]]` config layer was deleted. See
 [09-decisions.md](09-decisions.md) ("One creation request; the record carries
 build and run").
 
-Config and repo data were then split: `taildeploy.toml` is host and operator
+Config and repo data were then split: `tailsite.toml` is host and operator
 settings only, and `<state_dir>/repos.json` holds the repository list and its
-per-repo overrides, managed with `taildeploy repo add|ls|rm` (`internal/repos`,
+per-repo overrides, managed with `tailsite repo add|ls|rm` (`internal/repos`,
 atomic writes under the same lockfile scheme as `internal/store`). A create
 resolves the repo there and persists the repo URL in the record, so a redeploy
 survives the repo being removed. `config.Load` now rejects unknown keys. See
@@ -82,7 +82,7 @@ observable changed; `deadcode` and `staticcheck` are clean.
 
 **Resume — done, and verified end to end.** A deliberately stopped deployment
 can now be brought back explicitly: `POST /api/deployments/{name}/resume`,
-`taildeploy resume <name>`, and the UI's Resume button, all through one seam.
+`tailsite resume <name>`, and the UI's Resume button, all through one seam.
 `Orchestrator.BeginResume` atomically claims the stopped record
 (`stopped → building`, the only write in the system that may leave `stopped`)
 and `Orchestrator.Resume` then converges it through the same `up` every other
@@ -101,7 +101,7 @@ expired temporary deployment through the shared per-name job slot — so a build
 or swap in flight settles first — without deleting anything, and the stopped
 deployment is brought back with the same `Resume` above, which reuses its node
 and URL. Non-temporary deployments survive a reboot: the daemon is installed as
-an enabled systemd user unit (`taildeploy service install`), and
+an enabled systemd user unit (`tailsite service install`), and
 `reconcile.Recover` re-drives every non-temporary deployment meant to be up
 through the same `up` path a create uses, while a temporary one is honestly
 recorded `stopped`. The UI has a Temporary toggle with a days field and shows
@@ -127,13 +127,13 @@ temporary deployment expires...", "Reboot: an enabled daemon recovers...").
 | `internal/units` | Transient systemd control, the readiness probe, and listener discovery. |
 | `internal/nodes` | Node lifecycle; reads the URL and the applied tags from the journal. |
 | `internal/reconcile` | The one "make it live" path: build, node, app, probe, live. Plus the poll loop (`Converge`), the TTL reaper (`StopExpired`), crash recovery (`Recover`), the explicit revival (`BeginResume`/`Resume`), and the per-name `Loop`. |
-| `cmd/taildeploy` | `build`, `up`, `down`, `resume`, `ls`, `open`, `repo` (`add`/`ls`/`rm`), `service` (`install`/`uninstall`), and `serve` (the daemon on its own node), with a Linger/tssp preflight. |
+| `cmd/tailsite` | `build`, `up`, `down`, `resume`, `ls`, `open`, `repo` (`add`/`ls`/`rm`), `service` (`install`/`uninstall`), and `serve` (the daemon on its own node), with a Linger/tssp preflight. |
 | `hack/e2e/` | The fixture repo and the driver. Verified: a real node, reached from a second device. Offline mode (stub node) exercises the whole path against real systemd. |
 | `internal/web` + `web/` | The embedded SPA, served at the daemon; the Vite dev server is reverse-proxied under `-tags dev`. The screens are wired to the live API: list, create, detail (TanStack Router + Tailwind + shadcn/ui), including the temporary/expiry toggle and the resume/redeploy/restart/stop/delete actions. |
 | `internal/api` | The JSON and SSE contract in [05-api.md](05-api.md), plus async create/redeploy/resume, identity gating, and lock-free log streaming. |
 | `internal/events` | The one best-effort SSE fan-out hub; slow subscribers dropped, never blocking. |
 | `internal/jobs` | The per-name serialized job runner behind async create/redeploy/resume. |
-| the daemon's own node | `taildeploy serve` starts its own node through `internal/nodes`, reads its URL once, serves API + UI, and shuts down gracefully leaving deployments running. |
+| the daemon's own node | `tailsite serve` starts its own node through `internal/nodes`, reads its URL once, serves API + UI, and shuts down gracefully leaving deployments running. |
 | `hack/e2e/run-api.sh` | The curl-driven Phase 2 harness: every endpoint, live state watching over SSE, log streaming, and deployments surviving the daemon. |
 | `hack/e2e/run-poll.sh` | The Phase 3 harness: a poll swap that keeps the URL, a failed build that leaves the release up, and a mid-build kill that recovery converges. |
 

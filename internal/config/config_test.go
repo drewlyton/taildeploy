@@ -29,7 +29,7 @@ func keyFile(t *testing.T, mode os.FileMode) string {
 // loadDoc writes doc to a temp TOML file and Loads it.
 func loadDoc(t *testing.T, doc string) (*Config, error) {
 	t.Helper()
-	return Load(writeFile(t, "taildeploy.toml", doc, 0o644))
+	return Load(writeFile(t, "tailsite.toml", doc, 0o644))
 }
 
 // mustLoad is loadDoc for a config that must parse and validate.
@@ -48,7 +48,7 @@ func TestLoadExample(t *testing.T) {
 
 	doc := fmt.Sprintf(`
 listen        = "127.0.0.1:8080"
-ui_name       = "taildeploy"
+ui_name       = "tailsite"
 tag           = "tag:preview"
 poll_interval = "30s"
 state_dir     = %q
@@ -67,7 +67,7 @@ ports = 1
 	if c.Listen != "127.0.0.1:8080" {
 		t.Errorf("Listen = %q", c.Listen)
 	}
-	if c.UIName != "taildeploy" {
+	if c.UIName != "tailsite" {
 		t.Errorf("UIName = %q", c.UIName)
 	}
 	if c.Tag != "tag:preview" {
@@ -102,7 +102,7 @@ auth_key_file = %q
 	if c.Listen != "127.0.0.1:8080" {
 		t.Errorf("Listen = %q, want default", c.Listen)
 	}
-	if c.UIName != "taildeploy" {
+	if c.UIName != "tailsite" {
 		t.Errorf("UIName = %q, want default", c.UIName)
 	}
 	if c.MemoryMax != "2G" {
@@ -269,7 +269,7 @@ func TestValidateErrors(t *testing.T) {
 		},
 		{
 			"auth_key_file does not exist",
-			func(_ *testing.T, c *Config) { c.AuthKeyFile = "/nonexistent/taildeploy/authkey" },
+			func(_ *testing.T, c *Config) { c.AuthKeyFile = "/nonexistent/tailsite/authkey" },
 			"auth_key_file",
 		},
 		{

@@ -1,4 +1,4 @@
-// Package config loads and validates the taildeploy TOML configuration.
+// Package config loads and validates the tailsite TOML configuration.
 //
 // The TOML file is host and operator configuration only: where state lives,
 // what the daemon listens on, how it registers nodes, and the default build and
@@ -21,8 +21,8 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
-	"github.com/drewlyton/taildeploy/internal/fsutil"
-	"github.com/drewlyton/taildeploy/internal/spec"
+	"github.com/drewlyton/tailsite/internal/fsutil"
+	"github.com/drewlyton/tailsite/internal/spec"
 )
 
 // Build describes how a repository becomes a release. It is an alias for
@@ -143,7 +143,7 @@ func Load(path string) (*Config, error) {
 	}
 
 	if c.UIName == "" {
-		c.UIName = "taildeploy"
+		c.UIName = "tailsite"
 	}
 	if c.MemoryMax == "" {
 		c.MemoryMax = "2G"

@@ -15,15 +15,15 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/drewlyton/taildeploy/internal/config"
-	"github.com/drewlyton/taildeploy/internal/deploy"
-	"github.com/drewlyton/taildeploy/internal/events"
-	"github.com/drewlyton/taildeploy/internal/jobs"
-	"github.com/drewlyton/taildeploy/internal/ports"
-	"github.com/drewlyton/taildeploy/internal/reconcile"
-	"github.com/drewlyton/taildeploy/internal/repos"
-	"github.com/drewlyton/taildeploy/internal/store"
-	"github.com/drewlyton/taildeploy/internal/units"
+	"github.com/drewlyton/tailsite/internal/config"
+	"github.com/drewlyton/tailsite/internal/deploy"
+	"github.com/drewlyton/tailsite/internal/events"
+	"github.com/drewlyton/tailsite/internal/jobs"
+	"github.com/drewlyton/tailsite/internal/ports"
+	"github.com/drewlyton/tailsite/internal/reconcile"
+	"github.com/drewlyton/tailsite/internal/repos"
+	"github.com/drewlyton/tailsite/internal/store"
+	"github.com/drewlyton/tailsite/internal/units"
 )
 
 // Options is everything the API needs besides the request itself. Config,

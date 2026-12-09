@@ -1,4 +1,4 @@
-# taildeploy docs
+# tailsite docs
 
 The working plan and the specification. These are the source of truth for
 anyone — human or agent — working on this repository.
@@ -9,7 +9,7 @@ anyone — human or agent — working on this repository.
 | [01-plan.md](01-plan.md) | Phases, tasks, and exit criteria |
 | [02-architecture.md](02-architecture.md) | The shape: one rule, one kind, components, data model |
 | [03-runtime.md](03-runtime.md) | systemd units, node lifecycle, startup order |
-| [04-config.md](04-config.md) | The `taildeploy.toml` reference |
+| [04-config.md](04-config.md) | The `tailsite.toml` reference |
 | [05-api.md](05-api.md) | The HTTP API contract |
 | [06-ui.md](06-ui.md) | The React application |
 | [07-reconciler.md](07-reconciler.md) | The keep-up-to-date loop and its invariants |

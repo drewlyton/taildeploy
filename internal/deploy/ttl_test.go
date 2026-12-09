@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/drewlyton/taildeploy/internal/repos"
+	"github.com/drewlyton/tailsite/internal/repos"
 )
 
 func TestCreateTemporaryExpiry(t *testing.T) {

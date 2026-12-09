@@ -13,7 +13,7 @@ Measured on a stock box; see [10-spikes.md](10-spikes.md).
 | Log capture, rotation, tailing | journald; `journalctl -u <unit> -f` |
 | Restart on failure | `Restart=on-failure` — verified restarting a failing process every second |
 | Lifetime independent of the daemon | units live in `app.slice`, not the daemon's scope |
-| Survival across logout and reboot | `Linger=yes` plus an enabled `taildeploy.service`; the daemon's `Recover` brings non-temporary deployments back at boot (transient app and node units survive logout but not reboot) |
+| Survival across logout and reboot | `Linger=yes` plus an enabled `tailsite.service`; the daemon's `Recover` brings non-temporary deployments back at boot (transient app and node units survive logout but not reboot) |
 
 `Linger=yes` is a **prerequisite, not a default.** Without it, user units die at
 logout and do not start at boot. The daemon must verify it at startup and refuse
@@ -35,7 +35,7 @@ distinction is spelled out at the end of this document.
 
 ```
 [Unit]
-Description=taildeploy node %i
+Description=tailsite node %i
 
 [Service]
 Type=simple
@@ -71,7 +71,7 @@ One per deployment.
 
 ```
 [Unit]
-Description=taildeploy app %i
+Description=tailsite app %i
 
 [Service]
 Type=simple
@@ -147,7 +147,7 @@ and only the node knows it.
 Start with flags, then read the journal once:
 
 ```
-journalctl --user -u taildeploy-<name>-node -o cat
+journalctl --user -u tailsite-<name>-node -o cat
 ```
 
 Look for a line beginning `ready: ` (the URL) and one beginning `tags: ` (the
@@ -178,7 +178,7 @@ deployment is *meant to be up* after a reboot:
   read back from the journal, and the application is started behind it. The
   startup order, the tag check, and the port-block assertion all still run.
 
-The daemon is the persistent unit. `taildeploy service install` writes and
+The daemon is the persistent unit. `tailsite service install` writes and
 enables a systemd **user** unit for `serve`; `Linger=yes` — already a preflight
 requirement — makes the user manager start it at boot. Per-deployment
 persistent unit files are deliberately not used; the reasoning is in
@@ -208,7 +208,7 @@ A create request may mark a deployment temporary with a lifetime in days
 - Expiry **stops, never deletes**. The record, the URL, and the port block are
   kept exactly as an explicit stop leaves them, and the state becomes `stopped`.
 - A stopped deployment is brought back with `Resume`
-  (`POST /api/deployments/{name}/resume`, `taildeploy resume <name>`), which
+  (`POST /api/deployments/{name}/resume`, `tailsite resume <name>`), which
   reuses the node and its URL and renews `expires_at` to now + `ttl_days`.
 - A record with no `temporary` field is persistent: it has no deadline and is
   recovered on boot like any other non-temporary deployment.

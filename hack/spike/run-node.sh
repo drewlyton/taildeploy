@@ -9,12 +9,12 @@
 # Usage:  run-node.sh <backend-port> [unit-name] [hostname]
 #
 # Environment:
-#   TAILDEPLOY_AUTH_KEY_FILE   path to a reusable auth key (required, mode 0600)
-#   TAILDEPLOY_NODE_STATE_DIR  node state directory
-#                              (default /tmp/taildeploy-spike/nodes)
-#   TAILDEPLOY_TAG             ACL tag to request, e.g. tag:preview (optional)
-#   TAILDEPLOY_HTTPS           auto|on|off (default auto)
-#   TAILDEPLOY_EPHEMERAL       true|false (default false)
+#   TAILSITE_AUTH_KEY_FILE   path to a reusable auth key (required, mode 0600)
+#   TAILSITE_NODE_STATE_DIR  node state directory
+#                              (default /tmp/tailsite-spike/nodes)
+#   TAILSITE_TAG             ACL tag to request, e.g. tag:preview (optional)
+#   TAILSITE_HTTPS           auto|on|off (default auto)
+#   TAILSITE_EPHEMERAL       true|false (default false)
 #
 # Prints the node's ready line and exits 0. Leaves the unit running.
 #
@@ -26,17 +26,17 @@ set -euo pipefail
 
 PORT="${1:?usage: run-node.sh <backend-port> [unit-name] [hostname]}"
 UNIT="${2:-tssp-spike}"
-HOSTNAME="${3:-taildeploy-spike}"
+HOSTNAME="${3:-tailsite-spike}"
 
-STATE_DIR="${TAILDEPLOY_NODE_STATE_DIR:-/tmp/taildeploy-spike/nodes}"
-HTTPS="${TAILDEPLOY_HTTPS:-auto}"
+STATE_DIR="${TAILSITE_NODE_STATE_DIR:-/tmp/tailsite-spike/nodes}"
+HTTPS="${TAILSITE_HTTPS:-auto}"
 # tssp defaults --ephemeral to true, so it is always passed explicitly: an
 # omitted flag would silently make every node ephemeral.
-EPHEMERAL="${TAILDEPLOY_EPHEMERAL:-false}"
-KEY_FILE="${TAILDEPLOY_AUTH_KEY_FILE:-}"
+EPHEMERAL="${TAILSITE_EPHEMERAL:-false}"
+KEY_FILE="${TAILSITE_AUTH_KEY_FILE:-}"
 
 if [[ -z "$KEY_FILE" ]]; then
-  echo "run-node.sh: TAILDEPLOY_AUTH_KEY_FILE is not set" >&2
+  echo "run-node.sh: TAILSITE_AUTH_KEY_FILE is not set" >&2
   exit 2
 fi
 if [[ ! -s "$KEY_FILE" ]]; then
@@ -69,8 +69,8 @@ ARGS=(
   --https "$HTTPS"
   --ephemeral="$EPHEMERAL"
 )
-if [[ -n "${TAILDEPLOY_TAG:-}" ]]; then
-  ARGS+=(--tag "$TAILDEPLOY_TAG")
+if [[ -n "${TAILSITE_TAG:-}" ]]; then
+  ARGS+=(--tag "$TAILSITE_TAG")
 fi
 
 # Flags, not the stdin JSON contract: systemd gives the unit a stdin that is not

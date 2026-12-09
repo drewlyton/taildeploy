@@ -35,11 +35,11 @@ The whole architectural bet. One `process` deployment, end to end, from a CLI.
 |---|---|---|
 | Transient unit control | `internal/units` | `systemd-run` transient units, start/stop, `is-active`, readiness probe, listener discovery. Behind an injectable interface. |
 | Node lifecycle | `internal/nodes` | Start the node unit, read `ready:` and `tags:` from the journal once, persist the URL, expose status. |
-| Orchestration | `cmd/taildeploy` | The startup order in [03-runtime.md](03-runtime.md): allocate, node, read URL, app, probe, live. |
+| Orchestration | `cmd/tailsite` | The startup order in [03-runtime.md](03-runtime.md): allocate, node, read URL, app, probe, live. |
 | Port probing | `internal/units` | TCP accept on `PORT0`, or the health path if configured, with a timeout. |
 
-**Exit:** `taildeploy up <repo> <ref>` brings up a real application on a real
-tailnet at a `https://` URL, and `taildeploy down <name>` takes it away. Restart
+**Exit:** `tailsite up <repo> <ref>` brings up a real application on a real
+tailnet at a `https://` URL, and `tailsite down <name>` takes it away. Restart
 the daemon; the URL is unchanged.
 
 ---
@@ -51,7 +51,7 @@ the daemon; the URL is unchanged.
 | JSON endpoints | `internal/api` | See [05-api.md](05-api.md). |
 | SSE event stream | `internal/api` | `GET /api/events`. Every state transition published. |
 | Log streaming | `internal/api` | `journalctl -f` piped to SSE. |
-| The daemon's own node | `cmd/taildeploy` | The daemon is itself a node, so the API and UI are on the tailnet and the ACL gates them. |
+| The daemon's own node | `cmd/tailsite` | The daemon is itself a node, so the API and UI are on the tailnet and the ACL gates them. |
 
 **Exit:** the whole system is drivable with `curl`, including watching a
 deployment move through its states live.
@@ -104,7 +104,7 @@ derived. They return only if a real need appears, with an entry in
 | Task | Notes |
 |---|---|
 | Secrets | `EnvironmentFile=` at `0600`. Never in `ExecStart` or a unit file. |
-| Persistent units | **Done** — the daemon is an enabled systemd user unit (`taildeploy service install`) and `Recover` re-drives non-temporary deployments at boot. Previews stay transient. See [09-decisions.md](09-decisions.md). |
+| Persistent units | **Done** — the daemon is an enabled systemd user unit (`tailsite service install`) and `Recover` re-drives non-temporary deployments at boot. Previews stay transient. See [09-decisions.md](09-decisions.md). |
 | TTL | **Done** — an optional per-deployment lifetime in days (default 7); the poll loop stops an expired temporary deployment without deleting it. See [09-decisions.md](09-decisions.md). |
 | Tag drift | Surface a mismatch between the configured tag and what control applied. |
 | Deletion | Establish what actually happens to a node's name when a deployment is deleted, and make the UI honest about it. |

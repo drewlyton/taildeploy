@@ -3,7 +3,7 @@
 #
 # The TOML config is host settings only; a repository and its build/run
 # overrides are daemon data in repos.json. The harness writes the fixture entry
-# directly rather than going through `taildeploy repo add`, because the `repo`
+# directly rather than going through `tailsite repo add`, because the `repo`
 # command sets only name and url — per-repo build/run overrides are edited in
 # the file.
 #

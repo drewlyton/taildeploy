@@ -2,7 +2,7 @@
 // exercises: reconcile a repository and ref into a live deployment.
 //
 // It is the first layer that knows about config shape. Everything below it
-// takes plain structs; everything above it (cmd/taildeploy) only supplies the
+// takes plain structs; everything above it (cmd/tailsite) only supplies the
 // configuration, the store, the allocator, and the two injectable seams
 // (units.Manager and nodes.Manager). That is what lets this layer be driven
 // entirely by fakes in tests — no systemd and no tailnet are needed.
@@ -29,16 +29,16 @@ import (
 	"sync"
 	"time"
 
-	"github.com/drewlyton/taildeploy/internal/build"
-	"github.com/drewlyton/taildeploy/internal/config"
-	"github.com/drewlyton/taildeploy/internal/git"
-	"github.com/drewlyton/taildeploy/internal/naming"
-	"github.com/drewlyton/taildeploy/internal/nodes"
-	"github.com/drewlyton/taildeploy/internal/ports"
-	"github.com/drewlyton/taildeploy/internal/repos"
-	"github.com/drewlyton/taildeploy/internal/spec"
-	"github.com/drewlyton/taildeploy/internal/store"
-	"github.com/drewlyton/taildeploy/internal/units"
+	"github.com/drewlyton/tailsite/internal/build"
+	"github.com/drewlyton/tailsite/internal/config"
+	"github.com/drewlyton/tailsite/internal/git"
+	"github.com/drewlyton/tailsite/internal/naming"
+	"github.com/drewlyton/tailsite/internal/nodes"
+	"github.com/drewlyton/tailsite/internal/ports"
+	"github.com/drewlyton/tailsite/internal/repos"
+	"github.com/drewlyton/tailsite/internal/spec"
+	"github.com/drewlyton/tailsite/internal/store"
+	"github.com/drewlyton/tailsite/internal/units"
 )
 
 // errConcurrentStop reports that a down landed while an up was in flight and

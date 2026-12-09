@@ -1,18 +1,18 @@
 # Template for the end-to-end harness. This committed file contains only
 # placeholders and local paths. The harness substitutes the @...@ tokens and
-# writes the result to `hack/e2e/.state/taildeploy.toml` (gitignored) at run
+# writes the result to `hack/e2e/.state/tailsite.toml` (gitignored) at run
 # time. Real values — the auth key path and the throwaway repo URL — are
 # therefore never committed. See hack/e2e/README.md.
 #
 # The tokens:
 #   @STATE_DIR@      -> hack/e2e/.state/state (absolute, made writable)
-#   @AUTH_KEY_FILE@  -> $TAILDEPLOY_AUTH_KEY_FILE (reusable auth key, mode 0600)
+#   @AUTH_KEY_FILE@  -> $TAILSITE_AUTH_KEY_FILE (reusable auth key, mode 0600)
 
 state_dir     = "@STATE_DIR@"
 auth_key_file = "@AUTH_KEY_FILE@"
 
 # No `tag` is set: a tag the tailnet's ACL does not allow would fail the
-# deploy. Drop a full override at hack/e2e/local/taildeploy.toml if you want to
+# deploy. Drop a full override at hack/e2e/local/tailsite.toml if you want to
 # exercise tags (that path is gitignored).
 
 # A deployment is a process on an allocated local port: a non-empty
@@ -27,12 +27,12 @@ ports  = 1
 health = "/"
 
 # There are no declared repositories in the config: the repository list is
-# daemon data in <state_dir>/repos.json, managed with `taildeploy repo
+# daemon data in <state_dir>/repos.json, managed with `tailsite repo
 # add|ls|rm` (or written directly by this harness). There are no declared
 # deployments either; every deployment is created on demand, and the record
 # keeps its own scripts. The equivalent invocations, which run.sh performs, are:
 #
-#   taildeploy -config hack/e2e/.state/taildeploy.toml up fixture feature/x
-#   taildeploy -config hack/e2e/.state/taildeploy.toml down <name>
+#   tailsite -config hack/e2e/.state/tailsite.toml up fixture feature/x
+#   tailsite -config hack/e2e/.state/tailsite.toml down <name>
 #
 # (the branch is optional; omitting it uses the repo's default branch).

@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/drewlyton/taildeploy/internal/config"
-	"github.com/drewlyton/taildeploy/internal/repos"
-	"github.com/drewlyton/taildeploy/internal/spec"
-	"github.com/drewlyton/taildeploy/internal/store"
+	"github.com/drewlyton/tailsite/internal/config"
+	"github.com/drewlyton/tailsite/internal/repos"
+	"github.com/drewlyton/tailsite/internal/spec"
+	"github.com/drewlyton/tailsite/internal/store"
 )
 
 // recoverFixture builds an orchestrator over a real (temporary) source repo and
@@ -29,7 +29,7 @@ func recoverFixture(t *testing.T, repo repos.Repo) (*Orchestrator, *store.Store,
 	return o, st, u, n, repoURL, runGit(t, repoURL, "rev-parse", "HEAD")
 }
 
-func appUnit(name string) string { return "taildeploy-" + name + "-app" }
+func appUnit(name string) string { return "tailsite-" + name + "-app" }
 
 // seedRecord writes a deployment record directly, as a prior process would
 // have left it.

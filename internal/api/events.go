@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/drewlyton/taildeploy/internal/events"
+	"github.com/drewlyton/tailsite/internal/events"
 )
 
 // heartBeatInterval matches docs/05-api.md: a comment every 20s so idle

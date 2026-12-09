@@ -130,7 +130,7 @@ Responds `201` with the deployment in state `building`, **before the build
 starts.** A build takes minutes and this is triggered by a button; blocking on
 it is the wrong shape. Progress arrives over `/api/events`.
 
-Every creation path — the API and `taildeploy up` — goes through the same
+Every creation path — the API and `tailsite up` — goes through the same
 receiver (`internal/deploy`), so the persisted record always carries what was
 asked for.
 
@@ -157,7 +157,7 @@ deployment is never silently restarted. An unknown name is `404`.
 
 `GET /api/repos` returns `{"repos": [...]}`: the names in
 `<state_dir>/repos.json`, in file order. That file is daemon data (managed with
-`taildeploy repo add|ls|rm`), not the TOML config. See
+`tailsite repo add|ls|rm`), not the TOML config. See
 [04-config.md](04-config.md).
 
 ## Listing refs

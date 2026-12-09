@@ -1,4 +1,4 @@
-// Command taildeploy builds a repository at a ref and publishes it as a node
+// Command tailsite builds a repository at a ref and publishes it as a node
 // on a tailnet. Phase 1 ships the on-demand commands: build, up, down, resume,
 // ls, and open.
 package main
@@ -14,19 +14,19 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/drewlyton/taildeploy/internal/build"
-	"github.com/drewlyton/taildeploy/internal/config"
-	"github.com/drewlyton/taildeploy/internal/deploy"
-	"github.com/drewlyton/taildeploy/internal/git"
-	"github.com/drewlyton/taildeploy/internal/nodes"
-	"github.com/drewlyton/taildeploy/internal/ports"
-	"github.com/drewlyton/taildeploy/internal/reconcile"
-	"github.com/drewlyton/taildeploy/internal/repos"
-	"github.com/drewlyton/taildeploy/internal/store"
-	"github.com/drewlyton/taildeploy/internal/units"
+	"github.com/drewlyton/tailsite/internal/build"
+	"github.com/drewlyton/tailsite/internal/config"
+	"github.com/drewlyton/tailsite/internal/deploy"
+	"github.com/drewlyton/tailsite/internal/git"
+	"github.com/drewlyton/tailsite/internal/nodes"
+	"github.com/drewlyton/tailsite/internal/ports"
+	"github.com/drewlyton/tailsite/internal/reconcile"
+	"github.com/drewlyton/tailsite/internal/repos"
+	"github.com/drewlyton/tailsite/internal/store"
+	"github.com/drewlyton/tailsite/internal/units"
 )
 
-const usageText = `usage: taildeploy [-config path] <command> [args]
+const usageText = `usage: tailsite [-config path] <command> [args]
 
 commands:
   build <repo> <ref> <dir>    fetch and build a release at <dir>; print its path
@@ -47,14 +47,14 @@ A deployment is temporary with --temporary; --days sets its lifetime (default
 7). A temporary deployment is stopped when it expires and is not brought back
 after a reboot. Only a non-temporary deployment is recovered on boot.
 
-The config path is taken from -config, else $TAILDEPLOY_CONFIG, else
-./taildeploy.toml. The config holds host settings only; repositories live in
+The config path is taken from -config, else $TAILSITE_CONFIG, else
+./tailsite.toml. The config holds host settings only; repositories live in
 <state_dir>/repos.json and are managed with the repo command.
 `
 
 func main() {
 	if err := run(os.Args[1:], os.Stdout, os.Stderr); err != nil {
-		fmt.Fprintf(os.Stderr, "taildeploy: %v\n", err)
+		fmt.Fprintf(os.Stderr, "tailsite: %v\n", err)
 		os.Exit(1)
 	}
 }
