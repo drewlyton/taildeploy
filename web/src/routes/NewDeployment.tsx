@@ -2,13 +2,16 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { createRoute, useNavigate } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ChevronDownIcon, LoaderCircleIcon, PlusIcon, XIcon } from 'lucide-react'
+import { ChevronDownIcon, LoaderCircleIcon } from 'lucide-react'
 import { rootRoute } from './__root'
 import { api, errorMessage } from '../api/client'
 import { useProject, useRefs, useProjects } from '../api/queries'
 import type { CreateDeployment, Run } from '../api/types'
-import { argv, deriveName, nameError, ttlDays } from '../lib/format'
+import { argv, deriveName, nameError, runCommandError, ttlDays } from '../lib/format'
+import { envFromRows, envRowError } from '../lib/env'
+import type { EnvRow } from '../lib/env'
 import { cn } from '../lib/utils'
+import { EnvRows } from '../components/EnvRows'
 import { RefCombobox } from '../components/RefCombobox'
 import { toast } from '../components/ui/toast'
 import { Alert, AlertDescription, AlertTitle } from '../components/ui/alert'
@@ -36,63 +39,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../components/ui/select'
-
-/** One row of the environment editor. `key` and `value` are exactly what the
- * request would carry — never trimmed — so the client validates the bytes the
- * server will see. */
-interface EnvRow {
-  id: number
-  key: string
-  value: string
-}
-
-/** A legal systemd environment variable name. Mirrors the rule units.ValidateEnv
- * enforces, which is the regexp the API's 422 for run.env is built on. */
-const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/
-
-/** A control character: a byte below 0x20, or DEL. Mirrors units.ValidateEnv,
- * which refuses these because systemd will not carry them in an environment
- * value. JS code units above 0x7f are left alone, which is what the byte-wise
- * Go check does to non-ASCII UTF-8 too. */
-const ENV_CONTROL_CHAR = /[\u0000-\u001f\u007f]/
-
-/**
- * Why the API would refuse this row, or undefined when it would not. A row with
- * nothing in it is not an error — it is simply not sent. A row the user has
- * started, though, must carry both halves: a blank name would be a junk entry
- * and a blank value would silently mean something the user did not ask for.
- * The rules mirror units.ValidateEnv: `[A-Za-z_][A-Za-z0-9_]*` names, no
- * repeated names, and no control character in a value.
- */
-function envRowError(row: EnvRow, rows: EnvRow[]): string | undefined {
-  if (row.key === '' && row.value === '') return undefined
-  if (row.key === '') return 'A name is required.'
-  if (!ENV_KEY.test(row.key)) {
-    return 'A name starts with a letter or underscore and uses only letters, digits, and underscores.'
-  }
-  if (row.value === '') return 'A value is required.'
-  if (ENV_CONTROL_CHAR.test(row.value)) {
-    return 'A value cannot contain control characters.'
-  }
-  if (rows.some((other) => other.id !== row.id && other.key === row.key)) {
-    return 'This name is already used by another variable.'
-  }
-  return undefined
-}
-
-/** The request's `run.env`, built from the rows that are fully filled in. Empty
- * rows, and any blank name or value, are left out rather than sent as an empty
- * string, so the project's declared env still applies to everything unnamed. */
-function envFromRows(rows: EnvRow[]): Record<string, string> | undefined {
-  const env: Record<string, string> = {}
-  let any = false
-  for (const row of rows) {
-    if (row.key === '' || row.value === '') continue
-    env[row.key] = row.value
-    any = true
-  }
-  return any ? env : undefined
-}
 
 /**
  * The "create a new deployment" form.
@@ -154,8 +100,7 @@ export function NewDeployment() {
   // Row ids are stable across add/remove so React keeps each input, and the
   // user's focus, with its data; a plain index would shuffle them.
   const nextEnvRowId = useRef(0)
-  const envErrors = envRows.map((row) => envRowError(row, envRows))
-  const envInvalid = envErrors.some((err) => err !== undefined)
+  const envInvalid = envRows.some((row) => envRowError(row, envRows) !== undefined)
 
   const addEnvRow = () => {
     const id = nextEnvRowId.current
@@ -183,7 +128,16 @@ export function NewDeployment() {
   // while the field that sets it is hidden.
   const effectiveName = trimmedName !== '' ? trimmedName : derived.name
   const nameErr = trimmedName === '' ? undefined : nameError(trimmedName)
+  // Only run.command is checked: build.command is never an ExecStart token, so
+  // the relative-path rule does not apply to it.
+  const startErr = runCommandError(argv(startCommand))
   const noProjects = projects.isSuccess && projectList.length === 0
+
+  // Show the project's declared commands as the placeholders where it has them,
+  // so an empty field still says what will actually run. This reads the entry
+  // the lifecycle prefill already fetched; it adds no request.
+  const buildPlaceholder = projectEntry.data?.build?.command?.join(' ') || 'npm ci'
+  const startPlaceholder = projectEntry.data?.run?.command?.join(' ') || 'npm start'
 
   // The TTL is only read when the toggle is on; a persistent deployment sends
   // no ttl_days. The same positive-integer rule the input hints at is
@@ -198,7 +152,10 @@ export function NewDeployment() {
   // A field inside the reveal blocks Deploy, so the reveal must not be able to
   // hide that field: force the section open while any of them is invalid.
   const customInvalid =
-    nameErr !== undefined || envInvalid || ttlErr !== undefined
+    nameErr !== undefined ||
+    startErr !== undefined ||
+    envInvalid ||
+    ttlErr !== undefined
   const sectionOpen = customOpen || customInvalid
 
   // Count what differs from the project's own defaults, so a collapsed section
@@ -236,6 +193,7 @@ export function NewDeployment() {
       project === '' ||
       create.isPending ||
       nameErr !== undefined ||
+      startErr !== undefined ||
       envInvalid ||
       ttlErr !== undefined
     )
@@ -269,6 +227,7 @@ export function NewDeployment() {
     project === '' ||
     create.isPending ||
     nameErr !== undefined ||
+    startErr !== undefined ||
     envInvalid ||
     ttlErr !== undefined
 
@@ -422,7 +381,7 @@ export function NewDeployment() {
                 <Input
                   id="build"
                   className="font-mono"
-                  placeholder="npm ci"
+                  placeholder={buildPlaceholder}
                   autoComplete="off"
                   spellCheck={false}
                   value={buildCommand}
@@ -441,115 +400,37 @@ export function NewDeployment() {
                 <Input
                   id="start"
                   className="font-mono"
-                  placeholder="npm start"
+                  placeholder={startPlaceholder}
                   autoComplete="off"
                   spellCheck={false}
                   value={startCommand}
                   onChange={(e) => setStartCommand(e.target.value)}
-                  aria-describedby="start-hint"
+                  aria-invalid={startErr !== undefined}
+                  aria-describedby={
+                    startErr !== undefined ? 'start-hint start-error' : 'start-hint'
+                  }
                 />
                 <p id="start-hint" className="text-sm text-muted-foreground">
                   An argv, not a shell string: space-separated with one token per
                   argument. Quoting and pipes do not work. Left empty, the project's
                   configured run command is used.
                 </p>
+                {startErr !== undefined && (
+                  <p id="start-error" role="alert" className="text-sm text-destructive">
+                    {startErr}
+                  </p>
+                )}
               </div>
 
-              <div className="flex flex-col gap-2">
-                <Label id="env-label">Environment variables (optional)</Label>
-                <div
-                  role="group"
-                  aria-labelledby="env-label"
-                  aria-describedby="env-hint"
-                  className="flex flex-col gap-3"
-                >
-                  {envRows.length > 0 && (
-                    <div className="flex flex-col gap-2">
-                      <div
-                        aria-hidden="true"
-                        className="grid grid-cols-[1fr_1fr_auto] items-center gap-2"
-                      >
-                        <span className="px-3 text-xs font-medium text-muted-foreground">
-                          Name
-                        </span>
-                        <span className="px-3 text-xs font-medium text-muted-foreground">
-                          Value
-                        </span>
-                        <span className="w-9" />
-                      </div>
-                      {envRows.map((row, i) => {
-                        const error = envErrors[i]
-                        const errorId = `env-error-${row.id}`
-                        return (
-                          <div key={row.id} className="flex flex-col gap-1">
-                            <div className="grid grid-cols-[1fr_1fr_auto] items-center gap-2">
-                              <Input
-                                className="font-mono"
-                                placeholder="APP_ENV"
-                                autoComplete="off"
-                                spellCheck={false}
-                                value={row.key}
-                                onChange={(e) =>
-                                  updateEnvRow(row.id, { key: e.target.value })
-                                }
-                                aria-label={`Environment variable ${i + 1} name`}
-                                aria-invalid={error !== undefined}
-                                aria-describedby={
-                                  error !== undefined ? errorId : undefined
-                                }
-                              />
-                              <Input
-                                className="font-mono"
-                                placeholder="staging"
-                                autoComplete="off"
-                                spellCheck={false}
-                                value={row.value}
-                                onChange={(e) =>
-                                  updateEnvRow(row.id, { value: e.target.value })
-                                }
-                                aria-label={`Environment variable ${i + 1} value`}
-                                aria-invalid={error !== undefined}
-                                aria-describedby={
-                                  error !== undefined ? errorId : undefined
-                                }
-                              />
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                aria-label={`Remove environment variable ${i + 1}`}
-                                onClick={() => removeEnvRow(row.id)}
-                              >
-                                <XIcon />
-                              </Button>
-                            </div>
-                            {error !== undefined && (
-                              <p
-                                id={errorId}
-                                role="alert"
-                                className="text-sm text-destructive"
-                              >
-                                {error}
-                              </p>
-                            )}
-                          </div>
-                        )
-                      })}
-                    </div>
-                  )}
-                  <div>
-                    <Button type="button" variant="outline" size="sm" onClick={addEnvRow}>
-                      <PlusIcon />
-                      Add variable
-                    </Button>
-                  </div>
-                </div>
-                <p id="env-hint" className="text-sm text-muted-foreground">
-                  Left empty, the project's configured environment is used. These
-                  values are not secret: they are stored with the deployment and
-                  read back by the API.
-                </p>
-              </div>
+              <EnvRows
+                rows={envRows}
+                onAdd={addEnvRow}
+                onChange={updateEnvRow}
+                onRemove={removeEnvRow}
+                id="env-label"
+                hintId="env-hint"
+                hint="Left empty, the project's configured environment is used. These values are not secret: they are stored with the deployment and read back by the API."
+              />
 
               <div className="flex flex-col gap-2">
                 <Label htmlFor="name">Name (optional)</Label>

@@ -139,3 +139,22 @@ export function argv(s: string): string[] | undefined {
   return parts.length > 0 ? parts : undefined
 }
 
+/**
+ * Why the API would refuse this `run.command`, or undefined when it would not.
+ * Mirrors deploy.validateCommand: systemd resolves ExecStart's first token as an
+ * absolute path or a bare name on PATH and never against WorkingDirectory, so
+ * "../devcontrol" fails at start even when the build that wrote it succeeded. A
+ * bare name ("go") and an absolute path are both legal; a token that starts
+ * with a ${PLACEHOLDER} is left to expansion, because the placeholders that name
+ * a directory (${RELEASE}, ${SRC}, ${DATA}) expand to absolute paths. The Go
+ * rule and this one must not drift.
+ */
+export function runCommandError(command: string[] | undefined): string | undefined {
+  if (command === undefined || command.length === 0) return undefined
+  const first = command[0]
+  if (!first.includes('/') || first.startsWith('/') || first.startsWith('${')) {
+    return undefined
+  }
+  return `"${first}" starts with a relative path; systemd resolves the first argument as an absolute path or a bare name on PATH, never against the working directory. Use ${'${RELEASE}'}/<binary>, ${'${SRC}'}/<script>, or an explicit ["/bin/sh","-c","..."].`
+}
+
