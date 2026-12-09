@@ -27,6 +27,12 @@ import (
 const (
 	markerName = ".built"
 	metaName   = "meta.json"
+
+	// ScratchDirName is the per-build temp directory inside the release root.
+	// The build's TMPDIR and GOTMPDIR point here so a killed build's leftovers
+	// live inside the release and are reclaimed with it by internal/gc, instead
+	// of accumulating in the system temp directory.
+	ScratchDirName = ".tmp"
 )
 
 // Spec describes one build: the checkout layout, the commands that produce the
@@ -98,6 +104,16 @@ func Run(ctx context.Context, buildsDir, project, commit string, spec Spec, forc
 		_ = os.Remove(filepath.Join(root, metaName))
 	}
 
+	// The scratch dir lives inside the release root, not the system temp dir.
+	// A build that returns normally removes it; a SIGKILLed build leaves it
+	// next to the source it was building, where gc removes it with the rest of
+	// the interrupted release rather than in /tmp where it outlives the daemon.
+	scratch := filepath.Join(root, ScratchDirName)
+	if err := os.MkdirAll(scratch, 0o700); err != nil {
+		return Result{}, fmt.Errorf("build: create scratch: %w", err)
+	}
+	defer os.RemoveAll(scratch)
+
 	meta := Meta{
 		Project:   project,
 		Ref:       spec.Ref,
@@ -110,7 +126,7 @@ func Run(ctx context.Context, buildsDir, project, commit string, spec Spec, forc
 		if len(argv) == 0 {
 			continue
 		}
-		if err := runCommand(ctx, spec.Dir, argv, sink); err != nil {
+		if err := runCommand(ctx, spec.Dir, argv, sink, scratch); err != nil {
 			return Result{}, err
 		}
 	}
@@ -129,6 +145,60 @@ func Run(ctx context.Context, buildsDir, project, commit string, spec Spec, forc
 	}
 
 	return Result{Dir: spec.Dir, Meta: meta}, nil
+}
+
+// Release describes one <buildsDir>/<project>/<commit> directory. Built is
+// whether the .built marker is present; ModTime is the directory's own mtime,
+// which tracks the last write to the release root.
+type Release struct {
+	Project string
+	Commit  string
+	Path    string
+	Built   bool
+	ModTime time.Time
+}
+
+// List returns every release directory under buildsDir: one project level and
+// one commit level. A missing buildsDir is an empty list, not an error. Symlinks
+// are not followed and are reported by neither level.
+func List(buildsDir string) ([]Release, error) {
+	projects, err := os.ReadDir(buildsDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("build: list %s: %w", buildsDir, err)
+	}
+	var out []Release
+	for _, p := range projects {
+		if !p.IsDir() {
+			continue
+		}
+		root := filepath.Join(buildsDir, p.Name())
+		commits, err := os.ReadDir(root)
+		if err != nil {
+			return nil, fmt.Errorf("build: list %s: %w", root, err)
+		}
+		for _, c := range commits {
+			if !c.IsDir() {
+				continue
+			}
+			info, err := c.Info()
+			if err != nil {
+				return nil, fmt.Errorf("build: stat %s: %w", filepath.Join(root, c.Name()), err)
+			}
+			path := filepath.Join(root, c.Name())
+			_, markerErr := os.Stat(filepath.Join(path, markerName))
+			out = append(out, Release{
+				Project: p.Name(),
+				Commit:  c.Name(),
+				Path:    path,
+				Built:   markerErr == nil,
+				ModTime: info.ModTime(),
+			})
+		}
+	}
+	return out, nil
 }
 
 // Exists reports whether <buildsDir>/<project>/<commit>/.built exists.
@@ -158,11 +228,14 @@ func MetaFor(buildsDir, project, commit string) (Meta, bool) {
 // runCommand runs argv in dir, streaming combined stdout/stderr to sink. A
 // non-zero exit returns an error that includes the tail of the combined
 // output.
-func runCommand(ctx context.Context, dir string, argv []string, sink *combiner) error {
+func runCommand(ctx context.Context, dir string, argv []string, sink *combiner, scratch string) error {
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = dir
 	cmd.Stdout = sink
 	cmd.Stderr = sink
+	// TMPDIR is what most tools and the linker honor; GOTMPDIR is what the go
+	// command checks first, so both point at the release's scratch dir.
+	cmd.Env = append(os.Environ(), "TMPDIR="+scratch, "GOTMPDIR="+scratch)
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("build: %s: %w\n%s", strings.Join(argv, " "), err, strings.TrimRight(sink.String(), "\n"))
 	}

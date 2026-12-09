@@ -44,6 +44,14 @@ func helperMain() {
 		}
 		fmt.Println("build finished")
 		os.Exit(0)
+	case "env":
+		// Record the temp dirs the build was handed so the test can prove they
+		// point inside the release root.
+		if m := os.Getenv("MARK"); m != "" {
+			body := os.Getenv("TMPDIR") + "\n" + os.Getenv("GOTMPDIR") + "\n"
+			_ = os.WriteFile(m, []byte(body), 0o644)
+		}
+		os.Exit(0)
 	case "fail":
 		fmt.Println("line one of the build")
 		fmt.Println("tail-marker")
@@ -103,6 +111,38 @@ func TestRunWritesMarkerAndMeta(t *testing.T) {
 	}
 	if res.Dir != dir {
 		t.Errorf("Result.Dir = %q, want %q", res.Dir, dir)
+	}
+}
+
+// TestRunKeepsScratchInsideRelease pins the containment fix: a build's TMPDIR
+// and GOTMPDIR are the release's own .tmp directory, and Run removes it before
+// it returns, so a killed build's leftovers are inside the release and are
+// reclaimed with it rather than accumulating in the system temp directory.
+func TestRunKeepsScratchInsideRelease(t *testing.T) {
+	setHelper(t, "env")
+	mark := filepath.Join(t.TempDir(), "env")
+	t.Setenv("MARK", mark)
+
+	ctx := context.Background()
+	buildsDir, root, dir := newRoot(t, "app", "abc123")
+
+	if _, err := Run(ctx, buildsDir, "app", "abc123", Spec{Root: root, Dir: dir, Ref: "main", Command: []string{os.Args[0]}}, false); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	got, err := os.ReadFile(mark)
+	if err != nil {
+		t.Fatalf("read env mark: %v", err)
+	}
+	lines := strings.Split(strings.TrimRight(string(got), "\n"), "\n")
+	want := filepath.Join(root, ScratchDirName)
+	for i, name := range []string{"TMPDIR", "GOTMPDIR"} {
+		if lines[i] != want {
+			t.Errorf("%s = %q, want %q", name, lines[i], want)
+		}
+	}
+	if _, err := os.Stat(want); !os.IsNotExist(err) {
+		t.Errorf("scratch %s survived Run (stat err = %v)", want, err)
 	}
 }
 
@@ -307,5 +347,53 @@ func TestMetaFor(t *testing.T) {
 	}
 	if _, ok := MetaFor(buildsDir, "app", "other"); ok {
 		t.Error("MetaFor reported a meta for a commit that was never built")
+	}
+}
+
+func TestList(t *testing.T) {
+	buildsDir := t.TempDir()
+	writeRelease := func(project, commit string, built bool) {
+		root := filepath.Join(buildsDir, project, commit)
+		if err := os.MkdirAll(root, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if built {
+			if err := os.WriteFile(filepath.Join(root, ".built"), nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	writeRelease("app", "abc", true)
+	writeRelease("app", "def", false)
+	writeRelease("other", "ghi", true)
+	// A stray file at the project level is not a release.
+	if err := os.WriteFile(filepath.Join(buildsDir, "stray"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := List(buildsDir)
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	type entry struct {
+		project, commit string
+		built           bool
+	}
+	have := make([]entry, 0, len(got))
+	for _, r := range got {
+		have = append(have, entry{r.Project, r.Commit, r.Built})
+	}
+	want := []entry{{"app", "abc", true}, {"app", "def", false}, {"other", "ghi", true}}
+	if len(have) != len(want) {
+		t.Fatalf("List = %v, want %v", have, want)
+	}
+	for i := range want {
+		if have[i] != want[i] {
+			t.Errorf("List[%d] = %v, want %v", i, have[i], want[i])
+		}
+	}
+
+	if got, err := List(filepath.Join(buildsDir, "missing")); err != nil || got != nil {
+		t.Errorf("List(missing) = %v, %v; want nil, nil", got, err)
 	}
 }
