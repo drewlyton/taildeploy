@@ -67,7 +67,7 @@ function SiteCard({ d }: { d: Deployment }) {
   return (
     <Card
       onClick={open}
-      className="cursor-pointer gap-3 transition-colors hover:bg-muted/40"
+      className="h-full cursor-pointer gap-3 transition-colors hover:bg-muted/40"
     >
       <CardHeader>
         {/* A real link, so Tab and Enter reach the detail screen. The card's
@@ -153,7 +153,7 @@ function SkeletonCards() {
     <CardList>
       {Array.from({ length: 4 }).map((_, i) => (
         <li key={i}>
-          <Card className="gap-3">
+          <Card className="h-full gap-3">
             <CardHeader>
               <Skeleton className="h-5 w-1/2" />
               <Skeleton className="h-3 w-1/3" />
