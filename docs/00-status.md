@@ -49,6 +49,19 @@ and a detail screen with the URL (copy/open), the actions, and streaming build
 and application logs. The stack decision is recorded in
 [09-decisions.md](09-decisions.md); [06-ui.md](06-ui.md) describes what was built.
 
+**The frontend moved onto shadcn's base-nova flavor.** `web/components.json`
+records style `base-nova`, the `web/src/components/ui` primitives were
+regenerated from that registry (Base UI, not Radix), class merging is the `cn`
+package re-exported at `@/lib/utils`, and the `@/*` alias is set in
+`tsconfig.json` and `vite.config.ts`. `clsx`, `tailwind-merge`, and every
+`@radix-ui/*` package are gone; `shadcn` is dev-only. The OS-driven dark mode is
+kept deliberately — the CLI's `@custom-variant dark` and `.dark` block are
+dropped, because no ancestor ever sets `.dark` here and the variant would break
+the generated components' `dark:` utilities. The two decisions are recorded in
+[09-decisions.md](09-decisions.md) ("The UI primitives are shadcn's base-nova
+flavor...", "Dark mode stays on `prefers-color-scheme`..."). This leg is the
+foundation only: no sidebar, toasts, or other new surface.
+
 **The first real tailnet run — done, including the rebuilt UI.** With a real
 auth key and a real node, three deployments of one internal repository were
 driven entirely from the browser: create (repo, searchable ref, argv commands,
@@ -129,7 +142,7 @@ temporary deployment expires...", "Reboot: an enabled daemon recovers...").
 | `internal/reconcile` | The one "make it live" path: build, node, app, probe, live. Plus the poll loop (`Converge`), the TTL reaper (`StopExpired`), crash recovery (`Recover`), the explicit revival (`BeginResume`/`Resume`), and the per-name `Loop`. |
 | `cmd/tailsite` | `build`, `up`, `down`, `resume`, `ls`, `open`, `repo` (`add`/`ls`/`rm`), `service` (`install`/`uninstall`), and `serve` (the daemon on its own node), with a Linger/tssp preflight. |
 | `hack/e2e/` | The fixture repo and the driver. Verified: a real node, reached from a second device. Offline mode (stub node) exercises the whole path against real systemd. |
-| `internal/web` + `web/` | The embedded SPA, served at the daemon; the Vite dev server is reverse-proxied under `-tags dev`. The screens are wired to the live API: list, create, detail (TanStack Router + Tailwind + shadcn/ui), including the temporary/expiry toggle and the resume/redeploy/restart/stop/delete actions. |
+| `internal/web` + `web/` | The embedded SPA, served at the daemon; the Vite dev server is reverse-proxied under `-tags dev`. The screens are wired to the live API: list, create, detail (TanStack Router + Tailwind + shadcn/ui, base-nova over Base UI), including the temporary/expiry toggle and the resume/redeploy/restart/stop/delete actions. |
 | `internal/api` | The JSON and SSE contract in [05-api.md](05-api.md), plus async create/redeploy/resume, identity gating, and lock-free log streaming. |
 | `internal/events` | The one best-effort SSE fan-out hub; slow subscribers dropped, never blocking. |
 | `internal/jobs` | The per-name serialized job runner behind async create/redeploy/resume. |

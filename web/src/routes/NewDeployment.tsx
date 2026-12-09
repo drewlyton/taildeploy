@@ -237,10 +237,10 @@ export function NewDeployment() {
             <div className="flex flex-col gap-2">
               <Label htmlFor="repo">Repository</Label>
               <Select
-                value={repo}
+                value={repo === '' ? null : repo}
                 disabled={repos.isPending}
                 onValueChange={(value) => {
-                  setRepo(value)
+                  setRepo(value ?? '')
                   // The branch belongs to the old repo; drop it and let the
                   // combobox remount (key={repo}) so its filter clears too.
                   setBranch('')
@@ -248,6 +248,7 @@ export function NewDeployment() {
               >
                 <SelectTrigger
                   id="repo"
+                  className="w-full"
                   aria-describedby={noRepos ? 'repo-hint' : undefined}
                 >
                   <SelectValue

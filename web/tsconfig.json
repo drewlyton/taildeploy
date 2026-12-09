@@ -14,7 +14,13 @@
     "isolatedModules": true,
     "verbatimModuleSyntax": true,
     "resolveJsonModule": true,
-    "types": ["vite/client"]
+    "types": ["vite/client", "node"],
+    // TypeScript 7 removed `baseUrl`; `paths` alone is resolved relative to this
+    // file. The alias is duplicated in vite.config.ts's resolve.alias so Vite
+    // and tsc agree.
+    "paths": {
+      "@/*": ["./src/*"]
+    }
   },
   "include": ["src", "vite.config.ts"]
 }

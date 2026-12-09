@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
@@ -11,6 +12,14 @@ import tailwindcss from '@tailwindcss/vite'
 // left behind are harmless and gitignored.
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  // The `@/*` alias must match tsconfig.json's `paths` so the shadcn registry's
+  // imports typecheck and bundle. There is no `baseUrl`: TypeScript 7 removed
+  // it, so both sides resolve `@/` to `web/src` explicitly.
+  resolve: {
+    alias: {
+      '@': fileURLToPath(new URL('./src', import.meta.url)),
+    },
+  },
   build: {
     outDir: '../internal/web/dist',
     emptyOutDir: false,

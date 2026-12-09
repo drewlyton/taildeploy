@@ -181,9 +181,7 @@ function EmptyState() {
           publishes it on your tailnet at its own address.
         </p>
       </div>
-      <Button asChild>
-        <Link to="/new">New deployment</Link>
-      </Button>
+      <Button render={<Link to="/new" />}>New deployment</Button>
     </div>
   )
 }
@@ -200,9 +198,7 @@ export function Deployments() {
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-4">
         <h1 className="text-xl font-semibold tracking-tight">Deployments</h1>
-        <Button asChild>
-          <Link to="/new">New deployment</Link>
-        </Button>
+        <Button render={<Link to="/new" />}>New deployment</Button>
       </div>
 
       {/* Shown above any data that is already on screen: a failed poll must not

@@ -48,11 +48,13 @@ export function UrlField({ url, state }: { url: string; state: State }) {
           {copied ? <CheckIcon /> : <CopyIcon />}
           {copied ? 'Copied' : 'Copy'}
         </Button>
-        <Button asChild variant="outline" size="sm">
-          <a href={url} target="_blank" rel="noreferrer">
-            <ExternalLinkIcon />
-            Open
-          </a>
+        <Button
+          variant="outline"
+          size="sm"
+          render={<a href={url} target="_blank" rel="noreferrer" />}
+        >
+          <ExternalLinkIcon />
+          Open
         </Button>
       </div>
     </div>

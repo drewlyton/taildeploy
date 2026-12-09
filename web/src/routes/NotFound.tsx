@@ -8,8 +8,8 @@ export function NotFound() {
       <p className="mt-2 text-sm text-muted-foreground">
         That page does not exist.
       </p>
-      <Button asChild className="mt-6">
-        <Link to="/">Back to deployments</Link>
+      <Button className="mt-6" render={<Link to="/" />}>
+        Back to deployments
       </Button>
     </div>
   )
