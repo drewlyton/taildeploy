@@ -573,7 +573,10 @@ func (o *Orchestrator) StopExpired(ctx context.Context, name string) error {
 		return nil
 	}
 	o.logf("reconcile: %s: temporary deployment expired %s; stopping", name, rec.ExpiresAt.UTC().Format(time.RFC3339))
-	return o.Down(ctx, name)
+	if err := o.Down(ctx, name); err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	return nil
 }
 
 // Delete tears a deployment down for good: it stops the application and node
