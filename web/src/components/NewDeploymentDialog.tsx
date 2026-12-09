@@ -565,20 +565,14 @@ function NewDeploymentForm({
         </Alert>
       )}
 
-      <div className="flex flex-col gap-3">
-        <p className="text-sm text-muted-foreground">
-          The build runs in the background, so you are taken to the deployment
-          straight away to watch it.
-        </p>
-        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <Button type="button" variant="outline" onClick={onDone}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={submitDisabled}>
-            {create.isPending && <LoaderCircleIcon className="animate-spin" />}
-            Deploy
-          </Button>
-        </div>
+      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <Button type="button" variant="outline" onClick={onDone}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={submitDisabled}>
+          {create.isPending && <LoaderCircleIcon className="animate-spin" />}
+          Deploy
+        </Button>
       </div>
     </form>
   )
