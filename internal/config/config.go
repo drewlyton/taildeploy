@@ -51,6 +51,7 @@ type Config struct {
 	MemoryMax    string
 	CPUQuota     string
 	TasksMax     int
+	GC           GCConfig
 
 	// Defaults holds the computed [defaults.build] and [defaults.run], with
 	// the scalar defaults (run.ports=1 and friends) already applied.
@@ -59,6 +60,28 @@ type Config struct {
 		Run   Run
 	}
 }
+
+// GCConfig is the [gc] section: the release garbage collector's schedule and
+// the free-space floor a build insists on before it starts.
+//
+// The collector deletes a release only when no deployment record and no build
+// in flight refers to it, so a stopped or failed deployment keeps its release
+// for as long as its record exists; nothing here can configure a release away.
+type GCConfig struct {
+	// Enabled runs the collector at startup and on Interval while serving.
+	Enabled bool
+	// Interval is how often the collector runs.
+	Interval time.Duration
+	// MinFree is the free space, in bytes, a build must have before it starts.
+	// A build below it fails at once with a clear error rather than dying
+	// inside the compiler with "no space left on device".
+	MinFree int64
+}
+
+// DefaultGCMinFree is the free-space floor a build insists on when [gc] does
+// not name one: a monorepo build's scratch and the Go build cache it feeds can
+// add a few gigabytes while it runs.
+const DefaultGCMinFree = 1 << 30 // 1 GiB
 
 // fileConfig mirrors the TOML shape. The build defaults decode straight into
 // spec.Build; the run defaults use runFile, which deliberately omits Env so a
@@ -76,7 +99,16 @@ type fileConfig struct {
 	MemoryMax    string       `toml:"memory_max"`
 	CPUQuota     string       `toml:"cpu_quota"`
 	TasksMax     int          `toml:"tasks_max"`
+	GC           gcFile       `toml:"gc"`
 	Defaults     defaultsFile `toml:"defaults"`
+}
+
+// gcFile is the raw [gc] table. Enabled is a pointer so an absent key can
+// default to true, unlike a false one that was written out.
+type gcFile struct {
+	Enabled  *bool  `toml:"enabled"`
+	Interval string `toml:"interval"`
+	MinFree  string `toml:"min_free"`
 }
 
 type defaultsFile struct {
@@ -164,6 +196,25 @@ func Load(path string) (*Config, error) {
 		c.PollInterval = d
 	}
 
+	c.GC = GCConfig{Enabled: true, Interval: time.Hour, MinFree: DefaultGCMinFree}
+	if raw.GC.Enabled != nil {
+		c.GC.Enabled = *raw.GC.Enabled
+	}
+	if raw.GC.Interval != "" {
+		d, err := time.ParseDuration(raw.GC.Interval)
+		if err != nil {
+			return nil, fmt.Errorf("gc.interval: invalid duration %q: %w", raw.GC.Interval, err)
+		}
+		c.GC.Interval = d
+	}
+	if raw.GC.MinFree != "" {
+		n, err := ParseBytes(raw.GC.MinFree)
+		if err != nil {
+			return nil, fmt.Errorf("gc.min_free: %w", err)
+		}
+		c.GC.MinFree = n
+	}
+
 	// Compute the effective defaults a project inherits. Per-project overrides
 	// live in projects.json and are merged at creation time, not here. run.Ports
 	// defaults to 1 when unset (a zero value is indistinguishable from absent,
@@ -201,5 +252,47 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("auth_key_file: %s: mode %o, want 0600", c.AuthKeyFile, info.Mode().Perm())
 	}
 
+	if c.GC.Interval <= 0 {
+		return errors.New("gc.interval: must be positive")
+	}
+	if c.GC.MinFree < 0 {
+		return errors.New("gc.min_free: must not be negative")
+	}
+
 	return nil
+}
+
+// ParseBytes parses a byte size: a bare integer is bytes, and a suffix of
+// KiB/MiB/GiB/TiB (1024-based) or KB/MB/GB/TB (1000-based) scales it. It is the
+// form [gc] min_free takes.
+func ParseBytes(s string) (int64, error) {
+	raw := strings.TrimSpace(s)
+	if raw == "" {
+		return 0, errors.New("empty size")
+	}
+	upper := strings.ToUpper(raw)
+	units := []struct {
+		suffix string
+		scale  int64
+	}{
+		{"KIB", 1 << 10}, {"MIB", 1 << 20}, {"GIB", 1 << 30}, {"TIB", 1 << 40},
+		{"KB", 1000}, {"MB", 1000 * 1000}, {"GB", 1000 * 1000 * 1000}, {"TB", 1000 * 1000 * 1000 * 1000},
+		{"B", 1},
+	}
+	scale := int64(1)
+	for _, u := range units {
+		if strings.HasSuffix(upper, u.suffix) {
+			scale = u.scale
+			upper = strings.TrimSpace(strings.TrimSuffix(upper, u.suffix))
+			break
+		}
+	}
+	n, err := strconv.ParseInt(upper, 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("invalid size %q", s)
+	}
+	if n < 0 {
+		return 0, fmt.Errorf("invalid size %q: must not be negative", s)
+	}
+	return n * scale, nil
 }

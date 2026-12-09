@@ -123,6 +123,76 @@ auth_key_file = %q
 	if c.Defaults.Run.Ports != 1 {
 		t.Errorf("Defaults.Run.Ports = %d, want default 1", c.Defaults.Run.Ports)
 	}
+	if !c.GC.Enabled {
+		t.Error("GC.Enabled = false, want default true")
+	}
+	if c.GC.Interval != time.Hour {
+		t.Errorf("GC.Interval = %v, want default 1h", c.GC.Interval)
+	}
+	if c.GC.MinFree != DefaultGCMinFree {
+		t.Errorf("GC.MinFree = %d, want default %d", c.GC.MinFree, DefaultGCMinFree)
+	}
+}
+
+func TestLoadGC(t *testing.T) {
+	stateDir := t.TempDir()
+	key := keyFile(t, 0o600)
+	doc := fmt.Sprintf(`
+state_dir     = %q
+auth_key_file = %q
+
+[gc]
+enabled  = false
+interval = "15m"
+min_free = "512MiB"
+`, stateDir, key)
+
+	c := mustLoad(t, doc)
+	if c.GC.Enabled {
+		t.Error("GC.Enabled = true, want false")
+	}
+	if c.GC.Interval != 15*time.Minute {
+		t.Errorf("GC.Interval = %v, want 15m", c.GC.Interval)
+	}
+	if c.GC.MinFree != 512<<20 {
+		t.Errorf("GC.MinFree = %d, want %d", c.GC.MinFree, 512<<20)
+	}
+}
+
+func TestParseBytes(t *testing.T) {
+	tests := []struct {
+		in      string
+		want    int64
+		wantErr bool
+	}{
+		{"1024", 1024, false},
+		{"0", 0, false},
+		{"1KiB", 1024, false},
+		{"1kib", 1024, false},
+		{"512MiB", 512 << 20, false},
+		{"2GiB", 2 << 30, false},
+		{"1KB", 1000, false},
+		{"5GB", 5 * 1000 * 1000 * 1000, false},
+		{"10B", 10, false},
+		{" ", 0, true},
+		{"abc", 0, true},
+		{"-1", 0, true},
+		{"1XB", 0, true},
+	}
+	for _, tt := range tests {
+		got, err := ParseBytes(tt.in)
+		if tt.wantErr {
+			if err == nil {
+				t.Errorf("ParseBytes(%q) = %d, want error", tt.in, got)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("ParseBytes(%q): %v", tt.in, err)
+		} else if got != tt.want {
+			t.Errorf("ParseBytes(%q) = %d, want %d", tt.in, got, tt.want)
+		}
+	}
 }
 
 // TestLoadRejectsUnknownKeys pins the strict parse: a leftover [[project]] table or
@@ -245,6 +315,7 @@ func TestValidateErrors(t *testing.T) {
 		return &Config{
 			StateDir:    t.TempDir(),
 			AuthKeyFile: keyFile(t, 0o600),
+			GC:          GCConfig{Enabled: true, Interval: time.Hour},
 			Defaults: struct {
 				Build Build
 				Run   Run
@@ -276,6 +347,16 @@ func TestValidateErrors(t *testing.T) {
 			"auth_key_file wrong mode",
 			func(t *testing.T, c *Config) { c.AuthKeyFile = keyFile(t, 0o644) },
 			"0600",
+		},
+		{
+			"non-positive gc.interval",
+			func(_ *testing.T, c *Config) { c.GC.Interval = 0 },
+			"gc.interval",
+		},
+		{
+			"negative gc.min_free",
+			func(_ *testing.T, c *Config) { c.GC.MinFree = -1 },
+			"gc.min_free",
 		},
 	}
 

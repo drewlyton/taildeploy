@@ -16,6 +16,18 @@ tag           = "tag:preview"
 poll_interval = "30s"
 
 # ---------------------------------------------------------------------------
+# Release garbage collection. A release is deleted only when no deployment
+# record and no build in flight refers to it, so a stopped or failed deployment
+# keeps its release for as long as its record exists. A build refuses to start
+# below min_free, rather than dying inside the compiler with "no space left on
+# device".
+
+[gc]
+enabled  = true
+interval = "1h"
+min_free = "1GiB" # bare bytes, or KiB/MiB/GiB/TiB (1024) or KB/MB/GB/TB (1000)
+
+# ---------------------------------------------------------------------------
 # Defaults every repository inherits unless its repos.json entry overrides them.
 
 [defaults.build]
