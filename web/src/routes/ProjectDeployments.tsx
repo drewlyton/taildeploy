@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, createRoute } from '@tanstack/react-router'
 import { SettingsIcon } from 'lucide-react'
 import { useDeployments } from '../api/queries'
@@ -8,6 +8,7 @@ import {
   DeploymentCardsSkeleton,
   byNewest,
 } from '../components/DeploymentCards'
+import { NewDeploymentDialog } from '../components/NewDeploymentDialog'
 import { Alert, AlertDescription, AlertTitle } from '../components/ui/alert'
 import { Button, buttonVariants } from '../components/ui/button'
 import { rootRoute } from './__root'
@@ -25,6 +26,10 @@ import { rootRoute } from './__root'
 export function ProjectDeployments() {
   const { name } = projectDeploymentsRoute.useParams()
   const query = useDeployments()
+
+  // The create form is a dialog now, not a route; opening it from here
+  // preselects this project.
+  const [newOpen, setNewOpen] = useState(false)
 
   const rows = useMemo(
     () => [...(query.data ?? [])].filter((d) => d.project === name).sort(byNewest),
@@ -78,13 +83,19 @@ export function ProjectDeployments() {
       {query.isPending ? (
         <DeploymentCardsSkeleton />
       ) : isEmpty ? (
-        <EmptyState project={name} />
+        <EmptyState project={name} onNew={() => setNewOpen(true)} />
       ) : hasData ? (
         <DeploymentCardGrid
           deployments={rows}
           label={`Deployments for ${name}, newest first`}
         />
       ) : null}
+
+      <NewDeploymentDialog
+        open={newOpen}
+        onOpenChange={setNewOpen}
+        project={name}
+      />
     </div>
   )
 }
@@ -92,7 +103,7 @@ export function ProjectDeployments() {
 /** An empty project screen still has a next step: a deployment from this
  * project. The create form is opened with the project preselected, so the
  * screen's own action does the selection for the user. */
-function EmptyState({ project }: { project: string }) {
+function EmptyState({ project, onNew }: { project: string; onNew: () => void }) {
   return (
     <div className="flex flex-col items-center gap-5 rounded-xl border border-dashed border-border bg-card px-6 py-16 text-center">
       <div className="max-w-md space-y-1">
@@ -102,9 +113,9 @@ function EmptyState({ project }: { project: string }) {
           Create one and it will appear here.
         </p>
       </div>
-      <Link to="/new" search={{ project }} className={buttonVariants()}>
+      <Button type="button" onClick={onNew}>
         New deployment
-      </Link>
+      </Button>
     </div>
   )
 }

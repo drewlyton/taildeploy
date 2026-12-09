@@ -1,7 +1,7 @@
 import { createRouter } from '@tanstack/react-router'
 import { rootRoute } from './routes/__root'
 import { deploymentsRedirectRoute, indexRoute } from './routes/Deployments'
-import { newRoute } from './routes/NewDeployment'
+import { newRedirectRoute } from './routes/NewDeploymentRedirect'
 import { deploymentRoute } from './routes/DeploymentDetail'
 import { projectsRoute } from './routes/Projects'
 import { projectNewRoute } from './routes/ProjectNew'
@@ -19,7 +19,8 @@ import { NotFound } from './routes/NotFound'
  * static segment outranks the dynamic one, so a project literally named "new"
  * cannot be viewed or edited. That is accepted and recorded in docs/06-ui.md.
  * The home route (`/`) is the deployments list; `/deployments` was that list's
- * URL before the move, so it redirects rather than 404s.
+ * URL before the move and `/new` was the create form's before it became a
+ * dialog, so both redirect to `/` rather than 404.
  *
  * Deep links survive a reload because the Go server falls back to index.html
  * for any non-asset path (internal/web/web.go), which is what a history-based
@@ -27,7 +28,7 @@ import { NotFound } from './routes/NotFound'
  */
 const routeTree = rootRoute.addChildren([
   indexRoute,
-  newRoute,
+  newRedirectRoute,
   deploymentsRedirectRoute,
   deploymentRoute,
   projectsRoute,

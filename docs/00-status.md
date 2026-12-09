@@ -231,6 +231,14 @@ to projects" link at `/projects`. See [06-ui.md](06-ui.md) and
 [09-decisions.md](09-decisions.md) ("Deployments is the home route; the project
 list moves back to `/projects`").
 
+**The create-deployment form is a modal — done.** **New deployment**, on the
+Deployments screen and on a project's empty state, opens a dialog
+(`components/NewDeploymentDialog.tsx`) instead of navigating to `/new`, which
+now redirects to `/`. The dialog takes the project to preselect as a prop, so
+the form no longer carries a search parameter. See [06-ui.md](06-ui.md) and
+[09-decisions.md](09-decisions.md) ("The create-deployment form is a modal, not
+a route").
+
 ## Done
 
 | Thing | State |

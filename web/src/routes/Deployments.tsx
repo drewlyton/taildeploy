@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Link, createRoute, redirect } from '@tanstack/react-router'
+import { createRoute, redirect } from '@tanstack/react-router'
 import Fuse from 'fuse.js'
 import { SearchIcon, PlusIcon } from 'lucide-react'
 import type { Deployment } from '../api/types'
@@ -10,8 +10,9 @@ import {
   DeploymentCardsSkeleton,
   byNewest,
 } from '../components/DeploymentCards'
+import { NewDeploymentDialog } from '../components/NewDeploymentDialog'
 import { Alert, AlertDescription, AlertTitle } from '../components/ui/alert'
-import { Button, buttonVariants } from '../components/ui/button'
+import { Button } from '../components/ui/button'
 import { Input } from '../components/ui/input'
 import {
   Select,
@@ -54,6 +55,10 @@ export function Deployments() {
   const [search, setSearch] = useState('')
   const [project, setProject] = useState<string | null>(null)
 
+  // Whether the create-deployment modal is open. The form is a dialog now, not
+  // a route, so the screen that offers the button owns the open state.
+  const [newOpen, setNewOpen] = useState(false)
+
   // The filter offers only the projects that actually have deployments: a
   // project with nothing deployed would be a filter that can only empty the
   // list, and the deployment is the object the screen is about.
@@ -93,13 +98,12 @@ export function Deployments() {
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-4">
         <h1 className="text-xl font-semibold tracking-tight">Deployments</h1>
-        {/* A link that looks like a button. Base UI's Button would apply
-            role="button" to the anchor and take the link role away from it, so
-            the anchor carries the button's classes instead. */}
-        <Link to="/new" className={buttonVariants()}>
+        {/* The one primary action: it opens the create modal rather than
+            navigating, so it is a real button. */}
+        <Button type="button" onClick={() => setNewOpen(true)}>
           <PlusIcon />
           New deployment
-        </Link>
+        </Button>
       </div>
 
       {/* Project filter on the left, search filling the rest. On a narrow
@@ -171,18 +175,20 @@ export function Deployments() {
       {query.isPending ? (
         <DeploymentCardsSkeleton />
       ) : isEmpty ? (
-        <EmptyState />
+        <EmptyState onNew={() => setNewOpen(true)} />
       ) : noMatches ? (
         <NoMatches onClear={clearFilters} />
       ) : hasData ? (
         <DeploymentCardGrid deployments={rows} />
       ) : null}
+
+      <NewDeploymentDialog open={newOpen} onOpenChange={setNewOpen} />
     </div>
   )
 }
 
 /** An empty list communicates nothing, so the empty state explains the tool. */
-function EmptyState() {
+function EmptyState({ onNew }: { onNew: () => void }) {
   return (
     <div className="flex flex-col items-center gap-5 rounded-xl border border-dashed border-border bg-card px-6 py-16 text-center">
       <div className="max-w-md space-y-1">
@@ -192,10 +198,10 @@ function EmptyState() {
           publishes it on your tailnet at its own address.
         </p>
       </div>
-      <Link to="/new" className={buttonVariants()}>
+      <Button type="button" onClick={onNew}>
         <PlusIcon />
         New deployment
-      </Link>
+      </Button>
     </div>
   )
 }

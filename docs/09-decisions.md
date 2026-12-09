@@ -310,6 +310,32 @@ does not light on `/d/$name`; each project entry still opts into `fuzzy`.
 
 ---
 
+## The create-deployment form is a modal, not a route
+
+**Decision.** The **New deployment** form is a dialog
+(`components/NewDeploymentDialog.tsx`), opened by the Deployments screen's own
+primary button and by a project screen's empty-state button (which passes the
+project to preselect). `/new` is no longer a screen; it redirects to `/`. The
+project create form stays a route (`/projects/new`), because it is reached from
+the Projects list and is an ordinary destination.
+
+**Why.** Creating a deployment is a step taken *from* the deployments list — the
+screen whose subject is deployments — not a place to navigate away to. As a
+modal it keeps the list in view behind it, the new row appears there when the
+dialog closes, and the form no longer needs a URL, a search parameter, or a
+route to carry the preselected project: a prop does. The sidebar's **New
+deployment** entry was already removed in favor of the button, so nothing was
+left that wanted a route.
+
+**Cost.** The Deployments and project screens each own an `open` piece of state
+and render the dialog. Base UI unmounts the popup when it closes, which is what
+makes every open start from a clean form. `/new` redirects to `/` so the URL
+that was live still lands somewhere. The dialog is wider than the registry's
+default (`sm:max-w-2xl`) and scrolls within `max-h-[85vh]`, because the form is
+long.
+
+---
+
 ## Client-side search and filtering with fuse.js
 
 **Decision.** The deployments screen filters by project with a `Select` on the

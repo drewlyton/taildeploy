@@ -171,8 +171,8 @@ application there, so most of the time you never touch the CLI.
   deployment name and branch, and a **New deployment** button.
 - **Projects** lists the projects; each one opens its own screen of that
   project's deployments, with **Configure** leading to the project editor.
-- **New deployment**, from the Deployments screen or a project's screen, lets
-  you pick a project and a branch (searchable across all remote heads),
+- **New deployment**, from the Deployments screen or a project's screen, opens
+  a dialog to pick a project and a branch (searchable across all remote heads),
   override the build and run commands and the environment, set a name, and
   choose whether the node is ephemeral or the deployment is temporary.
 - **Deployment detail** shows build and application logs, and the actions:
