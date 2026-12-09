@@ -31,6 +31,7 @@ import (
 
 	"github.com/drewlyton/taildeploy/internal/build"
 	"github.com/drewlyton/taildeploy/internal/config"
+	"github.com/drewlyton/taildeploy/internal/fsutil"
 	"github.com/drewlyton/taildeploy/internal/gc"
 	"github.com/drewlyton/taildeploy/internal/git"
 	"github.com/drewlyton/taildeploy/internal/naming"
@@ -267,6 +268,13 @@ func (o *Orchestrator) up(ctx context.Context, project projects.Project, ref, na
 	// untouched.
 	marker := build.Exists(o.buildsDir, project.Name, commit)
 	if !marker || req.forceBuild {
+		// Refuse to start a build that cannot finish for want of disk: give the
+		// collector a chance to reclaim, then fail with a clear error if space
+		// is still short, rather than let a compiler die with "no space left on
+		// device" partway through and leave a half-written release.
+		if err := o.ensureFreeSpace(ctx); err != nil {
+			return store.Deployment{}, o.markFailed(ctx, name, project, ref, commit, nil, existing != nil, err)
+		}
 		o.logf("reconcile: %s: building %s@%s", name, project.Name, commit)
 		// Pin the release against a garbage sweep for the whole operation. It
 		// is unreferenced from the moment the build writes .built until
@@ -663,6 +671,34 @@ func (o *Orchestrator) SweepReleases(ctx context.Context) (gc.Result, error) {
 		Building: o.isBuilding,
 	}
 	return gc.Sweep(o.buildsDir, filepath.Join(o.cfg.StateDir, "trash"), refs, o.logf)
+}
+
+// ensureFreeSpace reports an error when the state filesystem has less than
+// gc.min_free free, after giving the collector one chance to reclaim space. A
+// zero min_free disables the check, and a filesystem whose free space cannot be
+// measured is allowed through — neither may block every build.
+func (o *Orchestrator) ensureFreeSpace(ctx context.Context) error {
+	min := o.cfg.GC.MinFree
+	if min <= 0 {
+		return nil
+	}
+	free, err := fsutil.FreeBytes(o.cfg.StateDir)
+	if err != nil {
+		o.logf("reconcile: free-space check skipped: %v", err)
+		return nil
+	}
+	if free >= min {
+		return nil
+	}
+	o.logf("reconcile: %s free, below gc.min_free %s; sweeping releases first", gc.HumanBytes(free), gc.HumanBytes(min))
+	if _, err := o.SweepReleases(ctx); err != nil {
+		o.logf("reconcile: sweep before build: %v", err)
+	}
+	free, err = fsutil.FreeBytes(o.cfg.StateDir)
+	if err != nil || free >= min {
+		return nil
+	}
+	return fmt.Errorf("insufficient disk: %s free on %s, need %s (gc.min_free)", gc.HumanBytes(free), o.cfg.StateDir, gc.HumanBytes(min))
 }
 
 // reserveRelease records that a build for <project>/<commit> is in flight, so a

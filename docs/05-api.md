@@ -27,7 +27,7 @@ Base path `/api`. All responses are `application/json` unless noted.
 | `DELETE` | `/api/deployments/{name}` | Stop and remove, including state |
 | `GET` | `/api/deployments/{name}/logs` | Log lines, optionally streaming |
 | `GET` | `/api/events` | Server-sent events for state changes |
-| `GET` | `/api/health` | Liveness, for the daemon itself |
+| `GET` | `/api/health` | Liveness, for the daemon itself, plus `disk_free_bytes` on the state filesystem |
 
 ## The deployment object
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"os"
 	"os/exec"
@@ -1964,6 +1965,38 @@ func TestFailedBuildKeepsReleaseInRecord(t *testing.T) {
 	}
 	if rec.Release != first.Release {
 		t.Errorf("Release = %q, want %q (the release still running)", rec.Release, first.Release)
+	}
+}
+
+// TestBuildRefusedBelowMinFree pins the free-space guard: a build refuses to
+// start when the state filesystem has less than gc.min_free free, and the
+// deployment is marked failed rather than a compiler dying partway through.
+func TestBuildRefusedBelowMinFree(t *testing.T) {
+	gitAvailable(t)
+	ctx := context.Background()
+
+	stateDir := t.TempDir()
+	repoURL := newSourceRepo(t, t.TempDir())
+	cfg := &config.Config{StateDir: stateDir}
+	cfg.GC.MinFree = math.MaxInt64 // no filesystem can satisfy this
+	u := newFakeUnits()
+	defer u.closeAll()
+	o, st, _ := newTestOrchestrator(t, cfg, u, &fakeNodes{}, processProject(repoURL))
+
+	_, err := o.Up(ctx, "app", "main", "")
+	if err == nil || !strings.Contains(err.Error(), "insufficient disk") {
+		t.Fatalf("Up error = %v, want an insufficient-disk error", err)
+	}
+	rec, gerr := st.Get("app-main")
+	if gerr != nil {
+		t.Fatal(gerr)
+	}
+	if rec.State != store.StateFailed {
+		t.Errorf("state = %q, want failed", rec.State)
+	}
+	// The build never ran, so no release directory was created.
+	if entries, _ := os.ReadDir(filepath.Join(stateDir, "builds")); len(entries) != 0 {
+		t.Errorf("builds dir has %d entries, want none: the build must not have started", len(entries))
 	}
 }
 
