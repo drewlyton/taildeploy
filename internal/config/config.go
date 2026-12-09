@@ -1,8 +1,9 @@
 // Package config loads and validates the taildeploy TOML configuration.
 //
 // The TOML file is host and operator configuration only: where state lives,
-// what the daemon listens on, how it registers nodes, and the default build and
-// run scripts every project inherits. The project list — the names, clone
+// what the daemon listens on, how it registers nodes, and the host-wide run
+// scalars (ports, health) every project inherits. A build or run *command* has
+// no host default: it belongs to the project. The project list — the names, clone
 // URLs, and per-project overrides a create request resolves against — is daemon
 // data, not config, and lives in <state_dir>/projects.json (internal/projects).
 //
@@ -25,16 +26,10 @@ import (
 	"github.com/drewlyton/taildeploy/internal/spec"
 )
 
-// Build describes how a project's source becomes a release. It is an alias for
-// spec.Build so the config, the deployment record, and the reconciler all speak
-// the same shape. Command and Before are argv arrays, never shell strings, so a
-// genuine shell must be named explicitly.
-type Build = spec.Build
-
-// Run describes how a release runs. It is an alias for spec.Run. Command is an
-// argv array, never a shell string. Ports is how many consecutive ports to
-// allocate; the first is PORT0 and the node fronts it. Health is an optional
-// readiness path.
+// Run describes how a release runs. It is an alias for spec.Run. Ports is how
+// many consecutive ports to allocate; the first is PORT0 and the node fronts
+// it. Health is an optional readiness path. There is no host default for
+// Command: a project declares its own run script.
 type Run = spec.Run
 
 // Config is a fully parsed and validated configuration.
@@ -52,18 +47,18 @@ type Config struct {
 	CPUQuota     string
 	TasksMax     int
 
-	// Defaults holds the computed [defaults.build] and [defaults.run], with
-	// the scalar defaults (run.ports=1 and friends) already applied.
+	// Defaults holds the computed [defaults.run]: the host-wide run scalars
+	// every project inherits, with run.ports=1 already applied. Commands have
+	// no host default.
 	Defaults struct {
-		Build Build
-		Run   Run
+		Run Run
 	}
 }
 
-// fileConfig mirrors the TOML shape. The build defaults decode straight into
-// spec.Build; the run defaults use runFile, which deliberately omits Env so a
-// `[defaults.run] env` table is an unknown key (declared env is a project or
-// request concept, not a host default).
+// fileConfig mirrors the TOML shape. The defaults use runFile, which
+// deliberately omits a command and Env: a build or run command belongs to the
+// project, and declared env is a project or request concept, not a host
+// default, so declaring either is an unknown key.
 type fileConfig struct {
 	StateDir     string       `toml:"state_dir"`
 	Listen       string       `toml:"listen"`
@@ -79,17 +74,19 @@ type fileConfig struct {
 	Defaults     defaultsFile `toml:"defaults"`
 }
 
+// defaultsFile is the `[defaults]` table: the host-wide values every project
+// inherits. Only run scalars are host-level, so `[defaults.build]` is an
+// unknown key.
 type defaultsFile struct {
-	Build spec.Build `toml:"build"`
-	Run   runFile    `toml:"run"`
+	Run runFile `toml:"run"`
 }
 
-// runFile is the `[defaults.run]` table without Env: a host-wide env default
-// is not part of the config, so declaring one is rejected as an unknown key.
+// runFile is the `[defaults.run]` table without a command or Env: a host-wide
+// command or env default is not part of the config, so declaring one is
+// rejected as an unknown key.
 type runFile struct {
-	Command []string `toml:"command"`
-	Ports   int      `toml:"ports"`
-	Health  string   `toml:"health"`
+	Ports  int    `toml:"ports"`
+	Health string `toml:"health"`
 }
 
 // Load parses path, applies the scalar defaults to the effective
@@ -164,12 +161,12 @@ func Load(path string) (*Config, error) {
 		c.PollInterval = d
 	}
 
-	// Compute the effective defaults a project inherits. Per-project overrides
-	// live in projects.json and are merged at creation time, not here. run.Ports
-	// defaults to 1 when unset (a zero value is indistinguishable from absent,
-	// and a block cannot be smaller than one port).
-	c.Defaults.Build = raw.Defaults.Build
-	c.Defaults.Run = Run{Command: raw.Defaults.Run.Command, Ports: raw.Defaults.Run.Ports, Health: raw.Defaults.Run.Health}
+	// Compute the effective host defaults a project inherits: the run scalars
+	// only. The build and run commands live in projects.json and are merged at
+	// creation time, not here. run.Ports defaults to 1 when unset (a zero value
+	// is indistinguishable from absent, and a block cannot be smaller than one
+	// port).
+	c.Defaults.Run = Run{Ports: raw.Defaults.Run.Ports, Health: raw.Defaults.Run.Health}
 	if c.Defaults.Run.Ports == 0 {
 		c.Defaults.Run.Ports = 1
 	}

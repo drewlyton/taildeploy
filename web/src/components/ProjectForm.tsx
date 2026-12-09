@@ -203,7 +203,13 @@ export function ProjectForm(props: Props) {
   const trimmedName = name.trim()
   const nameErr = props.mode === 'create' ? projectNameError(trimmedName) : undefined
   const urlErr = url.trim() === '' ? 'A source URL is required.' : undefined
-  const startErr = runCommandError(startCommand.value)
+  // A project must declare its run script: there is no host default to fall
+  // back to, so an empty start command is an error rather than "leave it to the
+  // host".
+  const startErr =
+    startCommand.value === undefined
+      ? 'A start command is required.'
+      : runCommandError(startCommand.value)
   const portsErr = portsError(portsInput)
   // The lifetime is read only when the project says it is temporary; the
   // constant for temporary is off, so "inherit" never shows the field. An
@@ -415,7 +421,7 @@ export function ProjectForm(props: Props) {
                   of commands.
                 </>
               }
-              empty="Left empty, the host default is used."
+              note="Left empty, no step runs first."
             />
             <ArgvCaveat
               id="build-before-caveat"
@@ -442,7 +448,7 @@ export function ProjectForm(props: Props) {
             <BuildCommandHelp
               id="build-command-hint"
               subject="build command"
-              empty="Left empty, the host default is used."
+              note="Left empty, no build step runs."
             />
             <ArgvCaveat id="build-command-caveat" field={buildCommand} />
           </div>
@@ -468,7 +474,7 @@ export function ProjectForm(props: Props) {
             <RunCommandHelp
               id="start-hint"
               subject="start command"
-              empty="Left empty, the host default is used."
+              note="Required. The one process systemd starts."
             />
             {shownStartErr !== undefined && (
               <FieldError id="start-error">{shownStartErr}</FieldError>

@@ -366,19 +366,19 @@ func TestValidateCommand(t *testing.T) {
 	}
 }
 
-// TestValidateRunOverrides pins the project-write check: a project that declares no
-// run block, or an empty command, is valid because it inherits the host
-// default, while a declared relative command or an env entry systemd cannot
-// carry is refused with the same sentinel a create uses. It is what lets the
-// API reject an unrunnable project when it is written rather than at every create.
-func TestValidateRunOverrides(t *testing.T) {
+// TestValidateRun pins the project-write check: a project must declare a run
+// command, because there is no host default to fall back to, while a relative
+// first argument or an env entry systemd cannot carry is refused with the same
+// sentinel a create uses. It is what lets the API reject an unrunnable project
+// when it is written rather than at every create.
+func TestValidateRun(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		run     *spec.Run
 		wantErr error
 	}{
-		{"nil override inherits the default", nil, nil},
-		{"empty override inherits the default", &spec.Run{}, nil},
+		{"no run block", nil, ErrNoCommand},
+		{"empty command", &spec.Run{}, ErrNoCommand},
 		{"a valid command", &spec.Run{Command: []string{"go", "run", "."}, Ports: 1}, nil},
 		{"a release placeholder", &spec.Run{Command: []string{"${RELEASE}/app"}}, nil},
 		{
@@ -390,20 +390,21 @@ func TestValidateRunOverrides(t *testing.T) {
 			ErrInvalidEnv,
 		},
 		{
-			"env value with a control character", &spec.Run{Env: map[string]string{"A": "x\x00y"}},
+			"env value with a control character",
+			&spec.Run{Command: []string{"go"}, Env: map[string]string{"A": "x\x00y"}},
 			ErrInvalidEnv,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			err := ValidateRunOverrides(tc.run)
+			err := ValidateRun(tc.run)
 			if tc.wantErr == nil {
 				if err != nil {
-					t.Fatalf("ValidateRunOverrides(%+v) = %v, want nil", tc.run, err)
+					t.Fatalf("ValidateRun(%+v) = %v, want nil", tc.run, err)
 				}
 				return
 			}
 			if !errors.Is(err, tc.wantErr) {
-				t.Fatalf("ValidateRunOverrides(%+v) = %v, want %v", tc.run, err, tc.wantErr)
+				t.Fatalf("ValidateRun(%+v) = %v, want %v", tc.run, err, tc.wantErr)
 			}
 		})
 	}
@@ -464,24 +465,21 @@ func TestCreateRejectsOccupiedNameWithoutTouchingPorts(t *testing.T) {
 	}
 }
 
-// TestCreateLayersHostDefaultsProjectOverridesAndRequest pins the three-layer
-// resolution: the request wins, then the project's projects.json overrides, then the
-// host [defaults.*].
-func TestCreateLayersHostDefaultsProjectOverridesAndRequest(t *testing.T) {
+// TestCreateLayersProjectAndRequest pins the two-layer resolution for commands —
+// the request wins, then the project's from projects.json — with the host's run
+// scalars (the port count) under both.
+func TestCreateLayersProjectAndRequest(t *testing.T) {
 	gitAvailable(t)
 	ctx := context.Background()
 
 	repoURL := newSourceRepo(t)
 	project := projects.Project{
-		Name: "app",
-		URL:  repoURL,
-		// Overrides the host default build and run command; inherits the
-		// host default port count because it sets none.
+		Name:  "app",
+		URL:   repoURL,
 		Build: &spec.Build{Command: []string{"project-build"}},
 		Run:   &spec.Run{Command: []string{"project-run"}},
 	}
 	tc := newService(t, []projects.Project{project})
-	tc.cfg.Defaults.Build = spec.Build{Command: []string{"host-build"}}
 	tc.cfg.Defaults.Run = spec.Run{Ports: 2}
 
 	rec, err := tc.svc.Create(ctx, Request{Project: "app"})
@@ -489,10 +487,10 @@ func TestCreateLayersHostDefaultsProjectOverridesAndRequest(t *testing.T) {
 		t.Fatalf("Create: %v", err)
 	}
 	if !reflect.DeepEqual(rec.Build.Command, []string{"project-build"}) {
-		t.Errorf("Build.Command = %v, want the project's override", rec.Build.Command)
+		t.Errorf("Build.Command = %v, want the project's", rec.Build.Command)
 	}
 	if !reflect.DeepEqual(rec.Run.Command, []string{"project-run"}) {
-		t.Errorf("Run.Command = %v, want the project's override", rec.Run.Command)
+		t.Errorf("Run.Command = %v, want the project's", rec.Run.Command)
 	}
 	if rec.Run.Ports != 2 {
 		t.Errorf("Run.Ports = %d, want the host default 2", rec.Run.Ports)
@@ -507,9 +505,9 @@ func TestCreateLayersHostDefaultsProjectOverridesAndRequest(t *testing.T) {
 		t.Fatalf("Create(request override): %v", err)
 	}
 	if !reflect.DeepEqual(rec.Build.Command, []string{"project-build"}) {
-		t.Errorf("Build.Command = %v, want the project's override (request did not set one)", rec.Build.Command)
+		t.Errorf("Build.Command = %v, want the project's (request did not set one)", rec.Build.Command)
 	}
 	if !reflect.DeepEqual(rec.Run.Command, []string{"req-run"}) {
-		t.Errorf("Run.Command = %v, want the request's override", rec.Run.Command)
+		t.Errorf("Run.Command = %v, want the request's", rec.Run.Command)
 	}
 }

@@ -56,8 +56,9 @@ Base path `/api`. All responses are `application/json` unless noted.
 ```
 
 - `build` and `run` are the effective scripts for this deployment: the create
-  request's, falling back to the project's overrides in `projects.json`, then the host
-  `[defaults.*]`. They are persisted in the record, and a redeploy reads them
+  request's, falling back to the project's in `projects.json`. There is no host
+  command default — `[defaults.run]` supplies only the port count and health
+  path. They are persisted in the record, and a redeploy reads them
   back — the record, not the config, is what runs. Both commands are argv
   arrays, never shell strings. The release is the kept checkout; there is no
   separate artifact path, but `run.command` may name the release root with
@@ -122,9 +123,9 @@ POST /api/deployments
   project's `ttl_days` and then to `7` when neither is set; a negative value is a
   `422`. `expires_at` is computed by the server and returned. `ttl_days` is
   ignored when `temporary` is false.
-- `build` and `run` override the project's overrides in `projects.json`, which in
-  turn override the host `[defaults.*]`; an omitted field falls back. `run.env`
-  is merged key by key. The effective `run.command` must be non-empty — a
+- `build` and `run` override the project's in `projects.json`; an omitted field
+  falls back. There is no host command default. `run.env` is merged key by key.
+  The effective `run.command` must be non-empty — a
   deployment is a process on a local port — or the request is a `422`. A
   non-empty command whose first argument is a relative path (a `/` that is not
   absolute: `..`, `x/y`) is also a `422`: systemd resolves the first token as an
@@ -216,10 +217,10 @@ The entry shape on the wire:
 }
 ```
 
-`build` and `run` are omitted when the project declares no override, so a client can
-tell "no override" from "an override with an empty command". A field left out
-of a block falls back to the host `[defaults.*]`, exactly as a project entry with no
-override does. `ephemeral`, `temporary`, and `ttl_days` are the deployment
+`build` and `run` are omitted when the project declares none, so a client can
+tell "not set" from "set to an empty value". There is no host command default:
+`run` must carry a `command` to be deployable, and an absent `build` means no
+build step. `ephemeral`, `temporary`, and `ttl_days` are the deployment
 lifecycle defaults a create from this project inherits; each is omitted when
 undeclared, so "inherit the constant" stays distinct from an explicit `false`,
 and a create request overrides any of them. The lifecycle resolution is in
@@ -227,13 +228,14 @@ and a create request overrides any of them. The lifecycle resolution is in
 
 ### `POST /api/projects`
 
-Add one entry. `name` and `url` are required; `build` and `run` are optional
-overrides. Answers `201` with the entry.
+Add one entry. `name` and `url` are required; `build` is optional and `run` must
+carry a `command`. Answers `201` with the entry.
 
 - A duplicate `name` is a `409`.
-- A missing or unusable `name`, a missing `url`, a negative `ttl_days`, or a
-  `run` systemd could not carry — a relative first argument, an illegal
-  `run.env` key or value — is a `422`. These are the create path's rules applied
+- A missing or unusable `name`, a missing `url`, a negative `ttl_days`, a `run`
+  with no `command`, or a `run` systemd could not carry — a relative first
+  argument, an illegal `run.env` key or value — is a `422`. These are the create
+  path's rules applied
   at write time, so a project that could never produce a runnable deployment is
   refused here rather than failing every create for it.
 - The URL is **not fetched**. A write does not depend on the remote being
@@ -248,11 +250,12 @@ this endpoint.
 ### `PUT /api/projects/{project}`
 
 Replace the entry, preserving its position in the list. It is a whole-entry
-write: an omitted `build`, `run`, `ephemeral`, `temporary`, or `ttl_days` clears
-that override, so the object a client
-read back with `GET` round-trips. A `name` in the body must be absent or equal to
-the path — an edit cannot rename — and is a `422` otherwise. An unknown name is a
-`404`, a missing `url` is a `422`. Answers `200` with the entry.
+write: an omitted `build`, `ephemeral`, `temporary`, or `ttl_days` clears that
+field, so the object a client read back with `GET` round-trips. `run` is
+required and must carry a `command`, so it always travels. A `name` in the body
+must be absent or equal to the path — an edit cannot rename — and is a `422`
+otherwise. An unknown name is a `404`, a missing `url` or `run.command` is a
+`422`. Answers `200` with the entry.
 
 ### `DELETE /api/projects/{project}`
 

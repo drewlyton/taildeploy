@@ -1,7 +1,8 @@
 // Package projects persists the operator's project list.
 //
-// A project is a name, a clone URL (its source), and optional build/run
-// overrides. The list lives in one JSON file, <state_dir>/projects.json, owned
+// A project is a name, a clone URL (its source), and the build and run that
+// make that source deployable. The list lives in one JSON file,
+// <state_dir>/projects.json, owned
 // by the daemon: the TOML config carries host settings only. A project is added,
 // replaced, or removed by the CLI (`taildeploy project add|ls|rm`) and by the
 // daemon's own API (`POST`/`PUT`/`DELETE /api/projects`), which is what lets a
@@ -41,9 +42,11 @@ var ErrInvalid = errors.New("invalid project")
 
 // Project is one entry in projects.json.
 //
-// URL is the clone URL (the project's source). Build and Run are optional
-// overrides for the host's [defaults.build]/[defaults.run]; a field left unset
-// inherits the default, and a create request may override either in turn.
+// URL is the clone URL (the project's source). Build describes how the source
+// becomes a release and is optional: a project with no build command has no
+// build step. Run describes how the release runs and must carry a command for
+// the project to be deployable — there is no host default, and the API refuses
+// a project without one. A create request may override either in turn.
 //
 // Ephemeral, Temporary, and TTLDays are the lifecycle defaults a deployment
 // created from this project inherits, layered under the create request. A nil
@@ -79,17 +82,21 @@ func (r Project) Validate() error {
 	return nil
 }
 
-// EffectiveBuild layers the project's build overrides onto a host default.
-func (r Project) EffectiveBuild(base spec.Build) spec.Build {
+// EffectiveBuild returns the project's build. There is no host default, so a
+// project that declares none has none: a checkout with no build command still
+// "builds".
+func (r Project) EffectiveBuild() spec.Build {
 	if r.Build == nil {
-		return base
+		return spec.Build{}
 	}
-	return spec.MergeBuild(base, *r.Build)
+	return *r.Build
 }
 
-// EffectiveRun layers the project's run overrides onto a host default. env is
-// merged key by key: the project's entries win over the default's, and an
-// undeclared key is inherited.
+// EffectiveRun layers the project's run over the host's run scalars.
+// [defaults.run] supplies only the port count and health path, so the base's
+// command is never set; the project's or a create request's is the only source.
+// env is merged key by key: the project's entries win over the default's, and
+// an undeclared key is inherited.
 func (r Project) EffectiveRun(base spec.Run) spec.Run {
 	if r.Run == nil {
 		return base
@@ -178,9 +185,9 @@ func (s *Store) Add(r Project) error {
 
 // Update replaces the entry named r.Name in place, preserving its position in
 // the file, and refuses an invalid entry. It is the whole-entry write behind
-// PUT: an entry's build/run overrides are replaced, not merged, so omitted
-// fields inherit the host default exactly as they do for a project that never
-// declared them. A missing name is ErrNotFound.
+// PUT: an entry's build and run are replaced, not merged, so an omitted field is
+// cleared — there is no host default to inherit it back. A missing name is
+// ErrNotFound.
 func (s *Store) Update(r Project) error {
 	if err := r.Validate(); err != nil {
 		return err

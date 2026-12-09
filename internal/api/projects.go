@@ -72,12 +72,14 @@ func projectFromRequest(name string, req projectRequest) projects.Project {
 }
 
 // mapProjectError turns the projects and deploy sentinels a project write can return
-// into the API's typed errors: an unstorable entry and an unrunnable override
-// are both a 422, a duplicate name is a 409, and a missing name is a 404.
-// Anything unrecognized is left for classify (a 500, logged not shipped).
+// into the API's typed errors: an unstorable entry and a run script that is
+// missing or unrunnable are all a 422, a duplicate name is a 409, and a missing
+// name is a 404. Anything unrecognized is left for classify (a 500, logged not
+// shipped).
 func mapProjectError(err error) error {
 	switch {
 	case errors.Is(err, projects.ErrInvalid),
+		errors.Is(err, deploy.ErrNoCommand),
 		errors.Is(err, deploy.ErrRelativeCommand),
 		errors.Is(err, deploy.ErrInvalidEnv):
 		return errInvalidf("%v", err)
@@ -191,7 +193,7 @@ func (a *API) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		a.serveError(w, mapProjectError(err))
 		return
 	}
-	if err := deploy.ValidateRunOverrides(project.Run); err != nil {
+	if err := deploy.ValidateRun(project.Run); err != nil {
 		a.serveError(w, mapProjectError(err))
 		return
 	}
@@ -227,7 +229,7 @@ func (a *API) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 		a.serveError(w, mapProjectError(err))
 		return
 	}
-	if err := deploy.ValidateRunOverrides(project.Run); err != nil {
+	if err := deploy.ValidateRun(project.Run); err != nil {
 		a.serveError(w, mapProjectError(err))
 		return
 	}

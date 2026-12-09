@@ -16,12 +16,11 @@ auth_key_file = "@AUTH_KEY_FILE@"
 # exercise tags (that path is gitignored).
 
 # A deployment is a process on an allocated local port: a non-empty
-# run.command is required. Commands are argv arrays, never shell strings.
-# These are the host defaults; the fixture repo adds its own overrides in
-# <state_dir>/projects.json, which the harness writes with write-projects.sh.
-[defaults.build]
-command = ["node", "build.mjs"]
-
+# run.command is required, and the project declares its own build and run
+# scripts in <state_dir>/projects.json, which the harness writes with
+# write-projects.sh. Commands are argv arrays, never shell strings. There is no
+# host command default; [defaults.run] supplies only the port count and health
+# path.
 [defaults.run]
 ports  = 1
 health = "/"

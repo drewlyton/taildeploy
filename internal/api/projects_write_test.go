@@ -71,29 +71,27 @@ func TestProjectWrites(t *testing.T) {
 	}
 
 	// A duplicate name is a conflict, not a second entry.
-	rr = doRequest(t, h, "POST", "/projects", `{"name":"app","url":"https://example.invalid/other.git"}`, nil)
+	rr = doRequest(t, h, "POST", "/projects", `{"name":"app","url":"https://example.invalid/other.git","run":{"command":["true"]}}`, nil)
 	if rr.Code != http.StatusConflict {
 		t.Fatalf("POST duplicate = %d, want 409; body %s", rr.Code, rr.Body.String())
 	}
 	assertErrorCode(t, rr, "conflict")
 
-	// Replace: a changed URL and no overrides. Omitted build/run must be gone
-	// from the wire, and cleared from the file.
-	rr = doRequest(t, h, "PUT", "/projects/app", `{"url":"https://example.invalid/app-v2.git"}`, nil)
+	// Replace: a changed URL, a run script, and no build. The omitted build must
+	// be gone from the wire, and cleared from the file; run is required, so it
+	// travels.
+	rr = doRequest(t, h, "PUT", "/projects/app", `{"url":"https://example.invalid/app-v2.git","run":{"command":["npm","start"]}}`, nil)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("PUT project = %d, want 200; body %s", rr.Code, rr.Body.String())
 	}
 	var raw map[string]json.RawMessage
 	decodeJSON(t, rr, &raw)
-	if _, present := raw["run"]; present {
-		t.Errorf("PUT body has a run key it cleared: %s", rr.Body.String())
-	}
 	if _, present := raw["build"]; present {
 		t.Errorf("PUT body has a build key it cleared: %s", rr.Body.String())
 	}
 	stored, _ = at.rs.Get("app")
-	if stored.URL != "https://example.invalid/app-v2.git" || stored.Run != nil || stored.Build != nil {
-		t.Fatalf("persisted project after PUT = %+v, want the replacement with no overrides", stored)
+	if stored.URL != "https://example.invalid/app-v2.git" || stored.Build != nil || stored.Run == nil {
+		t.Fatalf("persisted project after PUT = %+v, want the replacement with its run and no build", stored)
 	}
 
 	// A name in the body that is not the path is refused: an edit cannot rename.
@@ -104,7 +102,7 @@ func TestProjectWrites(t *testing.T) {
 	assertErrorCode(t, rr, "invalid")
 
 	// Replace an entry that does not exist.
-	rr = doRequest(t, h, "PUT", "/projects/ghost", `{"url":"u"}`, nil)
+	rr = doRequest(t, h, "PUT", "/projects/ghost", `{"url":"u","run":{"command":["true"]}}`, nil)
 	if rr.Code != http.StatusNotFound {
 		t.Fatalf("PUT unknown project = %d, want 404; body %s", rr.Code, rr.Body.String())
 	}
@@ -152,8 +150,14 @@ func TestProjectWriteValidation(t *testing.T) {
 			wantStatus: http.StatusUnprocessableEntity, wantCode: "invalid",
 		},
 		{
-			name: "empty run override is valid", method: "POST", target: "/projects",
-			body: `{"name":"ok","url":"u","run":{}}`, wantStatus: http.StatusCreated,
+			name: "missing run is refused", method: "POST", target: "/projects",
+			body:       `{"name":"ok","url":"u"}`,
+			wantStatus: http.StatusUnprocessableEntity, wantCode: "invalid",
+		},
+		{
+			name: "empty run command is refused", method: "POST", target: "/projects",
+			body:       `{"name":"ok","url":"u","run":{}}`,
+			wantStatus: http.StatusUnprocessableEntity, wantCode: "invalid",
 		},
 		{
 			name: "placeholders are resolved, not path-checked", method: "POST", target: "/projects",
@@ -191,7 +195,7 @@ func TestProjectAddedViaAPIHasRefs(t *testing.T) {
 	at := newTestAPI(t, nil)
 	h := at.a.Handler()
 
-	rr := doRequest(t, h, "POST", "/projects", fmt.Sprintf(`{"name":"app","url":%q}`, src), nil)
+	rr := doRequest(t, h, "POST", "/projects", fmt.Sprintf(`{"name":"app","url":%q,"run":{"command":["true"]}}`, src), nil)
 	if rr.Code != http.StatusCreated {
 		t.Fatalf("POST project = %d, want 201; body %s", rr.Code, rr.Body.String())
 	}

@@ -62,10 +62,12 @@ One binary, three surfaces:
 
 A deployment is an optional build, a run command on an allocated port block,
 and a node fronting port 0 of that block. A create request carries its own
-build/run, falling back to the project's overrides in `projects.json` and then the
-host `[defaults.*]`; the effective values and the project URL are persisted in the
-record and a redeploy reads them back. The request must
-resolve to a non-empty `run.command` or it is rejected. There is no `kind` field: `static` and `external` are out of v1.
+build/run, falling back to the project's in `projects.json` (there is no host
+command default; `[defaults.run]` supplies only the port count and health path);
+the effective values and the project URL are persisted in the record and a
+redeploy reads them back. The create must resolve to a non-empty `run.command`,
+and the API refuses to write a project without one, or it is rejected. There is
+no `kind` field: `static` and `external` are out of v1.
 
 ## The rules that must not be broken
 
@@ -136,7 +138,7 @@ text in [07-reconciler.md](07-reconciler.md).
 
 ```
 cmd/taildeploy/       CLI and daemon entry point
-internal/config/      TOML host settings and build/run defaults
+internal/config/      TOML host settings and host-wide run scalars
 internal/projects/       the project list (projects.json): add, get, list, remove
 internal/spec/        shared Build/Run value types and their merge
 internal/naming/      project + branch -> node name

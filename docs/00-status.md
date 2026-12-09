@@ -238,6 +238,19 @@ the form no longer carries a search parameter. See [06-ui.md](06-ui.md) and
 [09-decisions.md](09-decisions.md) ("The create-deployment form is a modal, not
 a route").
 
+**A project declares its own build and run; the host has no command default —
+done.** `[defaults.build]` is gone and `[defaults.run]` carries only `ports` and
+`health`, so the effective scripts are the create request's over the project's and
+nothing else. `run.command` is now required: the API refuses a project write
+without one (`deploy.ValidateRun`) and the project form requires it, while
+`build` stays optional — absent means no build step — and the form says so. That
+is why the project form no longer says "Left empty, the host default is used".
+The command fields' long copy was folded behind a per-field **Help**
+disclosure (`components/CommandHelp.tsx`), shared by the project editor and the
+deployment dialog so the two cannot drift. See [04-config.md](04-config.md),
+[05-api.md](05-api.md), and [09-decisions.md](09-decisions.md) ("No host build or
+run command: a project declares its own scripts").
+
 ## Done
 
 | Thing | State |
@@ -245,7 +258,7 @@ a route").
 | Specification and work plan | `docs/00`–`docs/10`. Settled. |
 | Architecture validated end to end | `hack/spike/`, numbers in [10-spikes.md](10-spikes.md). |
 | `internal/naming` | Written and tested. 4893 real branch names, zero collisions. |
-| `internal/config` | TOML **host** settings, defaults, strict parsing (unknown keys rejected), validation. |
+| `internal/config` | TOML **host** settings, host-wide run scalars, strict parsing (unknown keys rejected), validation. |
 | `internal/projects` | The project list: `<state_dir>/projects.json`, atomic writes under a lockfile, add/update/get/list/remove. |
 | `internal/spec` | The shared `Build`/`Run` value types and the one merge (`MergeBuild`/`MergeRun`) that layers them (leaf). |
 | `internal/store` | Deployment records (including project URL, build/run/ephemeral, temporary/ttl_days/expires_at), atomic writes, terminal-state authority. |

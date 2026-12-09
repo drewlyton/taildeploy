@@ -80,8 +80,10 @@ export interface RefsResponse {
 }
 
 /** GET /api/projects/{project}: one project entry. `build`, `run`, `ephemeral`,
- * `temporary`, and `ttl_days` are omitted when the project declares no
- * override, so a form can tell "no default" from an explicit value. */
+ * `temporary`, and `ttl_days` are omitted when the project declares none, so a
+ * form can tell "not set" from an explicit value. A project written through the
+ * API must carry `run.command`; a `run`-less entry can still be read (one added
+ * by the CLI), but it cannot be deployed. */
 export interface Project {
   name: string
   url: string
@@ -100,8 +102,10 @@ export interface Project {
  * optional fields mean the opposite of `CreateDeployment`'s. A create request's
  * omitted field falls back; a project write is a whole-entry replacement, so an
  * omitted `build`, `run`, `ephemeral`, `temporary`, or `ttl_days` **clears** the
- * project's override — a client editing an entry sends back every field it
- * read. For the lifecycle fields, clearing means "inherit the constant"
+ * project's value — a client editing an entry sends back every field it read.
+ * `run` must carry a command: there is no host default to inherit, so the API
+ * refuses a write without one. For the lifecycle fields, clearing means
+ * "inherit the constant"
  * (`ephemeral` true, `temporary` false, `ttl_days` 7 when temporary), so it
  * stays distinct from an explicit `false`. */
 export interface ProjectWrite {

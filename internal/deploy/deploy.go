@@ -4,7 +4,7 @@
 // both assemble a Request and hand it here. Create resolves the project against
 // projects.json, resolves the branch (the project's default branch when none is
 // given), derives or validates the deployment name, merges the requested
-// build/run over the project's overrides and the host defaults, resolves the
+// build/run over the project's, resolves the
 // commit, allocates the stable port block, and writes a `building` record.
 //
 // The record — not projects.json and not the config — is what the reconciler
@@ -32,8 +32,8 @@ import (
 )
 
 // Request is one deployment creation request. Project is the only required field:
-// the build and start scripts may come from the project's configured fallback, and
-// everything else has a default.
+// the build and start scripts may come from the project, and everything else has
+// a default.
 type Request struct {
 	// Project is the configured project name.
 	Project string
@@ -52,7 +52,7 @@ type Request struct {
 	// inherit, and it is ignored when the effective temporary is false.
 	Temporary *bool
 	TTLDays   int
-	// Build and Run override the project's configured fallback. An omitted
+	// Build and Run override the project's declared scripts. An omitted
 	// (nil/zero) field falls back to the project.
 	Build spec.Build
 	Run   spec.Run
@@ -113,18 +113,21 @@ func (s *Service) Create(ctx context.Context, req Request) (store.Deployment, er
 		return store.Deployment{}, fmt.Errorf("%w: %q", ErrUnknownProject, req.Project)
 	}
 
-	// Merge the request's scripts over the project's overrides and the host
-	// defaults: the request wins, then the project, then [defaults.*].
-	build := spec.MergeBuild(project.EffectiveBuild(s.cfg.Defaults.Build), req.Build)
+	// Merge the request's scripts over the project's: the request wins, then the
+	// project. There is no host command default — [defaults.run] supplies only
+	// the port count and health path.
+	build := spec.MergeBuild(project.EffectiveBuild(), req.Build)
 	run := spec.MergeRun(project.EffectiveRun(s.cfg.Defaults.Run), req.Run)
 	if run.Ports == 0 {
 		run.Ports = 1
 	}
 
 	// A deployment is a process behind a node: without a run command there is
-	// nothing to start.
+	// nothing to start, and there is no host default to fall back to. The API
+	// refuses such a project when it is written; this catches one added by the
+	// CLI or a hand-edited projects.json.
 	if len(run.Command) == 0 {
-		return store.Deployment{}, fmt.Errorf("%w: project %q is not deployable without one", ErrNoCommand, project.Name)
+		return store.Deployment{}, fmt.Errorf("%w: project %q must declare run.command; there is no host default", ErrNoCommand, project.Name)
 	}
 	if err := validateCommand(run.Command); err != nil {
 		return store.Deployment{}, err
@@ -261,16 +264,16 @@ func resolveLifecycle(project projects.Project, req Request, now time.Time) (eph
 	return ephemeral, true, ttlDays, now.AddDate(0, 0, ttlDays), nil
 }
 
-// ValidateRunOverrides checks the run block a project entry in projects.json
-// declares, with the same rules a create applies to the effective scripts: a
-// relative first argument and an env entry systemd cannot carry are both
-// refused. It lets the API refuse a project that could never produce a runnable
-// deployment when the entry is written, instead of making every create for it
-// a 422. A nil override is valid (the project inherits the host default), as is an
-// empty command, so only a declared value is checked.
-func ValidateRunOverrides(run *spec.Run) error {
-	if run == nil {
-		return nil
+// ValidateRun checks the run block a project entry in projects.json declares,
+// with the same rules a create applies to the effective scripts: the command
+// must be present, its first argument must not be a relative path, and an env
+// entry systemd cannot carry is refused. It lets the API refuse a project that
+// could never produce a runnable deployment when the entry is written, instead
+// of making every create for it a 422. There is no host default, so a nil run or
+// an empty command is refused.
+func ValidateRun(run *spec.Run) error {
+	if run == nil || len(run.Command) == 0 {
+		return fmt.Errorf("%w: a project must declare run.command; there is no host default", ErrNoCommand)
 	}
 	if err := validateCommand(run.Command); err != nil {
 		return err

@@ -17,7 +17,7 @@ func TestProjectWriteLifecycleFields(t *testing.T) {
 	at := newTestAPI(t, nil)
 	h := at.a.Handler()
 
-	rr := doRequest(t, h, "POST", "/projects", `{"name":"app","url":"u","ephemeral":false,"temporary":true,"ttl_days":30}`, nil)
+	rr := doRequest(t, h, "POST", "/projects", `{"name":"app","url":"u","run":{"command":["true"]},"ephemeral":false,"temporary":true,"ttl_days":30}`, nil)
 	if rr.Code != http.StatusCreated {
 		t.Fatalf("POST project = %d, want 201; body %s", rr.Code, rr.Body.String())
 	}
@@ -36,7 +36,7 @@ func TestProjectWriteLifecycleFields(t *testing.T) {
 	}
 
 	// PUT is a replacement: an omitted default clears back to the constant.
-	rr = doRequest(t, h, "PUT", "/projects/app", `{"url":"u"}`, nil)
+	rr = doRequest(t, h, "PUT", "/projects/app", `{"url":"u","run":{"command":["true"]}}`, nil)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("PUT project = %d, want 200; body %s", rr.Code, rr.Body.String())
 	}
@@ -51,7 +51,7 @@ func TestProjectWriteLifecycleFields(t *testing.T) {
 		t.Errorf("stored after PUT = %+v, want the defaults cleared", stored)
 	}
 
-	rr = doRequest(t, h, "POST", "/projects", `{"name":"bad","url":"u","ttl_days":-1}`, nil)
+	rr = doRequest(t, h, "POST", "/projects", `{"name":"bad","url":"u","run":{"command":["true"]},"ttl_days":-1}`, nil)
 	if rr.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("POST negative ttl = %d, want 422; body %s", rr.Code, rr.Body.String())
 	}

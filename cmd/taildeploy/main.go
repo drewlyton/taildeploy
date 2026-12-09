@@ -168,7 +168,7 @@ func runBuild(cmd *command, stdout, stderr io.Writer) error {
 		return err
 	}
 
-	effBuild := project.EffectiveBuild(cfg.Defaults.Build)
+	effBuild := project.EffectiveBuild()
 	res, err := build.Run(ctx, "", project.Name, sha, build.Spec{
 		Root:    cmd.dir,
 		Dir:     cmd.dir,

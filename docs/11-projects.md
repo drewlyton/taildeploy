@@ -60,7 +60,7 @@ or the build-then-swap path changes.
 |---|---|
 | `name` | The identity, the URL label, and the release directory key. Unique. Must be a safe single path segment (no `/`), as today. |
 | `url` | Clone URL. Not unique. Two projects may share it. |
-| `build`, `run` | The project's script defaults, layered over host `[defaults.*]`, exactly as a `repos.json` entry is today. |
+| `build`, `run` | The project's build and run scripts. `build` is optional (absent means no build step); `run.command` is required for the project to be deployable. There is no host default — the host supplies only run scalars (`[defaults.run] ports` and `health`). |
 | `ephemeral` | Node ephemerality default. `*bool`: omitted means the constant (`true`). |
 | `temporary`, `ttl_days` | Lifetime defaults. `temporary` is `*bool` (omitted = `false`); `ttl_days` is an int (0 = unset, 7 when temporary, negative is a `422`). |
 
@@ -76,8 +76,9 @@ deployment outlive its project's removal and what makes the project layer a
 
 Two chains, each `request → project → next`:
 
-1. **Scripts:** request `build`/`run` → project `build`/`run` → host
-   `[defaults.*]`. Unchanged; `spec.MergeBuild`/`MergeRun`.
+1. **Scripts:** request `build`/`run` → project `build`/`run`. No host command
+   layer; `[defaults.run]` contributes only `ports` and `health`, under both.
+   `spec.MergeBuild`/`MergeRun`.
 2. **Lifecycle:** request → project → constant.
 
 ## 4. Lifecycle resolution

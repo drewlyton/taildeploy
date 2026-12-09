@@ -96,19 +96,17 @@ auth_key_file = "/etc/taildeploy/authkey" # reusable key, mode 0600
 tag           = "tag:preview"           # ACL tag applied to deployment nodes
 poll_interval = "30s"
 
-[defaults.build]
-command = ["npm", "ci"]                 # argv, never a shell string
-
 [defaults.run]
-ports = 1
+ports = 1                               # host-wide run scalars; no build or run command
 ```
 
 The config path is `-config <path>`, else `$TAILDEPLOY_CONFIG`, else
 `./taildeploy.toml`. Parsing is strict: an unknown key is a fatal error naming the
 key. The full reference is [docs/04-config.md](docs/04-config.md).
 
-**`<state_dir>/projects.json`** is the project list, with optional per-project
-build, run, and lifecycle defaults. Manage it with the CLI:
+**`<state_dir>/projects.json`** is the project list: each project's build, run
+(its `run.command` is required for a project to be deployable), and lifecycle
+defaults. Manage it with the CLI:
 
 ```sh
 taildeploy project add dashboard git@github.com:example/dashboard.git
@@ -116,8 +114,9 @@ taildeploy project ls
 taildeploy project rm dashboard
 ```
 
-The config's `[defaults.*]` is the fallback, a project's `projects.json` entry
-overrides it, and a create request can override that again. Neither file
+A project's `build` and `run` are what a create resolves against, and a create
+request can override either. The host's `[defaults.run]` supplies only the port
+count and health path — there is no host build or run command. Neither file
 declares deployments; every deployment is created on demand.
 
 ## Use it

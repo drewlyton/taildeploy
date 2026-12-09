@@ -14,10 +14,10 @@ import {
  *
  * The copy is long -- the argv rule, where a command runs, and the whole
  * substitution-variable table -- so it is folded behind a "Help" disclosure and
- * only the one-line "left empty" note stays on screen. The two forms that edit
- * a command (the project editor and the deployment dialog) share this module,
- * so a command reads the same wherever it is set. The variable list is the one
- * in docs/04-config.md; if that table changes, this one must too.
+ * only a one-line note stays on screen. The two forms that edit a command (the
+ * project editor and the deployment dialog) share this module, so a command
+ * reads the same wherever it is set. The variable list is the one in
+ * docs/04-config.md; if that table changes, this one must too.
  */
 
 /** An inline `${NAME}` token, set apart from the surrounding prose. */
@@ -113,18 +113,19 @@ function Help({ subject, children }: { subject: string; children: ReactNode }) {
 export function BuildCommandHelp({
   id,
   subject,
-  empty,
+  note,
   lead,
 }: {
   id: string
   subject: string
-  empty: string
+  /** The one line shown under the field, always visible. */
+  note: string
   /** An extra first line, for the field that has a rule of its own. */
   lead?: ReactNode
 }) {
   return (
     <div id={id} className="flex flex-col gap-2 text-sm text-muted-foreground">
-      <p>{empty}</p>
+      <p>{note}</p>
       <Help subject={subject}>
         {lead !== undefined && <p>{lead}</p>}
         <ArgvFormat />
@@ -150,15 +151,16 @@ export function BuildCommandHelp({
 export function RunCommandHelp({
   id,
   subject,
-  empty,
+  note,
 }: {
   id: string
   subject: string
-  empty: string
+  /** The one line shown under the field, always visible. */
+  note: string
 }) {
   return (
     <div id={id} className="flex flex-col gap-2 text-sm text-muted-foreground">
-      <p>{empty}</p>
+      <p>{note}</p>
       <Help subject={subject}>
         <ArgvFormat />
         <p>

@@ -1338,3 +1338,35 @@ briefly down; recovery is seconds.
 reboot *mechanism*: services are recovered by the daemon, not by their own
 enabled unit files. A temporary unit is still transient.
 
+
+---
+
+## No host build or run command: a project declares its own scripts
+
+**Decision.** `[defaults.build]` is removed, and `[defaults.run]` carries only
+`ports` and `health`. The host has no build or run *command*. A project's `build`
+and `run` in `projects.json` are the base for a deployment's scripts, and a
+create request may override either. `run.command` is required: the API refuses to
+write a project without one (`deploy.ValidateRun`), and the create path refuses a
+`422` for an entry added another way. `build` stays optional, with absent meaning
+"no build step", because a source that needs no build is a real project.
+
+**Why.** A single host default cannot be right for two projects: an example
+`[defaults.build] command = ["npm", "ci"]` would silently become the build for a
+Go service. And the old `run.command` requirement was only satisfied when a host
+default happened to exist, which made the form's "Left empty, the host default is
+used" a promise the host might not keep. The project is the deployable target
+([11-projects.md](11-projects.md)), so its build and run belong to it, declared
+once and read where it is configured.
+
+**Cost.** A project that relied on the host default now declares its own script,
+and `[defaults.build]` / `[defaults.run] command` are startup errors rather than
+silently ignored, so a host that still carries them must drop them. `taildeploy
+project add <name> <url>` sets no run command, so an entry it adds is stored but
+cannot be deployed until a run command is written through the API or the file.
+`run.ports` and `run.health` stay host-level, because one value can suit every
+project.
+
+**Supersedes** "Host config in TOML; projects in projects.json" only in that
+`[defaults.*]` no longer carries a command. The file split and the ownership of
+each file are unchanged.

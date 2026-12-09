@@ -216,7 +216,7 @@ func (o *Orchestrator) up(ctx context.Context, project projects.Project, ref, na
 		return store.Deployment{}, fmt.Errorf("reconcile: read deployment %q: %w", name, prevErr)
 	}
 
-	effBuild, effRun, ephemeral := effective(project, o.cfg.Defaults.Build, o.cfg.Defaults.Run, existing)
+	effBuild, effRun, ephemeral := effective(project, o.cfg.Defaults.Run, existing)
 
 	// Step 3: resolve the ref against the remote. There is no local mirror:
 	// Resolve is a plain ls-remote, and the exact ref it matched is carried
@@ -628,10 +628,10 @@ func (o *Orchestrator) resolveName(project projects.Project, ref, name string) (
 }
 
 // effective picks the build/run a deployment will actually use: the record's
-// when it carries them (creation wrote them), else the project's overrides layered
-// on the host defaults. A record's ephemeral flag is used as stored; a
-// brand-new deployment defaults to ephemeral.
-func effective(project projects.Project, defBuild spec.Build, defRun spec.Run, rec *store.Deployment) (spec.Build, spec.Run, bool) {
+// when it carries them (creation wrote them), else the project's build and run,
+// with the host's run scalars under it. A record's ephemeral flag is used as
+// stored; a brand-new deployment defaults to ephemeral.
+func effective(project projects.Project, defRun spec.Run, rec *store.Deployment) (spec.Build, spec.Run, bool) {
 	if rec != nil && hasBuildRun(*rec) {
 		return rec.Build, rec.Run, rec.Ephemeral
 	}
@@ -640,7 +640,7 @@ func effective(project projects.Project, defBuild spec.Build, defRun spec.Run, r
 	if rec != nil {
 		ephemeral = rec.Ephemeral
 	}
-	return project.EffectiveBuild(defBuild), project.EffectiveRun(defRun), ephemeral
+	return project.EffectiveBuild(), project.EffectiveRun(defRun), ephemeral
 }
 
 // hasBuildRun reports whether a record carries its own build or run settings.
@@ -1072,9 +1072,9 @@ func (o *Orchestrator) markFailed(ctx context.Context, name string, project proj
 		cur.UpdatedAt = now
 		if !hasBuildRun(*cur) {
 			// A fresh record (or one from before build/run were stored): fill in
-			// the project's overrides on the host defaults. An existing record keeps
-			// the build and run creation wrote.
-			cur.Build = project.EffectiveBuild(o.cfg.Defaults.Build)
+			// the project's build and run, with the host's run scalars under it. An
+			// existing record keeps the build and run creation wrote.
+			cur.Build = project.EffectiveBuild()
 			cur.Run = project.EffectiveRun(o.cfg.Defaults.Run)
 		}
 		if len(cur.Ports) == 0 && len(block) > 0 {

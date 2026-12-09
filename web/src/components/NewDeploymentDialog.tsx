@@ -417,7 +417,7 @@ function NewDeploymentForm({
             <BuildCommandHelp
               id="build-hint"
               subject="build command"
-              empty="Left empty, the project's configured build is used."
+              note="Left empty, the project's build is used."
             />
           </div>
 
@@ -439,7 +439,7 @@ function NewDeploymentForm({
             <RunCommandHelp
               id="start-hint"
               subject="start command"
-              empty="Left empty, the project's configured run command is used."
+              note="Left empty, the project's run command is used."
             />
             {startErr !== undefined && (
               <p id="start-error" role="alert" className="text-sm text-destructive">

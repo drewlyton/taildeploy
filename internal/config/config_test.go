@@ -54,9 +54,6 @@ poll_interval = "30s"
 state_dir     = %q
 auth_key_file = %q
 
-[defaults.build]
-command = ["npm", "ci"]
-
 [defaults.run]
 ports = 1
 `, stateDir, key)
@@ -80,10 +77,7 @@ ports = 1
 		t.Errorf("scalar defaults = %q %q %d", c.MemoryMax, c.CPUQuota, c.TasksMax)
 	}
 
-	// Defaults.
-	if got := c.Defaults.Build.Command; !equalStrings(got, []string{"npm", "ci"}) {
-		t.Errorf("defaults build command = %v", got)
-	}
+	// Defaults: only the host-wide run scalars; commands belong to the project.
 	if c.Defaults.Run.Ports != 1 {
 		t.Errorf("defaults run ports = %d", c.Defaults.Run.Ports)
 	}
@@ -143,9 +137,14 @@ func TestLoadRejectsUnknownKeys(t *testing.T) {
 			"project",
 		},
 		{
-			"removed build output key",
-			fmt.Sprintf("state_dir = %q\nauth_key_file = %q\n\n[defaults.build]\noutput = \"static\"\n", stateDir, key),
-			"output",
+			"build has no host default",
+			fmt.Sprintf("state_dir = %q\nauth_key_file = %q\n\n[defaults.build]\ncommand = [\"npm\", \"ci\"]\n", stateDir, key),
+			"defaults.build",
+		},
+		{
+			"command has no host default",
+			fmt.Sprintf("state_dir = %q\nauth_key_file = %q\n\n[defaults.run]\ncommand = [\"npm\", \"ci\"]\n", stateDir, key),
+			"command",
 		},
 		{
 			"unknown top-level key",
@@ -246,8 +245,7 @@ func TestValidateErrors(t *testing.T) {
 			StateDir:    t.TempDir(),
 			AuthKeyFile: keyFile(t, 0o600),
 			Defaults: struct {
-				Build Build
-				Run   Run
+				Run Run
 			}{},
 		}
 	}

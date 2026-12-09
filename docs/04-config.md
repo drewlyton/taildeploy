@@ -3,16 +3,17 @@
 Two files, two owners.
 
 - **`taildeploy.toml`** is host and operator configuration: where state lives,
-  what the daemon listens on, how it registers nodes, and the default build and
-  run scripts every project inherits. It is read once at startup.
+  what the daemon listens on, how it registers nodes, and the host-wide run
+  scalars (port count, health path) every project inherits. It carries no build
+  or run *command*. It is read once at startup.
 - **`<state_dir>/projects.json`** is the project list: the names, clone URLs,
-  and per-project build/run overrides a create request resolves against. It is
+  and per-project build and run a create request resolves against. It is
   daemon data, written by `taildeploy project add|ls|rm` and by the daemon's API
   (`POST`/`PUT`/`DELETE /api/projects`) while the daemon runs.
 
 There are no declared deployments in either file. Every deployment is created on
 demand through the same request ([05-api.md](05-api.md)); the two files supply
-the project allowlist and the fallback build/run a request may override.
+the project allowlist and the host run scalars a request may override.
 
 ## `taildeploy.toml`
 
@@ -38,25 +39,23 @@ leftover `[[project]]` table (projects live in `projects.json` now) or a removed
 parse taildeploy.toml: unknown key(s): project, project.name, project.url
 ```
 
-### `[defaults.build]` and `[defaults.run]`
+### `[defaults.run]`
 
-Applied to every project unless the project's entry in `projects.json` overrides
-them.
+The host-wide run scalars a project inherits. There is deliberately **no host
+build or run command**: a script is project-specific, so one host default could
+not be right for two projects. `[defaults.build]` and `[defaults.run] command`
+are unknown keys and fail startup.
 
 ```toml
-[defaults.build]
-command = ["npm", "ci"]
-before  = ["npm", "ci"]  # optional; runs before command in the same checkout
-
 [defaults.run]
-command = []             # argv, the process. A create must end up with one.
-ports   = 1              # how many consecutive ports to allocate
-health  = ""             # optional HTTP path used for readiness
+ports  = 1   # how many consecutive ports to allocate
+health = ""  # optional HTTP path used for readiness
 ```
 
-`command` is always an **argv array**, never a shell string. If a project genuinely
-needs shell features, use `["/bin/sh", "-c", "..."]` explicitly and accept that
-a shell then sits in the process tree.
+A project declares its own build and run in `projects.json`; a create request may
+override either. `command` is always an **argv array**, never a shell string. If
+a project genuinely needs shell features, use `["/bin/sh", "-c", "..."]`
+explicitly and accept that a shell then sits in the process tree.
 
 ## `<state_dir>/projects.json`
 
@@ -85,11 +84,15 @@ build/run overrides live. One JSON object with a `projects` array:
 }
 ```
 
+An entry with no `run.command` — one added with `taildeploy project add`, or a
+hand-edited file — can be stored but cannot be deployed until a run command is
+set.
+
 | Field | Meaning |
 |---|---|
 | `name` | Short identifier used in the API, the UI, and the derived node name. Unique. |
 | `url` | Clone URL. Never committed in this repository — see below. |
-| `build`, `run` | Optional overrides for the host's `[defaults.*]`, same keys. A field left out inherits the default. `run.env` is a map of non-secret environment (see below). |
+| `build`, `run` | The project's build and run. `build` is optional — absent means no build step. `run` must carry a `command` for the project to be deployable; the API refuses a write without one, because there is no host default. `run.env` is a map of non-secret environment (see below). |
 | `ephemeral`, `temporary`, `ttl_days` | Optional deployment lifecycle defaults for creates from this project. `ephemeral` omitted means true and `temporary` omitted means false; `ttl_days` omitted means 7 when the effective temporary is true. A create request overrides each. |
 
 Two entries may share one `url`. That is how a monorepo with several deployable
@@ -114,9 +117,10 @@ taildeploy project ls                 # NAME<TAB>URL, in file order
 taildeploy project rm <name>          # remove an entry
 ```
 
-`project add` sets only `name` and `url`. Per-project `build`/`run` overrides are set
-by editing the file or through the API, not by the CLI: `POST` and `PUT
-/api/projects` write an entry with its overrides, and `DELETE /api/projects/{project}`
+`project add` sets only `name` and `url`, so an entry it adds has no run command
+and cannot be deployed until one is set — `build`/`run` are written by editing
+the file or through the API, not by the CLI. `POST` and `PUT /api/projects`
+refuse an entry whose `run.command` is empty; `DELETE /api/projects/{project}`
 removes one — see [05-api.md](05-api.md). Both writers go through the same
 `internal/projects` store, so they cannot lose each other's update.
 
@@ -127,8 +131,8 @@ build?, run?}` ([05-api.md](05-api.md)). Two chains layer, each layer winning ov
 the next:
 
 1. **scripts:** the request's `build`/`run` (an omitted field falls through),
-   then the project's `build`/`run` from `projects.json`, then the host's
-   `[defaults.build]`/`[defaults.run]`.
+   then the project's `build`/`run` from `projects.json`. The host supplies only
+   run scalars — `[defaults.run] ports` and `health` — never a command.
 2. **lifecycle:** the request, then the project, then the constants — ephemeral
    true, temporary false, and seven days when temporary. The request's zero
    values mean "not set", so a project declares a temporary-preview or a
@@ -150,8 +154,10 @@ deployment's deadline lives on its record, computed once at creation.
 
 A deployment is a process on an allocated local port, so it must have a
 `run.command`. The release is the kept checkout, and `WorkingDirectory=` points
-at it. A create request whose effective `run.command` — its own, the project's from
-`projects.json`, or the host default — is empty is rejected with a `422`.
+at it. A create request whose effective `run.command` — its own or the project's
+from `projects.json`; there is no host default — is empty is rejected with a
+`422`. The API also refuses to *write* a project whose `run.command` is empty, so
+an unrunnable project is caught when it is saved rather than at every create.
 
 ### Placeholders
 
@@ -274,9 +280,6 @@ auth_key_file = "/etc/taildeploy/authkey"
 tag           = "tag:preview"
 poll_interval = "30s"
 
-[defaults.build]
-command = ["npm", "ci"]
-
 [defaults.run]
 ports = 1
 ```
@@ -286,7 +289,11 @@ ports = 1
 ```json
 {
   "projects": [
-    { "name": "dashboard", "url": "git@github.com:example/dashboard.git" },
+    {
+      "name": "dashboard",
+      "url": "git@github.com:example/dashboard.git",
+      "run": { "command": ["npm", "start"] }
+    },
     {
       "name": "kv-service",
       "url": "git@github.com:example/kv-service.git",

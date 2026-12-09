@@ -16,11 +16,10 @@ tag           = "tag:preview"
 poll_interval = "30s"
 
 # ---------------------------------------------------------------------------
-# Defaults every repository inherits unless its repos.json entry overrides them.
-
-[defaults.build]
-# command is argv, never a shell string.
-command = ["npm", "ci"]
+# Host-wide run scalars every project inherits. There is deliberately no host
+# build or run *command*: a script belongs to the project, declared in
+# <state_dir>/projects.json. `[defaults.build]` and `[defaults.run] command` are
+# unknown keys and fail startup.
 
 [defaults.run]
 ports = 1
