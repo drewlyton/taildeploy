@@ -1486,6 +1486,52 @@ then `.built` last.
 
 ---
 
+## The state tree is not writable by others
+
+**Decision.** Every directory taildeploy creates gets its group- and other-write
+bits cleared, whether it just created it or found it already there
+(`fsutil.MkdirAll`); the process asks for umask `0022` at startup instead of
+inheriting one; and immediately before a build hands its toolchain a `TMPDIR`,
+the whole path above that directory is cleared too (`fsutil.SealPath`), up to the
+filesystem root. A directory that cannot be cleared fails the build by name.
+
+**Why.** The systemd user manager starts a unit with umask `0002`, so a daemon
+installed as a user unit made its own state directories `0775` — and so did
+every child it ran: `git clone` creates a destination's leading directories
+`0777 &^ umask`, which is how a release root came out group-writable even though
+`internal/build` asked for `0755`. That was harmless only for as long as nothing
+depended on it. Once a build's scratch directory became the release root's
+`.tmp`, the mode is load-bearing: a tool that materializes a cache under
+`TMPDIR` — napi-rs, and so every native binding built on it — refuses a path
+another account can write, and reports the refusal as a build failure that names
+neither the path nor the permission. The incident was `@swc/core` refusing to
+load its native binding, which surfaced as the panel's `pnpm` step exiting 1
+after eight minutes of fetching.
+
+The walk upward is the half that cannot be left out. The check that tool makes
+covers every ancestor, not just the parent, and the directories above a state
+directory belong to the operator: the install directory the state dir was
+created in, a home directory. A login umask of `002` — a regular user's on
+Ubuntu — leaves those `0775` as well, so narrowing the state tree alone is not
+enough, and there is nowhere inside the state tree a scratch directory could be
+moved to instead.
+
+**Cost.** An operator's own directory above the state tree may be narrowed,
+which is a change to something taildeploy did not create. chmod clears the
+write-for-others bits and nothing else, so a directory that is already tighter
+(`0700`) is left alone and is never widened, and a sticky directory (a shared
+`/tmp`) is skipped. A directory owned by another account cannot be narrowed at
+all: that build fails naming the directory and the chmod, rather than leaving a
+toolchain to report it as an unexplained exit status. A state directory the
+daemon's user does not own fails at startup for the same reason.
+
+**Not changed.** Where a build's scratch directory is (the release root) and
+what a deployment is (a local port). `TMPDIR` outside the state tree would have
+had the same effect on this failure but would have restored the `/tmp` leak the
+scratch directory exists to prevent.
+
+---
+
 ## A build checks free space before it starts
 
 **Decision.** Before running a build, `up` requires `gc.min_free` free on the

@@ -91,7 +91,7 @@ func Run(ctx context.Context, buildsDir, project, commit string, spec Spec, forc
 		}
 	}
 
-	if err := os.MkdirAll(root, 0o755); err != nil {
+	if err := fsutil.MkdirAll(root, 0o755); err != nil {
 		return Result{}, fmt.Errorf("build: create root: %w", err)
 	}
 
@@ -108,11 +108,34 @@ func Run(ctx context.Context, buildsDir, project, commit string, spec Spec, forc
 	// A build that returns normally removes it; a SIGKILLed build leaves it
 	// next to the source it was building, where gc removes it with the rest of
 	// the interrupted release rather than in /tmp where it outlives the daemon.
+	//
+	// Its mode is load-bearing: `TMPDIR` here is what the toolchain is handed,
+	// and a tool that materializes a cache under it — an napi-rs-backed native
+	// binding, for one — refuses a path another account can write. So it is
+	// created 0700, and the release root around it is created with
+	// internal/fsutil.MkdirAll so that neither the process umask nor a
+	// checkout's leading directories (which `git clone` creates 0777 &^ umask)
+	// can decide it. The directories above the release root are the operator's;
+	// they are dealt with just below.
 	scratch := filepath.Join(root, ScratchDirName)
-	if err := os.MkdirAll(scratch, 0o700); err != nil {
+	if err := fsutil.MkdirAll(scratch, 0o700); err != nil {
 		return Result{}, fmt.Errorf("build: create scratch: %w", err)
 	}
 	defer os.RemoveAll(scratch)
+
+	// The check a toolchain makes on TMPDIR walks every directory above it, not
+	// just the parent, and a release root's parents above the state dir are the
+	// operator's — the install directory the state dir sits in, a home
+	// directory — which a login umask of 002 leaves 0775. So the path is
+	// mended here, immediately before the toolchain is handed it, and a
+	// directory that cannot be mended fails the build by name rather than
+	// inside a build step that reports only an exit status.
+	sink := newCombiner(spec.Log)
+	if changed, err := fsutil.SealPath(scratch); err != nil {
+		return Result{}, fmt.Errorf("build: %w", err)
+	} else if len(changed) > 0 {
+		fmt.Fprintf(sink, "build: cleared write-for-others on %s: this build's TMPDIR is not safe under a directory another account can write\n", strings.Join(changed, ", "))
+	}
 
 	meta := Meta{
 		Project:   project,
@@ -121,7 +144,6 @@ func Run(ctx context.Context, buildsDir, project, commit string, spec Spec, forc
 		StartedAt: time.Now(),
 	}
 
-	sink := newCombiner(spec.Log)
 	for _, argv := range [][]string{spec.Before, spec.Command} {
 		if len(argv) == 0 {
 			continue

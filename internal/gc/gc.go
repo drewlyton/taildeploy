@@ -22,6 +22,7 @@ import (
 	"sort"
 
 	"github.com/drewlyton/taildeploy/internal/build"
+	"github.com/drewlyton/taildeploy/internal/fsutil"
 )
 
 // Refs answers what is still in use. A nil function answers false for every
@@ -177,7 +178,7 @@ func remove(buildsDir, trashDir string, r build.Release) (int64, error) {
 	}
 
 	target := filepath.Join(trashDir, r.Project, r.Commit)
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err == nil {
+	if err := fsutil.MkdirAll(filepath.Dir(target), 0o755); err == nil {
 		if err := os.Rename(r.Path, target); err == nil {
 			return freed, os.RemoveAll(target)
 		}

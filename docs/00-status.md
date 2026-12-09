@@ -261,6 +261,18 @@ lets `port_block` change without moving `PORT0` and re-pointing a node. See
 [04-config.md](04-config.md) and [09-decisions.md](09-decisions.md) ("The port
 block is a fixed host size, not a per-project count").
 
+The state tree a build works in is no longer writable by others. The daemon asks
+for umask `0022` at startup, clears the group- and other-write bits on every
+directory it creates — including the ones `git clone` brings into being on its
+way to a release root — and clears the directories above a release root that
+the operator made, because a toolchain's check on `TMPDIR` covers every ancestor
+and a login umask of `002` leaves those `0775` too. That is where a build's
+scratch directory lives, and so where the process umask had quietly been
+deciding whether a toolchain could use its `TMPDIR` at all. See
+[03-runtime.md](03-runtime.md) ("Directory modes") and
+[09-decisions.md](09-decisions.md) ("The state tree is not writable by
+others").
+
 ## Done
 
 | Thing | State |

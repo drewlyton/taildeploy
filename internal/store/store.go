@@ -150,7 +150,7 @@ type Store struct {
 // Open opens (creating if necessary) a store rooted at dir, which is the
 // daemon's <state_dir>/deployments directory.
 func Open(dir string) (*Store, error) {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := fsutil.MkdirAll(dir, 0o755); err != nil {
 		return nil, fmt.Errorf("store: create %s: %w", dir, err)
 	}
 	return &Store{dir: dir}, nil
@@ -339,7 +339,7 @@ func (s *Store) read(name string) (Deployment, error) {
 // write marshals d and writes it to <dir>/<name>/deployment.json atomically.
 func (s *Store) write(name string, d Deployment) error {
 	dir := s.deploymentDir(name)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := fsutil.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("store: create %s: %w", dir, err)
 	}
 	data, err := json.MarshalIndent(d, "", "  ")

@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -1900,6 +1901,57 @@ func TestBuildLogWrittenWithCommandOutput(t *testing.T) {
 	}
 	if !strings.Contains(string(data2), "built-marker-output") {
 		t.Error("build.log lost the original build output on a reused build")
+	}
+}
+
+// TestBuildNarrowsTheStateTreeItBuildsIn pins the incident: `git clone` creates
+// a release root and its parents 0777 &^ umask — 0775 under the systemd user
+// manager's 0002 — and the build's scratch directory, which is what the
+// toolchain is handed as TMPDIR, sits under them. A tool that materializes a
+// cache under TMPDIR refuses a path another account can write, and the refusal
+// is a build step exiting 1 with nothing in its output about permissions: the
+// real failure was @swc/core declining to load its native binding, reported as
+// a pnpm error. Every directory from the state dir down to the release root is
+// forced to 0755 before the build runs.
+func TestBuildNarrowsTheStateTreeItBuildsIn(t *testing.T) {
+	gitAvailable(t)
+	ctx := context.Background()
+
+	// The umask the systemd user manager starts a unit with, so the directories
+	// this build creates are created the way they are on the host it reproduces.
+	previous := syscall.Umask(0o002)
+	defer syscall.Umask(previous)
+
+	stateDir := t.TempDir()
+	// The operator's state dir as the daemon found it: 0775, from that umask.
+	if err := os.Chmod(stateDir, 0o775); err != nil {
+		t.Fatal(err)
+	}
+	repoURL := newSourceRepo(t, t.TempDir())
+	cfg := &config.Config{StateDir: stateDir}
+	u := newFakeUnits()
+	defer u.closeAll()
+	o, _, _ := newTestOrchestrator(t, cfg, u, &fakeNodes{urls: []string{"https://app-main.tail1234.ts.net"}}, processProject(repoURL))
+
+	d, err := o.Up(ctx, "app", "main", "")
+	if err != nil {
+		t.Fatalf("Up: %v", err)
+	}
+
+	buildsDir := filepath.Join(stateDir, "builds")
+	for _, dir := range []string{
+		stateDir,
+		buildsDir,
+		filepath.Join(buildsDir, "app"),
+		filepath.Join(buildsDir, "app", d.Commit),
+	} {
+		info, err := os.Stat(dir)
+		if err != nil {
+			t.Fatalf("stat %s: %v", dir, err)
+		}
+		if got := info.Mode().Perm(); got&0o022 != 0 {
+			t.Errorf("%s mode = %04o, want no group or other write", dir, got)
+		}
 	}
 }
 

@@ -52,6 +52,17 @@ func helperMain() {
 			_ = os.WriteFile(m, []byte(body), 0o644)
 		}
 		os.Exit(0)
+	case "mode":
+		// Record the mode of the scratch dir the build was handed.
+		if m := os.Getenv("MARK"); m != "" {
+			info, err := os.Stat(os.Getenv("TMPDIR"))
+			if err != nil {
+				fmt.Println(err)
+				os.Exit(1)
+			}
+			_ = os.WriteFile(m, []byte(fmt.Sprintf("%04o\n", info.Mode().Perm())), 0o644)
+		}
+		os.Exit(0)
 	case "fail":
 		fmt.Println("line one of the build")
 		fmt.Println("tail-marker")
@@ -144,6 +155,63 @@ func TestRunKeepsScratchInsideRelease(t *testing.T) {
 	if _, err := os.Stat(want); !os.IsNotExist(err) {
 		t.Errorf("scratch %s survived Run (stat err = %v)", want, err)
 	}
+}
+
+// TestRunNarrowsTheReleaseRoot pins the mode a build's toolchain inherits. The
+// release root is forced to 0755 even when it already exists wider — a release
+// root made by `git clone` under the systemd user manager's umask 0002 is 0775
+// — and the scratch dir inside it is 0700. The scratch dir is what the build is
+// handed as TMPDIR, and a tool that materializes a cache there (an
+// napi-rs-backed native binding, for one) refuses a path another account can
+// write: the failure is a build step exiting 1 with nothing in its output about
+// permissions. The walk a toolchain makes covers every ancestor, not just the
+// parent, so a directory above the release root is closed too — those belong to
+// the operator, whose umask 002 is what made them 0775.
+func TestRunNarrowsTheReleaseRoot(t *testing.T) {
+	setHelper(t, "mode")
+	mark := filepath.Join(t.TempDir(), "mode")
+	t.Setenv("MARK", mark)
+
+	ctx := context.Background()
+	buildsDir, root, dir := newRoot(t, "app", "abc123")
+	// The release root `git clone` would have made, and the builds dir above it
+	// the operator made with their own umask.
+	for _, d := range []string{root, buildsDir} {
+		if err := os.Chmod(d, 0o775); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, err := Run(ctx, buildsDir, "app", "abc123", Spec{Root: root, Dir: dir, Ref: "main", Command: []string{os.Args[0]}}, false); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	info, err := os.Stat(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0o755 {
+		t.Errorf("release root mode = %04o, want 0755", got)
+	}
+	info, err = os.Stat(buildsDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0o755 {
+		t.Errorf("builds dir mode above the release root = %04o, want 0755", got)
+	}
+	if got := strings.TrimSpace(readText(t, mark)); got != "0700" {
+		t.Errorf("scratch mode during the build = %q, want 0700", got)
+	}
+}
+
+func readText(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }
 
 func TestRunFailureWritesNothing(t *testing.T) {

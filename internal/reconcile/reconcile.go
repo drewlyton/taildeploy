@@ -799,7 +799,7 @@ func (o *Orchestrator) nodeSpec(name string, port int, ephemeral bool) nodes.Spe
 // placeholder.
 func (o *Orchestrator) runApp(ctx context.Context, project projects.Project, run spec.Run, name, commit string, block []int, url string) error {
 	dataDir := filepath.Join(o.cfg.StateDir, "deployments", name, "data")
-	if err := os.MkdirAll(dataDir, 0o755); err != nil {
+	if err := fsutil.MkdirAll(dataDir, 0o755); err != nil {
 		return fmt.Errorf("reconcile: create data dir: %w", err)
 	}
 
@@ -1105,6 +1105,30 @@ func (o *Orchestrator) fail(ctx context.Context, name string, nodeSpec nodes.Spe
 	return o.markFailed(ctx, name, project, ref, commit, block, hadRecord, cause)
 }
 
+// releaseRoot creates <buildsDir>/<project>/<commit> along with every state
+// directory above it, none of them writable by anyone but the daemon's user,
+// and returns the root.
+//
+// The mode is set here because this is where those directories come into
+// existence: `git clone` into <root>/src creates the root and its parents
+// 0777 &^ umask on the way, so under the systemd user manager's 0002 they would
+// come out 0775 even though build.Run asks for 0755. That would matter little
+// if the root only held a checkout, but it also holds the build's scratch
+// directory, which is what the toolchain is handed as TMPDIR — and a tool that
+// materializes a cache there refuses a path another account can write. See
+// fsutil.MkdirAll; the incident was @swc/core refusing to load its native
+// binding, which surfaced as a pnpm build step exiting 1 with nothing in the
+// output about permissions.
+func (o *Orchestrator) releaseRoot(project, commit string) (string, error) {
+	root := filepath.Join(o.buildsDir, project, commit)
+	for _, dir := range []string{o.cfg.StateDir, o.buildsDir, filepath.Dir(root), root} {
+		if err := fsutil.MkdirAll(dir, 0o755); err != nil {
+			return "", fmt.Errorf("reconcile: release root: %w", err)
+		}
+	}
+	return root, nil
+}
+
 // buildRelease discards any partial tree (when there is no .built marker),
 // materializes the resolved ref, and runs the build, streaming output to the
 // commit's build.log. It is the section of up guarded by the global build
@@ -1119,6 +1143,12 @@ func (o *Orchestrator) buildRelease(ctx context.Context, url, projectName, ref s
 	if !forceBuild && build.Exists(o.buildsDir, projectName, commit) {
 		return commit, nil
 	}
+
+	root, err := o.releaseRoot(projectName, commit)
+	if err != nil {
+		return commit, err
+	}
+
 	actual := commit
 	if !marker {
 		// Docs/07 invariant 4: the .built marker is the only evidence a release
@@ -1138,13 +1168,13 @@ func (o *Orchestrator) buildRelease(ctx context.Context, url, projectName, ref s
 		actual = sha
 	}
 
-	logPath := filepath.Join(o.buildsDir, projectName, commit, "build.log")
+	logPath := filepath.Join(root, "build.log")
 	logFile, err := os.Create(logPath)
 	if err != nil {
 		return actual, fmt.Errorf("reconcile: open build log %s: %w", logPath, err)
 	}
 	bspec := build.Spec{
-		Root:    filepath.Join(o.buildsDir, projectName, commit),
+		Root:    root,
 		Dir:     srcDir,
 		Ref:     ref,
 		Before:  effBuild.Before,

@@ -73,7 +73,7 @@ func (o serviceOps) install(configPath string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("service install: locate the user unit directory: %w", err)
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := fsutil.MkdirAll(dir, 0o755); err != nil {
 		return "", fmt.Errorf("service install: create %s: %w", dir, err)
 	}
 	path := filepath.Join(dir, daemonServiceName)

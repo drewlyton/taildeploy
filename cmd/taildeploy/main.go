@@ -12,6 +12,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"github.com/drewlyton/taildeploy/internal/build"
@@ -55,6 +56,17 @@ The config path is taken from -config, else $TAILDEPLOY_CONFIG, else
 `
 
 func main() {
+	// The daemon and the CLI own the state tree, and the daemon runs the
+	// toolchain that fills it. systemd's user manager starts a unit with umask
+	// 0002, so without this a daemon installed as one makes its own state
+	// directories 0775 and so does every child it runs: `git clone` creates a
+	// checkout's leading directories 0777 &^ umask, node_modules likewise. A
+	// directory another account can write is not a home for state — and a
+	// build's TMPDIR lives under it, which is a failure mode with nothing in it
+	// about permissions (see fsutil.MkdirAll). Ask for the mode explicitly
+	// rather than inherit whatever started this process.
+	syscall.Umask(0o022)
+
 	if err := run(os.Args[1:], os.Stdout, os.Stderr); err != nil {
 		fmt.Fprintf(os.Stderr, "taildeploy: %v\n", err)
 		os.Exit(1)

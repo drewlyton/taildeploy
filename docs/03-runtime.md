@@ -127,6 +127,27 @@ checkout the command was expanded against), and `PATH` (the daemon's own,
 because the systemd user manager starts a unit with a minimal `PATH` that does
 not contain the operator's toolchain).
 
+## Directory modes
+
+Every directory the daemon creates is created with the group- and other-write
+bits cleared, and the process sets umask `0022` at startup rather than
+inheriting one. Both halves are needed: `os.MkdirAll` narrows the mode it is
+given by the process umask, and `git clone` creates a checkout's leading
+directories `0777 &^ umask`, so under the systemd user manager's default `0002`
+a release root comes out `0775` whatever the code asked for.
+
+It matters because a build's scratch directory is inside the release root and is
+what the toolchain is handed as `TMPDIR`. A tool that materializes a cache there
+— anything with a napi-rs native binding, for instance — refuses a path another
+account can write, and reports that as a build failure with nothing in it about
+permissions. The check it makes covers every directory above the scratch dir,
+not just the parent, and the directories above a state dir are the operator's
+(the install directory it was created in, a home directory), which their own
+umask usually leaves `0775` too. So before the toolchain is handed the path, the
+whole of it is cleared (`fsutil.SealPath`), and a directory that cannot be
+cleared fails the build naming it. See [09-decisions.md](09-decisions.md) ("The
+state tree is not writable by others").
+
 ## Startup order
 
 This order is load-bearing. The application may need its public URL at startup,

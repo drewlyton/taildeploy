@@ -136,7 +136,7 @@ type fileJSON struct {
 // records stayed: a silent half-working instance. Fail loudly with the one fix,
 // as config.Load does for an unknown key.
 func Open(dir string) (*Store, error) {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := fsutil.MkdirAll(dir, 0o755); err != nil {
 		return nil, fmt.Errorf("projects: create %s: %w", dir, err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, legacyFileName)); err == nil {
