@@ -266,7 +266,7 @@ function NewDeploymentForm({
       <DialogHeader>
         <DialogTitle>New deployment</DialogTitle>
         <DialogDescription>
-          Build a project at a ref and publish it as a node on the tailnet.
+          Deploy a project privately on your tailnet.
         </DialogDescription>
       </DialogHeader>
 
