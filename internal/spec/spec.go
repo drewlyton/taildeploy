@@ -30,12 +30,12 @@ type Run struct {
 	Ports int `json:"ports"`
 	// Health is an optional readiness path (HTTP GET) used by the probe.
 	Health string `json:"health,omitempty"`
-	// Env is non-secret environment declared in config: rendered into the unit
-	// as Environment= lines and available to run.command as ${NAME}
-	// placeholders. It is for configuration, not secrets — a value written this
-	// way is visible to `systemctl show` and to every user on the box. Secrets
-	// stay in the per-deployment env file, read by the process through
-	// EnvironmentFile=.
+	// Env is non-secret environment declared in config: passed to the unit as
+	// literal systemd-run --setenv values and available to run.command as
+	// ${NAME} placeholders. It is for configuration, not secrets — a value
+	// written this way is visible to `systemctl show` and to every user on the
+	// box. Secrets stay in the per-deployment env file, read by the process
+	// through EnvironmentFile=.
 	Env map[string]string `json:"env,omitempty"`
 }
 

@@ -16,8 +16,8 @@ var argVar = regexp.MustCompile(`\$\{([^}]*)\}`)
 // left to systemd.
 var envKey = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-// ValidEnvKey reports whether key can be a systemd environment variable name.
-func ValidEnvKey(key string) bool { return envKey.MatchString(key) }
+// validEnvKey reports whether key can be a systemd environment variable name.
+func validEnvKey(key string) bool { return envKey.MatchString(key) }
 
 // ValidateEnv rejects the first environment entry systemd could not carry: a
 // key that is not a legal variable name, or a value with a control character.
@@ -30,7 +30,7 @@ func ValidEnvKey(key string) bool { return envKey.MatchString(key) }
 // non-printable character is refused.
 func ValidateEnv(env map[string]string) error {
 	for _, k := range sortedKeys(env) {
-		if !ValidEnvKey(k) {
+		if !validEnvKey(k) {
 			return fmt.Errorf("%q is not a legal environment variable name ([A-Za-z_][A-Za-z0-9_]*)", k)
 		}
 		if err := validateEnvValue(env[k]); err != nil {

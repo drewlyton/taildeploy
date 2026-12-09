@@ -42,7 +42,6 @@ var (
 
 // Allocator hands out blocks from a per-state-dir port database.
 type Allocator struct {
-	stateDir string
 	path     string // <stateDir>/ports.json
 	lockPath string // <stateDir>/ports.json.lock
 }
@@ -52,7 +51,6 @@ type Allocator struct {
 // allocation; a missing file is an empty database, not an error.
 func Open(stateDir string) (*Allocator, error) {
 	a := &Allocator{
-		stateDir: stateDir,
 		path:     filepath.Join(stateDir, "ports.json"),
 		lockPath: filepath.Join(stateDir, "ports.json.lock"),
 	}

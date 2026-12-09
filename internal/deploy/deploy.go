@@ -115,9 +115,9 @@ func (s *Service) Create(ctx context.Context, req Request) (store.Deployment, er
 	if err := validateCommand(run.Command); err != nil {
 		return store.Deployment{}, err
 	}
-	// A declared value becomes an Environment= line in the unit. Refuse one
-	// systemd could not carry here, before a build, rather than leaving a unit
-	// that fails to load.
+	// A declared value is passed to the unit as a systemd-run --setenv entry.
+	// Refuse one systemd could not carry here, before a build, rather than
+	// leaving a unit that fails to load.
 	if err := units.ValidateEnv(run.Env); err != nil {
 		return store.Deployment{}, fmt.Errorf("%w: %v", ErrInvalidEnv, err)
 	}
