@@ -115,7 +115,7 @@ func TestResumeIsAsync(t *testing.T) {
 	entered := make(chan struct{}, 1)
 	release := make(chan struct{})
 	done := make(chan struct{})
-	at.a.resumeFn = func(ctx context.Context, name string) (store.Deployment, error) {
+	at.a.resumeFn = func(ctx context.Context, name string, reservedAt time.Time) (store.Deployment, error) {
 		entered <- struct{}{}
 		<-release
 		close(done)

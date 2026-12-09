@@ -236,7 +236,7 @@ func (a *API) handleResume(w http.ResponseWriter, r *http.Request) {
 	ctx := context.Background()
 	go func() {
 		_ = a.jobs.Run(name, func() error {
-			_, err := a.resumeFn(ctx, name)
+			_, err := a.resumeFn(ctx, name, now)
 			return err
 		})
 	}()

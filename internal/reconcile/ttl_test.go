@@ -214,7 +214,7 @@ func TestConvergeStopsExpiredInsteadOfRebuilding(t *testing.T) {
 func TestRecoverTemporaryDoesNotSurviveAReboot(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC)
-	o, st, u, _, commit := ttlFixture(t, now, nil)
+	o, st, _, _, commit := ttlFixture(t, now, nil)
 
 	seedRecord(t, st, temporaryRecord("temp", commit, store.StateLive, now, false))
 	seedRecord(t, st, trackedRecord("persist", commit, store.StateLive))
@@ -238,5 +238,77 @@ func TestRecoverTemporaryDoesNotSurviveAReboot(t *testing.T) {
 	if persist.State != store.StateLive {
 		t.Errorf("persistent state = %q, want live (a persistent deployment comes back)", persist.State)
 	}
-	_ = u
+}
+
+// TestResumeDoesNotReverseAConcurrentStop pins docs/07 invariant 2 for the new
+// resume path. The API reserves building and hands that version to
+// ResumeReserved; a stop that lands while the resume is in flight writes a new
+// version, so the resume's starting write loses. Removing the UpdatedAt anchor
+// makes the resume flip the stopped record back to live and this test fails.
+func TestResumeDoesNotReverseAConcurrentStop(t *testing.T) {
+	now := time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC)
+	o, st, _, n, commit := ttlFixture(t, now, nil)
+
+	reserved := temporaryRecord("app-main", commit, store.StateBuilding, now, true)
+	reserved.CreatedAt = now
+	reserved.UpdatedAt = now
+	seedRecord(t, st, reserved)
+
+	// Force the node path so the resume blocks inside nodes.Up, after it has
+	// read the record but before its "starting" write.
+	n.active = false
+	n.upReached = make(chan struct{}, 1)
+	n.upBlock = make(chan struct{})
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := o.ResumeReserved(context.Background(), "app-main", now)
+		done <- err
+	}()
+
+	<-n.upReached
+	if err := o.Down(context.Background(), "app-main"); err != nil {
+		t.Fatalf("Down during Resume: %v", err)
+	}
+	close(n.upBlock)
+
+	if err := <-done; err == nil {
+		t.Fatal("Resume succeeded, want it to lose to the concurrent stop")
+	}
+	rec, err := st.Get("app-main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.State != store.StateStopped {
+		t.Fatalf("state = %q, want stopped: a concurrent stop must not be reversed", rec.State)
+	}
+}
+
+// TestAnAutomaticStartDoesNotRenewAnExpiredWindow pins that only a deliberate
+// start (a resume or a manual redeploy) renews a deadline that has passed. An
+// automatic up leaves the deadline in the past, so the reaper stops the
+// deployment on the next tick instead of the deadline being silently extended.
+func TestAnAutomaticStartDoesNotRenewAnExpiredWindow(t *testing.T) {
+	now := time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC)
+	o, st, _, _, commit := ttlFixture(t, now, nil)
+	repo, ok := o.repos.Get("app")
+	if !ok {
+		t.Fatal("repo app not configured")
+	}
+	rec := temporaryRecord("app-main", commit, store.StateLive, now, true)
+	seedRecord(t, st, rec)
+
+	if _, err := o.up(context.Background(), repo, "main", "app-main", upRequest{}); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	got, err := st.Get("app-main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.ExpiresAt.Equal(rec.ExpiresAt) {
+		t.Errorf("ExpiresAt = %v, want the unchanged past deadline %v", got.ExpiresAt, rec.ExpiresAt)
+	}
+	if !got.Expired(now) {
+		t.Error("record is no longer expired; an automatic start must not renew the window")
+	}
 }
