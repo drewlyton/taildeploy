@@ -56,9 +56,9 @@ Base path `/api`. All responses are `application/json` unless noted.
   `${RELEASE}` and the checkout with `${SRC}` — see
   [04-config.md](04-config.md) for the full placeholder list. `run.env` is
   non-secret configuration declared per repo (or per request); its values are
-  written into the unit as `Environment=` and are visible in this record, so
-  secrets belong in the deployment's env file, never here. Precedence is
-  documented in [04-config.md](04-config.md).
+  passed to the unit as `systemd-run --setenv=NAME=value` and are visible in
+  this record, so secrets belong in the deployment's env file, never here.
+  Precedence is documented in [04-config.md](04-config.md).
 - `ephemeral` is whether the node is registered as ephemeral (control reaps it
   when it goes offline). It defaults to true and is a node property only.
 - `state` is `building`, `starting`, `live`, `failed`, or `stopped`.

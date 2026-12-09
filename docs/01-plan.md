@@ -36,7 +36,7 @@ The whole architectural bet. One `process` deployment, end to end, from a CLI.
 | Transient unit control | `internal/units` | `systemd-run` transient units, start/stop, `is-active`, readiness probe, listener discovery. Behind an injectable interface. |
 | Node lifecycle | `internal/nodes` | Start the node unit, read `ready:` and `tags:` from the journal once, persist the URL, expose status. |
 | Orchestration | `cmd/taildeploy` | The startup order in [03-runtime.md](03-runtime.md): allocate, node, read URL, app, probe, live. |
-| Port probing | `internal/units` | TCP accept on port 0, or the health path if configured, with a timeout. |
+| Port probing | `internal/units` | TCP accept on `PORT0`, or the health path if configured, with a timeout. |
 
 **Exit:** `taildeploy up <repo> <ref>` brings up a real application on a real
 tailnet at a `https://` URL, and `taildeploy down <name>` takes it away. Restart

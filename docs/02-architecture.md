@@ -46,8 +46,11 @@ internal/units/       transient systemd unit control, readiness probe, listener 
 internal/nodes/       node lifecycle and journal reading
 internal/spec/        the shared Build/Run value types and their merge (leaf, no deps)
 internal/store/       deployment records
+internal/lockfile/    the advisory file lock the state stores share
 internal/deploy/      the one creation receiver: request -> building record
 internal/reconcile/   desired commit vs live, on a poll
+internal/events/      the best-effort SSE fan-out hub
+internal/jobs/        the per-name serialized job runner
 internal/api/         HTTP JSON + SSE
 internal/web/         embedded SPA, plus the dev proxy
 web/                  the React application
@@ -103,8 +106,7 @@ and leaves the working one alone.
 | `ports` | The allocated block, persisted. |
 | `url` | Learned once from the node, then never recomputed. |
 | `state` | See below. |
-| `env_file` | Path to a `0600` file of `KEY=value` lines. |
-| `tag`, `identity` | Node configuration. |
+| `tag` | The configured ACL tag. The applied tags are not stored (Phase 6 tag drift). |
 
 ## States
 
@@ -122,7 +124,7 @@ not overwrite them, so a concurrent stop cannot be reversed.
 ```
 <state_dir>/repos.json
 <state_dir>/builds/<repo>/<sha>/{src,meta.json,.built}
-<state_dir>/deployments/<name>/{deployment.json,env,data/,releases/<sha>/,current}
+<state_dir>/deployments/<name>/{deployment.json,env,data/}
 <state_dir>/nodes/<hostname>/tailscaled.state
 <state_dir>/ports.json
 ```

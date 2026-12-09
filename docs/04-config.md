@@ -191,9 +191,9 @@ when choosing a block.
 
 `run.env` is a map of `NAME: value`, declared per repo in `repos.json` or in a
 create request that carries `run`. It is for configuration, not secrets: the
-values become `Environment=` lines in the application unit, are visible to
-`systemctl show`, and are echoed back in the deployment record. Secrets stay in
-the file below.
+values are passed to the unit as `systemd-run --setenv=NAME=value`, are visible
+to `systemctl show`, and are echoed back in the deployment record. Secrets stay
+in the file below.
 
 ```json
 "run": {
@@ -217,7 +217,8 @@ the file below.
   newline in particular — is refused at creation, because systemd rejects
   non-printable environment values.
 - Declared `env` is merged key by key across the layers, like every other field:
-  the request wins over `repos.json`, which wins over the host default.
+  the request wins over `repos.json`. There is no host-level `env` default:
+  `[defaults.run] env` is an unknown key and is rejected at load.
 
 ## Secrets
 

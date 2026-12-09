@@ -92,16 +92,20 @@ ephemeral flag — see [docs/05-api.md](docs/05-api.md).
 cmd/taildeploy/       CLI and daemon
 internal/config/      TOML host settings and build/run defaults
 internal/repos/       the repository list (repos.json)
-internal/spec/        the shared Build/Run value types
+internal/spec/        the shared Build/Run value types and their merge
 internal/naming/      repo + branch -> node name
 internal/git/         ref resolution; shallow fetch of one ref
 internal/build/       build command -> release
 internal/ports/       a stable port block per deployment
-internal/units/       systemd unit generation and control
+internal/fsutil/      the atomic file write and writable-dir check
+internal/units/       transient systemd unit control, readiness probe, listener discovery
 internal/nodes/       node lifecycle and journal reading
 internal/store/       deployment records (build/run/ephemeral included)
+internal/lockfile/    the advisory file lock the state stores share
 internal/deploy/      the one creation receiver (request -> record)
 internal/reconcile/   the keep-up-to-date loop
+internal/events/      the SSE fan-out hub
+internal/jobs/        the per-name serialized job runner
 internal/api/         HTTP JSON and SSE
 internal/web/         the embedded UI, and the dev proxy
 web/                  the React application

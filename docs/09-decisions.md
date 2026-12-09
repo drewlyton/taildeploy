@@ -90,8 +90,9 @@ prerequisite for shipping, never for compiling or testing the backend.
 
 ## systemd is the supervisor
 
-**Decision.** Every deployment is systemd user units. The daemon generates and
-controls them and otherwise stays out of the process business.
+**Decision.** Every deployment is systemd user units. The daemon starts and
+controls them (transient `systemd-run` units) and otherwise stays out of the
+process business.
 
 **Why.** Measured: cgroup limits enforced in the kernel's own files, journald
 for logs with rotation and tailing, `Restart=on-failure` restarting a failing
@@ -245,7 +246,8 @@ places. `EnvironmentFile=` is the one path that is not.
 ## Transient units for previews, persistent for services
 
 **Decision.** Previews are `systemd-run` units that vanish on reboot. Services
-are unit files, enabled.
+are unit files, enabled. v1 builds only the transient half: every deployment is
+a preview, and persistent services are a Phase 6 task, not built.
 
 **Why.** A preview that does not outlive a reboot is correct behaviour, and it
 turns cleanup into a property of the system rather than a background job.
@@ -404,10 +406,10 @@ before the rule keeps its command and keeps working.
 ## Declared env for non-secrets; the file for secrets
 
 **Decision.** `run.env` — a map of `NAME: value` in `spec.Run`, declarable in a
-repo's `repos.json` `run` block or in a create request — is rendered into the
-application unit as `Environment=` lines. The per-deployment env file at
-`<state_dir>/deployments/<name>/env` and its `EnvironmentFile=-` stay exactly as
-they are, and still win at runtime.
+repo's `repos.json` `run` block or in a create request — is passed to the
+application unit as `systemd-run --setenv=NAME=value` arguments. The
+per-deployment env file at `<state_dir>/deployments/<name>/env` and its
+`EnvironmentFile=-` stay exactly as they are, and still win at runtime.
 
 **Why.** The only way to set an environment variable was the per-deployment
 file, which nothing creates: it was hand-written during a deployment and is
@@ -424,10 +426,9 @@ secret still overrides a declared value at runtime. A declared value is also a
 
 **Cost.** A declared value is visible in the unit, in `systemctl show`, and in
 the API's deployment record — that is the point, and the reason it is not the
-route for secrets. systemd is also picky: `Environment=` expands `%` as a
-specifier and rejects non-printable characters, so the renderer doubles `%` and
-escapes `"` and `\`, and creation refuses a key outside
-`[A-Za-z_][A-Za-z0-9_]*` or a value with a control character with a `422`.
+route for secrets. systemd is also picky: it rejects non-printable environment
+values, so creation refuses a key outside `[A-Za-z_][A-Za-z0-9_]*` or a value
+with a control character with a `422`.
 
 ---
 
@@ -460,7 +461,7 @@ false.
 
 ## Readiness is a TCP accept unless a health path is set
 
-**Decision.** `units.Probe` connects to `127.0.0.1:PORT0`, or does an HTTP GET of
+**Decision.** `units.ProbeWhile` connects to `127.0.0.1:PORT0`, or does an HTTP GET of
 `run.health` when it is set, accepting any 2xx or 3xx.
 
 **Why.** Most applications accept a connection well before they would answer a
@@ -666,9 +667,9 @@ accepts traffic:
   leftover units.
 
 A record that carries no clone URL and names a repo no longer in `repos.json`
-cannot be re-driven and is recorded `stopped`. Recovery and the poll converge with the down-then-up
-revival disabled, so a stop that lands in the window between their decision and
-the converge is never mistaken for an explicit down-then-up.
+cannot be re-driven and is recorded `stopped`. Recovery and the poll converge
+through `up`, which never revives a stopped record, so a stop that lands in the
+window between their decision and the converge wins.
 
 **Why.** This is the reading of docs/07 invariant 7 under which both halves do
 distinct work on disjoint states: "anything not actually active is marked

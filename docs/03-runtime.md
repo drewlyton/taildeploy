@@ -77,6 +77,8 @@ Description=taildeploy app %i
 Type=simple
 WorkingDirectory=<CHECKOUT_DIR>
 EnvironmentFile=-<ENV_FILE>
+# DATA and every declared env entry are one systemd-run --setenv=NAME=value
+# argument; systemd-run reflects them as the unit's Environment= property.
 Environment="DATA=<STATE_DIR>/deployments/<NAME>/data"
 Environment="<DECLARED_ENV>=<value>"
 ExecStart=<argv, fully expanded>

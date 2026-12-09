@@ -55,8 +55,8 @@ One binary, three surfaces:
    `open` drive the same code path the API uses (`internal/deploy` and
    `internal/reconcile`), not the API itself.
 3. A React application at the daemon's own node: pick a repo and a branch, set
-   the build/start commands and ephemeral flag, click Deploy, watch it reach
-   live, click the URL.
+   the build/start commands, environment, and ephemeral flag, click Deploy,
+   watch it reach live, click the URL.
 
 ## One kind: a process on an allocated port
 
@@ -203,8 +203,10 @@ Vite + React + TypeScript, embedded in the Go binary. Full specification in
 - A failed deployment must answer three questions on screen, because there are
   three ways to fail: the build failed, the node never came up (usually a bad
   auth key), or the application never became ready.
-- Keep the frontend dependency count small. No component library until a
-  decision records one.
+- The component library is in scope by decision: a hand-written shadcn/ui subset
+  over Radix primitives (see [09-decisions.md](09-decisions.md) and
+  [06-ui.md](06-ui.md)). Keep it to hand-written components; add no data-table,
+  form, or date library.
 
 ## Do not build
 
