@@ -1,11 +1,11 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { createRoute, useNavigate } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronDownIcon, LoaderCircleIcon, PlusIcon, XIcon } from 'lucide-react'
 import { rootRoute } from './__root'
 import { api, errorMessage } from '../api/client'
-import { useRefs, useProjects } from '../api/queries'
+import { useProject, useRefs, useProjects } from '../api/queries'
 import type { CreateDeployment, Run } from '../api/types'
 import { argv, deriveName, nameError, ttlDays } from '../lib/format'
 import { cn } from '../lib/utils'
@@ -120,6 +120,7 @@ export function NewDeployment() {
 
   const [project, setProject] = useState('')
   const refs = useRefs(project)
+  const projectEntry = useProject(project)
   const [branch, setBranch] = useState('')
   const [buildCommand, setBuildCommand] = useState('')
   const [startCommand, setStartCommand] = useState('')
@@ -128,6 +129,23 @@ export function NewDeployment() {
   const [ephemeral, setEphemeral] = useState(true)
   const [temporary, setTemporary] = useState(false)
   const [ttlDaysInput, setTtlDaysInput] = useState('7')
+
+  // A project may declare lifecycle defaults. Prefill the toggles from the
+  // entry once per selection: a later refetch must not clobber a toggle the
+  // user has since changed. The form then sends the values explicitly, so what
+  // is shown is what is created. `appliedProject` is the project whose defaults
+  // have been applied, so switching A -> B -> A reapplies A's rather than
+  // keeping B's.
+  const [appliedProject, setAppliedProject] = useState('')
+  useEffect(() => {
+    if (project === '' || appliedProject === project) return
+    const entry = projectEntry.data
+    if (!entry) return
+    setEphemeral(entry.ephemeral ?? true)
+    setTemporary(entry.temporary ?? false)
+    setTtlDaysInput(entry.ttl_days ? String(entry.ttl_days) : '7')
+    setAppliedProject(project)
+  }, [project, appliedProject, projectEntry.data])
 
   // Whether the user has opened "Custom options". The section also opens itself
   // whenever a field inside is invalid (see `sectionOpen`).
@@ -168,7 +186,7 @@ export function NewDeployment() {
   const noProjects = projects.isSuccess && projectList.length === 0
 
   // The TTL is only read when the toggle is on; a persistent deployment sends
-  // neither field. The same positive-integer rule the input hints at is
+  // no ttl_days. The same positive-integer rule the input hints at is
   // enforced here, so an invalid entry blocks Deploy rather than reaching the
   // API.
   const ttlDaysValue = ttlDays(ttlDaysInput)
@@ -183,15 +201,18 @@ export function NewDeployment() {
     nameErr !== undefined || envInvalid || ttlErr !== undefined
   const sectionOpen = customOpen || customInvalid
 
-  // Count what differs from the defaults, so a collapsed section still shows
-  // that it holds a value the user set.
+  // Count what differs from the project's own defaults, so a collapsed section
+  // still shows that it holds a value the user changed — and a value the
+  // project declares is not counted as a user choice.
+  const projectEphemeral = projectEntry.data?.ephemeral ?? true
+  const projectTemporary = projectEntry.data?.temporary ?? false
   const customCount =
     (trimmedName !== '' ? 1 : 0) +
     (buildCommand.trim() !== '' ? 1 : 0) +
     (startCommand.trim() !== '' ? 1 : 0) +
     envRows.filter((row) => row.key !== '' || row.value !== '').length +
-    (ephemeral ? 0 : 1) +
-    (temporary ? 1 : 0)
+    (ephemeral === projectEphemeral ? 0 : 1) +
+    (temporary === projectTemporary ? 0 : 1)
 
   const create = useMutation({
     mutationFn: (body: CreateDeployment) => api.create(body),
@@ -220,7 +241,7 @@ export function NewDeployment() {
     )
       return
 
-    const body: CreateDeployment = { project, ephemeral }
+    const body: CreateDeployment = { project, ephemeral, temporary }
     if (branch !== '') body.branch = branch
     if (trimmedName !== '') body.name = trimmedName
     if (temporary && ttlDaysValue !== undefined) {

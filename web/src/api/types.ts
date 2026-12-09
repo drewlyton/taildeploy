@@ -54,8 +54,9 @@ export interface Deployment {
 
 /** The body of POST /api/deployments. Only project is required: the build and
  * start commands fall back to the project's configured defaults, the branch to
- * the project's default branch, ephemeral to true, and temporary to false. A
- * temporary deployment's ttl_days defaults to 7 when it is omitted. */
+ * the project's default branch, `ephemeral` to the project's default and then
+ * true, and `temporary` to the project's default and then false. A temporary
+ * deployment's ttl_days defaults to the project's and then 7. */
 export interface CreateDeployment {
   project: string
   branch?: string
@@ -76,6 +77,22 @@ export interface CreateDeployment {
 export interface RefsResponse {
   refs: string[]
   default?: string
+}
+
+/** GET /api/projects/{project}: one project entry. `build`, `run`, `ephemeral`,
+ * `temporary`, and `ttl_days` are omitted when the project declares no
+ * override, so a form can tell "no default" from an explicit value. */
+export interface Project {
+  name: string
+  url: string
+  build?: Build
+  run?: Run
+  /** Default node ephemerality for creates from this project. Omitted = true. */
+  ephemeral?: boolean
+  /** Default lifetime for creates from this project. Omitted = false. */
+  temporary?: boolean
+  /** Default lifetime in days when temporary. Omitted = 7. */
+  ttl_days?: number
 }
 
 export interface Me {

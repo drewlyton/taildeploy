@@ -1,8 +1,13 @@
 # Projects
 
-**Status: design, not yet implemented.** This is the target state and the plan
-to reach it. The specification docs (`02` onward) change as each stage lands,
-each with an entry in [09-decisions.md](09-decisions.md).
+**Status: implemented, except Stage C.** Stages A, B, and D landed and the
+specification docs (`02` onward) were updated with them;
+[09-decisions.md](09-decisions.md) records the decision ("A project, not a repo,
+is the primitive"). The projects management screen (Stage C) is not built.
+
+**Not verified here:** the end-to-end harness (`hack/e2e/run-api.sh`) was not run
+— it needs a real systemd host and a tailnet. That run is still to be done by
+hand.
 
 ## 1. Vocabulary
 
@@ -214,7 +219,7 @@ Each stage compiles and tests on its own, keeps `go build ./...` and
 `go test ./...` working with no Node installed, and updates the docs it
 invalidates.
 
-### Stage A — the rename, no behaviour change
+### Stage A — the rename, no behaviour change (done)
 
 - Move `internal/repos` → `internal/projects`; `repos.Repo` → `projects.Project`;
   file `projects.json`.
@@ -233,7 +238,10 @@ invalidates.
 monorepo of two projects over one source deploys two sites, each with its own
 build/run, in `hack/e2e`.
 
-### Stage B — project lifecycle defaults
+**Not run:** the harness needs a real host; the Go and TypeScript checks are
+green, the harness run is outstanding.
+
+### Stage B — project lifecycle defaults (done)
 
 - `projects.Project` gains `Ephemeral *bool`, `Temporary *bool`, `TTLDays int`;
   the write path rejects a negative `ttl_days` with a `422`.
@@ -248,12 +256,14 @@ constant, in both directions for each boolean), plus one create from a temporary
 project with no request fields that lands `temporary: true, ttl_days: 7` and an
 `expires_at` in the record.
 
-### Stage C — the UI (when wanted)
+### Stage C — the projects management screen (not built)
 
-A projects screen (add/edit/delete with lifecycle fields), and a create form
-that shows the effective defaults it is about to inherit. Labels say "site".
+A projects screen: add, edit, and delete a project with its build/run and
+lifecycle fields. Labels say "site". The create form's prefill from the project
+entry landed with Stage B, so the lifecycle defaults are shown before they are
+inherited.
 
-### Stage D — settle the docs
+### Stage D — settle the docs (done)
 
 `02-architecture.md` (components, record table, vocabulary), `04-config.md`
 (the `projects.json` reference), `05-api.md`, `06-ui.md`, `07-reconciler.md`,

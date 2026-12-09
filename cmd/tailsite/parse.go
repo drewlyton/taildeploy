@@ -20,11 +20,30 @@ type command struct {
 	dir         string // build <dir>
 	name        string // up --name / down|open|resume <name>
 	temporary   bool   // up --temporary
+	noTemporary bool   // up --no-temporary
 	days        int    // up --days N (0 means the default)
 	projectSub  string // project add|ls|rm
 	projectName string // project add|rm
 	repoURL     string // project add
 	serviceSub  string // service install|uninstall
+}
+
+// temporaryOverride is the tri-state temporary flag: nil when neither
+// --temporary nor --no-temporary was given, so the project's own default
+// applies; otherwise the explicit choice. A request must be able to say "off"
+// over a project that defaults to temporary, which is what --no-temporary is
+// for.
+func (c *command) temporaryOverride() *bool {
+	switch {
+	case c.temporary:
+		v := true
+		return &v
+	case c.noTemporary:
+		v := false
+		return &v
+	default:
+		return nil
+	}
 }
 
 // configPathFrom resolves the config path: the -config flag (already applied
@@ -87,6 +106,8 @@ func parseArgs(args []string, getenv func(string) string) (*command, error) {
 				cmd.name = strings.TrimPrefix(a, "-name=")
 			case a == "--temporary" || a == "-temporary":
 				cmd.temporary = true
+			case a == "--no-temporary" || a == "-no-temporary":
+				cmd.noTemporary = true
 			case a == "--days" || a == "-days":
 				if i+1 >= len(rest) {
 					return nil, errors.New("up: --days requires a value")
@@ -109,7 +130,7 @@ func parseArgs(args []string, getenv func(string) string) (*command, error) {
 			}
 		}
 		if len(pos) < 1 || len(pos) > 2 {
-			return nil, errors.New("up: want <project> [branch] [--name N] [--temporary] [--days N]")
+			return nil, errors.New("up: want <project> [branch] [--name N] [--temporary|--no-temporary] [--days N]")
 		}
 		cmd.project = pos[0]
 		if len(pos) == 2 {

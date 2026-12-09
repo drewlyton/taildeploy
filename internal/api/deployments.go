@@ -17,7 +17,7 @@ type createRequest struct {
 	Branch    string     `json:"branch"`
 	Name      string     `json:"name"`
 	Ephemeral *bool      `json:"ephemeral"`
-	Temporary bool       `json:"temporary"`
+	Temporary *bool      `json:"temporary"`
 	TTLDays   int        `json:"ttl_days"`
 	Build     spec.Build `json:"build"`
 	Run       spec.Run   `json:"run"`

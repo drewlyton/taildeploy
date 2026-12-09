@@ -1,6 +1,6 @@
 import { queryOptions, useQuery } from '@tanstack/react-query'
 import { api } from './client'
-import type { Deployment, Me, RefsResponse } from './types'
+import type { Deployment, Me, Project, RefsResponse } from './types'
 
 // The API's deployments list is small and cheap, so it is polled as a fallback
 // for the event stream rather than paged. See docs/05-api.md.
@@ -24,6 +24,14 @@ const projectsQuery = queryOptions<string[]>({
   queryFn: api.projects,
   staleTime: 5 * 60_000,
 })
+
+const projectQuery = (name: string) =>
+  queryOptions<Project>({
+    queryKey: ['project', name],
+    queryFn: () => api.project(name),
+    enabled: name !== '',
+    staleTime: 60_000,
+  })
 
 const refsQuery = (project: string) =>
   queryOptions<RefsResponse>({
@@ -50,6 +58,10 @@ export function useDeployment(name: string) {
 
 export function useProjects() {
   return useQuery(projectsQuery)
+}
+
+export function useProject(name: string) {
+  return useQuery(projectQuery(name))
 }
 
 export function useRefs(project: string) {

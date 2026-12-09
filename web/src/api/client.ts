@@ -3,6 +3,7 @@ import type {
   CreateDeployment,
   Deployment,
   Me,
+  Project,
   RefsResponse,
 } from './types'
 
@@ -70,6 +71,9 @@ export const api = {
     const r = await request<{ projects?: string[] }>('/api/projects')
     return r?.projects ?? []
   },
+
+  /** One project entry, including the lifecycle defaults a create inherits. */
+  project: (name: string) => request<Project>(`/api/projects/${enc(name)}`),
 
   /** A project's remote heads, plus its default branch when the daemon reports
    * one. The API sends "" when the remote has no HEAD branch, which is "not

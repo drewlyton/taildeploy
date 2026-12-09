@@ -90,6 +90,7 @@ build/run overrides live. One JSON object with a `projects` array:
 | `name` | Short identifier used in the API, the UI, and the derived node name. Unique. |
 | `url` | Clone URL. Never committed in this repository — see below. |
 | `build`, `run` | Optional overrides for the host's `[defaults.*]`, same keys. A field left out inherits the default. `run.env` is a map of non-secret environment (see below). |
+| `ephemeral`, `temporary`, `ttl_days` | Optional deployment lifecycle defaults for creates from this project. `ephemeral` omitted means true and `temporary` omitted means false; `ttl_days` omitted means 7 when the effective temporary is true. A create request overrides each. |
 
 Two entries may share one `url`. That is how a monorepo with several deployable
 targets — a web app and an API in one repository — is expressed; the CLI adds
@@ -117,15 +118,17 @@ removes one — see [05-api.md](05-api.md). Both writers go through the same
 ## How a create resolves a project
 
 A create request is `{project, branch?, name?, ephemeral?, temporary?, ttl_days?,
-build?, run?}` ([05-api.md](05-api.md)). `temporary` and `ttl_days` are a
-deployment-level lifetime, not host config: `temporary` defaults to false, and
-when it is true `ttl_days` defaults to 7. The expiry is computed once at
-creation and persisted in the record. The effective scripts are layered, each
-layer winning over the next:
+build?, run?}` ([05-api.md](05-api.md)). Two chains layer, each layer winning over
+the next:
 
-1. the request's `build`/`run` (an omitted field falls through),
-2. the project's `build`/`run` from `projects.json`,
-3. the host's `[defaults.build]`/`[defaults.run]`.
+1. **scripts:** the request's `build`/`run` (an omitted field falls through),
+   then the project's `build`/`run` from `projects.json`, then the host's
+   `[defaults.build]`/`[defaults.run]`.
+2. **lifecycle:** the request, then the project, then the constants — ephemeral
+   true, temporary false, and seven days when temporary. The request's zero
+   values mean "not set", so a project declares a temporary-preview or a
+   persistent default once and every create inherits it; a request can still
+   send `temporary: false` to override a project that defaults to temporary.
 
 The resolved values — and the project's clone URL — are then **persisted in the
 deployment record**. A redeploy, a poll converge, and crash recovery read the
@@ -133,10 +136,10 @@ record, not `projects.json` and not the config, so a deployment keeps working ev
 after its project is removed from `projects.json`.
 
 The record is the source of truth for what runs. Once created, the effective
-build, run, and ephemeral are written into it, together with the temporary
-lifetime and its absolute expiry. There is no host-level TTL default: a
-purpose-built constant (`store.DefaultTTLDays`, 7) is the only default, and a
-temporary deployment's deadline lives on its record, not in the config.
+build, run, and lifecycle are written into it, together with the absolute
+expiry. There is no host-level lifecycle default: the constants are the bottom
+layer, a project is the only file that can declare one, and a temporary
+deployment's deadline lives on its record, computed once at creation.
 
 ## The run command
 

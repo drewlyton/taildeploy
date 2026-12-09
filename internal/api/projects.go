@@ -22,22 +22,53 @@ type projectJSON struct {
 	URL   string      `json:"url"`
 	Build *spec.Build `json:"build,omitempty"`
 	Run   *spec.Run   `json:"run,omitempty"`
+
+	Ephemeral *bool `json:"ephemeral,omitempty"`
+	Temporary *bool `json:"temporary,omitempty"`
+	TTLDays   int   `json:"ttl_days,omitempty"`
 }
 
 // presentProject maps a stored entry to its wire form.
 func presentProject(r projects.Project) projectJSON {
-	return projectJSON{Name: r.Name, URL: r.URL, Build: r.Build, Run: r.Run}
+	return projectJSON{
+		Name:      r.Name,
+		URL:       r.URL,
+		Build:     r.Build,
+		Run:       r.Run,
+		Ephemeral: r.Ephemeral,
+		Temporary: r.Temporary,
+		TTLDays:   r.TTLDays,
+	}
 }
 
 // projectRequest is the body of a project write. name is required for POST and must
 // be absent or equal to the path on PUT. build and run are the project's optional
 // overrides; omitting one clears it, so the write is a replacement, not a
-// merge.
+// merge. ephemeral, temporary, and ttl_days are the lifecycle defaults; omitting
+// a pointer clears it back to the constant.
 type projectRequest struct {
 	Name  string      `json:"name"`
 	URL   string      `json:"url"`
 	Build *spec.Build `json:"build"`
 	Run   *spec.Run   `json:"run"`
+
+	Ephemeral *bool `json:"ephemeral"`
+	Temporary *bool `json:"temporary"`
+	TTLDays   int   `json:"ttl_days"`
+}
+
+// projectFromRequest maps a write body to an entry. name is the identity: the
+// body's on POST, the path's on PUT.
+func projectFromRequest(name string, req projectRequest) projects.Project {
+	return projects.Project{
+		Name:      name,
+		URL:       req.URL,
+		Build:     req.Build,
+		Run:       req.Run,
+		Ephemeral: req.Ephemeral,
+		Temporary: req.Temporary,
+		TTLDays:   req.TTLDays,
+	}
 }
 
 // mapProjectError turns the projects and deploy sentinels a project write can return
@@ -155,7 +186,7 @@ func (a *API) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	project := projects.Project{Name: req.Name, URL: req.URL, Build: req.Build, Run: req.Run}
+	project := projectFromRequest(req.Name, req)
 	if err := project.Validate(); err != nil {
 		a.serveError(w, mapProjectError(err))
 		return
@@ -191,7 +222,7 @@ func (a *API) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	project := projects.Project{Name: name, URL: req.URL, Build: req.Build, Run: req.Run}
+	project := projectFromRequest(name, req)
 	if err := project.Validate(); err != nil {
 		a.serveError(w, mapProjectError(err))
 		return

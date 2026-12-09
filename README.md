@@ -84,7 +84,7 @@ The config path is `-config <path>`, else `$TAILSITE_CONFIG`, else
 key. The full reference is [docs/04-config.md](docs/04-config.md).
 
 **`<state_dir>/projects.json`** is the project list, with optional per-project
-build and run overrides. Manage it with the CLI:
+build, run, and lifecycle defaults. Manage it with the CLI:
 
 ```sh
 tailsite project add dashboard git@github.com:example/dashboard.git
@@ -116,7 +116,7 @@ tailsite resume nav-preview  # bring it back at the same URL
 
 | Command                                                  | What it does                                                  |
 | -------------------------------------------------------- | ------------------------------------------------------------- |
-| `up <project> [branch] [--name N] [--temporary] [--days N]` | Build and deploy; print the URL                               |
+| `up <project> [branch] [--name N] [--temporary\|--no-temporary] [--days N]` | Build and deploy; print the URL |
 | `ls`                                                     | List deployments with state and URL                           |
 | `open <name>`                                            | Print a deployment's stored URL                               |
 | `down <name>`                                            | Stop the app and node (keeps the record, port block, and URL) |
@@ -197,6 +197,11 @@ is stopped automatically when its TTL expires (`--days`, default 7). Expiry
 stops it, never deletes it, and `resume` brings it back at the same URL with a
 fresh window. Non-temporary deployments are brought back after a reboot;
 temporary ones are not.
+
+Both can also be declared as a project's defaults — `ephemeral`, `temporary`,
+and `ttl_days` in `projects.json` — so a preview project does not repeat them on
+every create. A request overrides the project; `--no-temporary` turns off a
+project that defaults to temporary.
 
 ## HTTP API
 

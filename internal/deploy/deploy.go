@@ -47,9 +47,10 @@ type Request struct {
 	Ephemeral *bool
 	// Temporary marks the deployment as temporary: it is stopped when its TTL
 	// passes (it is not deleted, so it stays resumable) and it is not brought
-	// back after a reboot. TTLDays is its lifetime in days; zero when temporary
-	// means DefaultTTLDays, and it is ignored when Temporary is false.
-	Temporary bool
+	// back after a reboot. nil means inherit the project's default, which is
+	// false when it has none. TTLDays is its lifetime in days; zero means
+	// inherit, and it is ignored when the effective temporary is false.
+	Temporary *bool
 	TTLDays   int
 	// Build and Run override the project's configured fallback. An omitted
 	// (nil/zero) field falls back to the project.
@@ -178,27 +179,10 @@ func (s *Service) Create(ctx context.Context, req Request) (store.Deployment, er
 		return store.Deployment{}, err
 	}
 
-	ephemeral := true
-	if req.Ephemeral != nil {
-		ephemeral = *req.Ephemeral
-	}
-
 	now := s.now()
-
-	// A temporary deployment gets an absolute expiry computed once here, so
-	// every later reader (the poll loop's reaper, the UI) sees the same
-	// deadline. A resume after expiry renews it from the recorded TTLDays.
-	ttlDays := 0
-	var expiresAt time.Time
-	if req.Temporary {
-		if req.TTLDays < 0 {
-			return store.Deployment{}, fmt.Errorf("%w: %d", ErrInvalidTTL, req.TTLDays)
-		}
-		ttlDays = req.TTLDays
-		if ttlDays == 0 {
-			ttlDays = DefaultTTLDays
-		}
-		expiresAt = now.AddDate(0, 0, ttlDays)
+	ephemeral, temporary, ttlDays, expiresAt, err := resolveLifecycle(project, req, now)
+	if err != nil {
+		return store.Deployment{}, err
 	}
 
 	rec := store.Deployment{
@@ -211,7 +195,7 @@ func (s *Service) Create(ctx context.Context, req Request) (store.Deployment, er
 		Build:     build,
 		Run:       run,
 		Ephemeral: ephemeral,
-		Temporary: req.Temporary,
+		Temporary: temporary,
 		TTLDays:   ttlDays,
 		ExpiresAt: expiresAt,
 		Ports:     block,
@@ -233,6 +217,48 @@ func (s *Service) Create(ctx context.Context, req Request) (store.Deployment, er
 		return store.Deployment{}, err
 	}
 	return rec, nil
+}
+
+// resolveLifecycle layers a request's lifecycle over the project's over the
+// constants: ephemeral defaults true, temporary defaults false, and a temporary
+// deployment's ttl_days defaults to DefaultTTLDays. The request's zero values
+// mean "not set", so the project's declared lifetime applies unless the request
+// names one — which is how a project defines a temporary-preview default without
+// every create repeating it. A negative ttl_days at either layer is refused, and
+// the absolute deadline is computed once, here, so every later reader (the poll
+// loop's reaper, the UI) sees the same expiry and a resume renews from the
+// recorded ttl_days.
+func resolveLifecycle(project projects.Project, req Request, now time.Time) (ephemeral, temporary bool, ttlDays int, expiresAt time.Time, err error) {
+	ephemeral = true
+	if project.Ephemeral != nil {
+		ephemeral = *project.Ephemeral
+	}
+	if req.Ephemeral != nil {
+		ephemeral = *req.Ephemeral
+	}
+
+	if project.Temporary != nil {
+		temporary = *project.Temporary
+	}
+	if req.Temporary != nil {
+		temporary = *req.Temporary
+	}
+
+	if !temporary {
+		return ephemeral, false, 0, time.Time{}, nil
+	}
+
+	ttlDays = project.TTLDays
+	if req.TTLDays != 0 {
+		ttlDays = req.TTLDays
+	}
+	if ttlDays < 0 {
+		return false, false, 0, time.Time{}, fmt.Errorf("%w: %d", ErrInvalidTTL, ttlDays)
+	}
+	if ttlDays == 0 {
+		ttlDays = DefaultTTLDays
+	}
+	return ephemeral, true, ttlDays, now.AddDate(0, 0, ttlDays), nil
 }
 
 // ValidateRunOverrides checks the run block a project entry in projects.json

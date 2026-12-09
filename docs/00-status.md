@@ -268,3 +268,8 @@ allocated local port. See Phase 5 in [01-plan.md](01-plan.md).
   ready/tags read never takes that path.
 - **`hack/e2e/` and `hack/spike/` must not gain repository-specific values.** Real
   hostnames, clone URLs, and key paths go in `local/`, which is gitignored.
+- **There is no projects management screen.** A project and its build/run and
+  lifecycle defaults are managed with `tailsite project add|ls|rm` or the API
+  (`POST`/`PUT`/`DELETE /api/projects`), not the UI. The create form reads a
+  project's defaults, but adding and editing a project is still CLI or API.
+  Stage C in [11-projects.md](11-projects.md).

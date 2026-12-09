@@ -30,22 +30,24 @@ const usageText = `usage: tailsite [-config path] <command> [args]
 
 commands:
   build <project> <ref> <dir>    fetch and build a release at <dir>; print its path
-  up <project> [branch] [--name N] [--temporary] [--days N]
+  up <project> [branch] [--name N] [--temporary|--no-temporary] [--days N]
                               build and deploy; print the public URL
   down <name>                 stop a deployment; its node name is kept
   resume <name>               bring a stopped deployment back up (same URL)
   ls                          list deployments (NAME STATE URL)
   open <name>                 print a deployment's stored URL
-  project add <name> <url>       add a project to <state_dir>/projects.json
-  project ls                     list projects (NAME URL)
-  project rm <name>              remove a project
+  project add <name> <url>    add a project to <state_dir>/projects.json
+  project ls                  list projects (NAME URL)
+  project rm <name>           remove a project
   service install             write and enable the daemon's systemd user unit
   service uninstall           stop, disable, and remove that unit
   serve                       run the daemon: API + UI on its own node
 
-A deployment is temporary with --temporary; --days sets its lifetime (default
-7). A temporary deployment is stopped when it expires and is not brought back
-after a reboot. Only a non-temporary deployment is recovered on boot.
+A deployment's lifetime comes from its project's defaults or the request.
+--temporary and --days override the project; --no-temporary overrides a project
+that defaults to temporary. --days sets the lifetime in days (default 7). A
+temporary deployment is stopped when it expires and is not brought back after a
+reboot. Only a non-temporary deployment is recovered on boot.
 
 The config path is taken from -config, else $TAILSITE_CONFIG, else
 ./tailsite.toml. The config holds host settings only; projects live in
@@ -205,7 +207,7 @@ func runUp(cmd *command, stdout io.Writer) error {
 		Project:   cmd.project,
 		Branch:    cmd.ref,
 		Name:      cmd.name,
-		Temporary: cmd.temporary,
+		Temporary: cmd.temporaryOverride(),
 		TTLDays:   cmd.days,
 	})
 	if err != nil {

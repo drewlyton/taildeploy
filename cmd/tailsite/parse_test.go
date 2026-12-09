@@ -70,6 +70,24 @@ func TestParseArgsConfigPathAndCommands(t *testing.T) {
 			want: &command{verb: "up", project: "project", ref: "main", name: "custom-node", configPath: "./tailsite.toml"},
 		},
 		{
+			name: "up temporary",
+			args: []string{"up", "project", "--temporary"},
+			env:  nil,
+			want: &command{verb: "up", project: "project", temporary: true, configPath: "./tailsite.toml"},
+		},
+		{
+			name: "up no-temporary",
+			args: []string{"up", "project", "--no-temporary"},
+			env:  nil,
+			want: &command{verb: "up", project: "project", noTemporary: true, configPath: "./tailsite.toml"},
+		},
+		{
+			name: "up temporary with days",
+			args: []string{"up", "project", "--temporary", "--days", "3"},
+			env:  nil,
+			want: &command{verb: "up", project: "project", temporary: true, days: 3, configPath: "./tailsite.toml"},
+		},
+		{
 			name: "ls",
 			args: []string{"ls"},
 			env:  nil,
@@ -196,6 +214,28 @@ func TestParseArgsConfigPathAndCommands(t *testing.T) {
 			}
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("parseArgs(%v) = %+v, want %+v", tc.args, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestTemporaryOverride pins the tri-state: neither flag means nil (inherit the
+// project's default), and the two flags are explicit opposites, so a project
+// that defaults to temporary can be overridden from the CLI.
+func TestTemporaryOverride(t *testing.T) {
+	boolPtr := func(b bool) *bool { return &b }
+	for _, tc := range []struct {
+		name string
+		cmd  command
+		want *bool
+	}{
+		{"neither flag inherits", command{}, nil},
+		{"--temporary is true", command{temporary: true}, boolPtr(true)},
+		{"--no-temporary is false", command{noTemporary: true}, boolPtr(false)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.cmd.temporaryOverride(); !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("temporaryOverride() = %v, want %v", got, tc.want)
 			}
 		})
 	}

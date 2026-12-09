@@ -68,15 +68,17 @@ Base path `/api`. All responses are `application/json` unless noted.
   this record, so secrets belong in the deployment's env file, never here.
   Precedence is documented in [04-config.md](04-config.md).
 - `ephemeral` is whether the node is registered as ephemeral (control reaps it
-  when it goes offline). It defaults to true and is a node property only.
+  when it goes offline). It defaults to the project's `ephemeral`, or to `true`
+  when the project declares none, and is a node property only.
 - `temporary`, `ttl_days`, and `expires_at` describe a TTL. `temporary` defaults
-  to false; when it is true the deployment is stopped automatically when
-  `expires_at` (RFC 3339 UTC) passes — never deleted. `ttl_days` is the lifetime
-  it was created with, and `expires_at` is the deadline. All three are
-  empty/false on a persistent deployment, and a deployment created before the
-  fields existed is persistent. A temporary deployment is a different thing
-  from an ephemeral node: the node's `ephemeral` flag reaps the node when it
-  goes offline, while `temporary` bounds the deployment's whole lifetime.
+  to the project's `temporary`, or to `false`; when it is true the deployment is
+  stopped automatically when `expires_at` (RFC 3339 UTC) passes — never deleted.
+  `ttl_days` is the lifetime it was created with, and `expires_at` is the
+  deadline. All three are empty/false on a persistent deployment, and a
+  deployment created before the fields existed is persistent. A temporary
+  deployment is a different thing from an ephemeral node: the node's `ephemeral`
+  flag reaps the node when it goes offline, while `temporary` bounds the
+  deployment's whole lifetime.
 - `state` is `building`, `starting`, `live`, `failed`, or `stopped`.
 - `url` is empty until the node has reported it, and empty forever if the node
   never came up. It is **read from the node, never computed.** See
@@ -112,9 +114,12 @@ POST /api/deployments
   the project slug alone on the default branch (`dashboard`), `<project>-<branch>`
   otherwise (`dashboard-feature-foo`). The name is the URL label, so it must be
   a clean DNS label, and `ui` is reserved for the daemon's own node.
-- `ephemeral` defaults to `true`.
-- `temporary` defaults to `false`. When it is true, `ttl_days` is the lifetime
-  in days and defaults to `7` when omitted or zero; a negative value is a
+- `ephemeral` defaults to the project's `ephemeral`, or to `true` when the
+  project declares none.
+- `temporary` defaults to the project's `temporary`, or to `false`; a request
+  may send `false` to override a project that defaults to temporary. When the
+  effective value is true, `ttl_days` is the lifetime in days, defaulting to the
+  project's `ttl_days` and then to `7` when neither is set; a negative value is a
   `422`. `expires_at` is computed by the server and returned. `ttl_days` is
   ignored when `temporary` is false.
 - `build` and `run` override the project's overrides in `projects.json`, which in
@@ -214,7 +219,11 @@ The entry shape on the wire:
 `build` and `run` are omitted when the project declares no override, so a client can
 tell "no override" from "an override with an empty command". A field left out
 of a block falls back to the host `[defaults.*]`, exactly as a project entry with no
-override does.
+override does. `ephemeral`, `temporary`, and `ttl_days` are the deployment
+lifecycle defaults a create from this project inherits; each is omitted when
+undeclared, so "inherit the constant" stays distinct from an explicit `false`,
+and a create request overrides any of them. The lifecycle resolution is in
+[04-config.md](04-config.md).
 
 ### `POST /api/projects`
 
@@ -222,11 +231,11 @@ Add one entry. `name` and `url` are required; `build` and `run` are optional
 overrides. Answers `201` with the entry.
 
 - A duplicate `name` is a `409`.
-- A missing or unusable `name`, a missing `url`, or a `run` systemd could not
-  carry — a relative first argument, an illegal `run.env` key or value — is a
-  `422`. These are the create path's rules applied at write time, so a project that
-  could never produce a runnable deployment is refused here rather than failing
-  every create for it.
+- A missing or unusable `name`, a missing `url`, a negative `ttl_days`, or a
+  `run` systemd could not carry — a relative first argument, an illegal
+  `run.env` key or value — is a `422`. These are the create path's rules applied
+  at write time, so a project that could never produce a runnable deployment is
+  refused here rather than failing every create for it.
 - The URL is **not fetched**. A write does not depend on the remote being
   reachable; an unreachable remote fails later, at refs or create.
 
@@ -239,7 +248,8 @@ this endpoint.
 ### `PUT /api/projects/{project}`
 
 Replace the entry, preserving its position in the list. It is a whole-entry
-write: an omitted `build` or `run` clears that override, so the object a client
+write: an omitted `build`, `run`, `ephemeral`, `temporary`, or `ttl_days` clears
+that override, so the object a client
 read back with `GET` round-trips. A `name` in the body must be absent or equal to
 the path — an edit cannot rename — and is a `422` otherwise. An unknown name is a
 `404`, a missing `url` is a `422`. Answers `200` with the entry.

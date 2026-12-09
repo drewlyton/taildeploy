@@ -20,6 +20,18 @@ derived: a create request must name a `run.command`, or it is rejected. `static`
 and `external` were speculative surface, not a storage model for a real need,
 and are not in v1; see [09-decisions.md](09-decisions.md).
 
+## Projects
+
+A deployment is created from a **project**: a name, a clone URL (its source),
+and the build/run and lifecycle defaults that make that source deployable. The
+project is the top-level, operator-managed primitive — `projects.json`, the API,
+and the UI manage it — and it is deliberately flat: one project is one deployable
+target, so a monorepo is several projects sharing one source. The source is an
+attribute, not an identity; the clone URL is not unique. A deployment's record
+captures the effective scripts and lifecycle, so the project is needed only at
+creation. See [11-projects.md](11-projects.md) and [09-decisions.md](09-decisions.md)
+("A project, not a repo, is the primitive").
+
 ## Why this shape
 
 A deployment platform is mostly ingress: DNS records, certificates, a reverse
@@ -102,7 +114,7 @@ and leaves the working one alone.
 | `ref` | The resolved branch; a created deployment always tracks one. |
 | `commit` | The commit currently built or building. |
 | `build`, `run` | The effective scripts, from the create request or the project's fallback. The record, not the config, is what a redeploy runs. |
-| `ephemeral` | Whether the node is registered as ephemeral. True by default. |
+| `ephemeral` | Whether the node is registered as ephemeral. The project's default, else true. |
 | `temporary`, `ttl_days`, `expires_at` | A temporary deployment's lifetime in days and the absolute deadline it was created with. Empty/false for a persistent one. When `expires_at` passes the deployment is stopped (never deleted) and can be resumed. A record written before these fields exist is persistent. |
 | `ports` | The allocated block, persisted. |
 | `url` | Learned once from the node, then never recomputed. |

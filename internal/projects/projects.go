@@ -41,17 +41,28 @@ var ErrInvalid = errors.New("invalid project")
 
 // Project is one entry in projects.json.
 //
-// URL is the clone URL. Build and Run are optional overrides for the host's
-// [defaults.build]/[defaults.run]; a field left unset inherits the default, and
-// a create request may override either in turn.
+// URL is the clone URL (the project's source). Build and Run are optional
+// overrides for the host's [defaults.build]/[defaults.run]; a field left unset
+// inherits the default, and a create request may override either in turn.
+//
+// Ephemeral, Temporary, and TTLDays are the lifecycle defaults a deployment
+// created from this project inherits, layered under the create request. A nil
+// pointer means the constant: ephemeral true, temporary false. TTLDays is the
+// lifetime in days, 0 meaning the constant (7) when the effective temporary is
+// true, and it is ignored when it is false.
 type Project struct {
 	Name  string      `json:"name"`
 	URL   string      `json:"url"`
 	Build *spec.Build `json:"build,omitempty"`
 	Run   *spec.Run   `json:"run,omitempty"`
+
+	Ephemeral *bool `json:"ephemeral,omitempty"`
+	Temporary *bool `json:"temporary,omitempty"`
+	TTLDays   int   `json:"ttl_days,omitempty"`
 }
 
-// Validate checks that an entry is identifiable and clonable.
+// Validate checks that an entry is identifiable and clonable, and that its
+// declared lifetime is not negative.
 func (r Project) Validate() error {
 	if r.Name == "" {
 		return fmt.Errorf("%w: name is required", ErrInvalid)
@@ -61,6 +72,9 @@ func (r Project) Validate() error {
 	}
 	if r.URL == "" {
 		return fmt.Errorf("%w: %s: url is required", ErrInvalid, r.Name)
+	}
+	if r.TTLDays < 0 {
+		return fmt.Errorf("%w: %s: ttl_days must not be negative", ErrInvalid, r.Name)
 	}
 	return nil
 }
