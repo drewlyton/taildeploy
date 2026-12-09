@@ -533,8 +533,8 @@ func TestUpDiscardsPartialCheckoutAndRebuilds(t *testing.T) {
 // TestUpDoesNotReviveStoppedRecord pins the create-path half of docs/07
 // invariant 2: Up is the entry creation dispatches after writing a `building`
 // record, so a `stopped` record it finds can only be a concurrent stop, which
-// wins. Making Up pass reviveStopped=true makes it bring the stopped record
-// back up and this test fails.
+// wins. Removing the stopped-record guard in up's step-7 write makes it bring
+// the stopped record back up and this test fails.
 func TestUpDoesNotReviveStoppedRecord(t *testing.T) {
 	gitAvailable(t)
 	ctx := context.Background()
@@ -1307,71 +1307,6 @@ func TestUpDeclaredEnvWinsAndIsACommandPlaceholder(t *testing.T) {
 	want := []string{"run", "--env=staging", "--url=https://declared.example"}
 	if !reflect.DeepEqual(s.Args, want) {
 		t.Errorf("app args = %v, want %v (a declared value is a ${NAME} placeholder)", s.Args, want)
-	}
-}
-
-// TestReviveAfterDownReusesPortBlockAndNodeState pins docs/11 invariant 6 via
-// the explicit revival entry: after a deliberate stop, Revive reuses the port
-// block and restarts the node against the same name and state directory — which
-// is the mechanism that keeps the URL stable. Up itself deliberately does NOT
-// revive a stop (see TestUpDoesNotReviveStoppedRecord), because its callers are
-// creation paths where a stop that landed must win (docs/07 invariant 2).
-func TestReviveAfterDownReusesPortBlockAndNodeState(t *testing.T) {
-	gitAvailable(t)
-	ctx := context.Background()
-
-	stateDir := t.TempDir()
-	repoURL := newSourceRepo(t, t.TempDir())
-	cfg := &config.Config{StateDir: stateDir}
-	u := newFakeUnits()
-	defer u.closeAll()
-	url := "https://app-main.tail1234.ts.net"
-	n := &fakeNodes{urls: []string{url, url}}
-	o, st, pa := newTestOrchestrator(t, cfg, u, n, processRepo(repoURL))
-
-	d1, err := o.Up(ctx, "app", "main", "")
-	if err != nil {
-		t.Fatalf("first Up: %v", err)
-	}
-
-	if err := o.Down(ctx, "app-main"); err != nil {
-		t.Fatalf("Down: %v", err)
-	}
-	rec, err := st.Get("app-main")
-	if err != nil {
-		t.Fatalf("Get after Down: %v", err)
-	}
-	if rec.State != store.StateStopped {
-		t.Fatalf("state after Down = %q, want stopped", rec.State)
-	}
-	assigned, ok := pa.Snapshot()["app-main"]
-	if !ok || !reflect.DeepEqual(assigned, d1.Ports) {
-		t.Fatalf("ports kept after Down = %v (ok=%v), want %v", assigned, ok, d1.Ports)
-	}
-
-	d2, err := o.Revive(ctx, "app", "main", "")
-	if err != nil {
-		t.Fatalf("Revive after Down: %v", err)
-	}
-	if d2.URL != d1.URL {
-		t.Errorf("URL after revival = %q, want %q", d2.URL, d1.URL)
-	}
-	if !reflect.DeepEqual(d2.Ports, d1.Ports) {
-		t.Errorf("ports after revival = %v, want %v", d2.Ports, d1.Ports)
-	}
-	if n.upCalls != 2 {
-		t.Errorf("nodes.Up called %d times, want 2 (node was stopped, then restarted)", n.upCalls)
-	}
-	if n.downCalls != 1 {
-		t.Errorf("nodes.Down called %d times, want 1", n.downCalls)
-	}
-	// URL stability depends on the node keeping its identity; the fake's URL is
-	// not the evidence, the spec is.
-	if len(n.specsSeen) != 2 {
-		t.Fatalf("node started %d times, want 2", len(n.specsSeen))
-	}
-	if n.specsSeen[0].Name != n.specsSeen[1].Name || n.specsSeen[0].StateDir != n.specsSeen[1].StateDir {
-		t.Errorf("revival used a different node identity: %+v vs %+v", n.specsSeen[0], n.specsSeen[1])
 	}
 }
 

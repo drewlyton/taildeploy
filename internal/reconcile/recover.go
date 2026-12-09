@@ -84,7 +84,7 @@ func (o *Orchestrator) recoverOne(ctx context.Context, d store.Deployment) error
 		}
 		// Meant to be up but is not. Start it from the record.
 		o.logf("reconcile: %s: live but app unit inactive; starting", d.Name)
-		_, err := o.up(ctx, repo, d.Ref, d.Name, false, false)
+		_, err := o.up(ctx, repo, d.Ref, d.Name, false)
 		return err
 
 	default:
@@ -93,7 +93,7 @@ func (o *Orchestrator) recoverOne(ctx context.Context, d store.Deployment) error
 			// A release is still running under a mid-flight state. Do not guess
 			// which commit it is: converge the ref and let up decide.
 			o.logf("reconcile: %s: %s but app unit active; converging", d.Name, d.State)
-			_, err := o.up(ctx, repo, d.Ref, d.Name, false, false)
+			_, err := o.up(ctx, repo, d.Ref, d.Name, false)
 			return err
 		}
 		o.logf("reconcile: %s: %s with no active app; marking stopped", d.Name, d.State)

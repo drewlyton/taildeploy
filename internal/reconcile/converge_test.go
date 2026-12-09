@@ -158,15 +158,13 @@ func commitAll(t *testing.T, dir, msg string) string {
 	return runGit(t, dir, "rev-parse", "HEAD")
 }
 
-// TestPollAndRecoveryDoNotReviveAStop pins docs/07 invariant 2 at the reference
-// the poll and recovery use: a converge that finds the record already stopped
-// must not treat it as a down-then-up, because the stop may have landed in the
-// window between the converge's decision (an ls-remote) and its call to up.
-// reviveStopped=false is that guard; when it is dropped, the first up below
-// revives the stopped record and the test fails. The second half proves the
-// guard is the switch: an explicit Up still revives, which is what makes
-// down-then-up work.
-func TestPollAndRecoveryDoNotReviveAStop(t *testing.T) {
+// TestConvergeDoesNotReviveAStop pins docs/07 invariant 2 at the reference the
+// poll and recovery use: an up that finds the record already stopped must not
+// treat it as an invitation to deploy, because the stop may have landed in the
+// window between the converge's decision (an ls-remote) and its call to up. A
+// stopped record is never revived; when that guard is dropped, the up below
+// brings the stopped record up and the test fails.
+func TestConvergeDoesNotReviveAStop(t *testing.T) {
 	ctx := context.Background()
 	o, st, u, _, _, c1 := recoverFixture(t, processRepo(""))
 	repo, ok := o.repos.Get("app")
@@ -175,23 +173,13 @@ func TestPollAndRecoveryDoNotReviveAStop(t *testing.T) {
 	}
 	seedRecord(t, st, trackedRecord("app-main", c1, store.StateStopped))
 
-	// The poll/recovery path: reviveStopped=false.
-	if _, err := o.up(ctx, repo, "main", "app-main", false, false); !errors.Is(err, errConcurrentStop) {
-		t.Fatalf("up(reviveStopped=false) err = %v, want errConcurrentStop", err)
+	if _, err := o.up(ctx, repo, "main", "app-main", false); !errors.Is(err, errConcurrentStop) {
+		t.Fatalf("up on a stopped record err = %v, want errConcurrentStop", err)
 	}
 	if len(u.runAppCalls) != 0 {
 		t.Fatalf("RunApp called %d times, want 0: a stop must not be revived", len(u.runAppCalls))
 	}
 	if rec, err := st.Get("app-main"); err != nil || rec.State != store.StateStopped {
 		t.Fatalf("state = %q (err %v), want stopped", rec.State, err)
-	}
-
-	// An explicit revival (reviveStopped=true) still brings it back:
-	// down-then-up, via Revive.
-	if _, err := o.Revive(ctx, "app", "main", "app-main"); err != nil {
-		t.Fatalf("explicit Revive after stop: %v", err)
-	}
-	if rec, err := st.Get("app-main"); err != nil || rec.State != store.StateLive {
-		t.Fatalf("state = %q (err %v), want live after an explicit revival", rec.State, err)
 	}
 }

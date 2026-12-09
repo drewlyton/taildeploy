@@ -78,7 +78,7 @@ func (o *Orchestrator) Converge(ctx context.Context, name string) (store.Deploym
 	}
 
 	o.logf("reconcile: %s: %s moved %s -> %s", name, d.Ref, shortSHA(d.Commit), shortSHA(resolved.SHA))
-	return o.up(ctx, repo, d.Ref, name, false, false)
+	return o.up(ctx, repo, d.Ref, name, false)
 }
 
 // shortSHA abbreviates a commit for a log line, tolerating an empty or short
