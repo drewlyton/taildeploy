@@ -1,0 +1,546 @@
+import { useRef, useState } from 'react'
+import type { FormEvent, ReactNode } from 'react'
+import { Link, useNavigate } from '@tanstack/react-router'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { LoaderCircleIcon } from 'lucide-react'
+import { api, errorMessage } from '../api/client'
+import type { Build, Project, ProjectWrite, Run } from '../api/types'
+import { argv, runCommandError } from '../lib/format'
+import { envFromRows, envRowError } from '../lib/env'
+import type { EnvRow } from '../lib/env'
+import { EnvRows } from './EnvRows'
+import { toast } from './ui/toast'
+import { Alert, AlertDescription, AlertTitle } from './ui/alert'
+import { Button, buttonVariants } from './ui/button'
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from './ui/card'
+import { Input } from './ui/input'
+import { Label } from './ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from './ui/select'
+
+/** The three states a lifecycle field can be in. "inherit" omits the field from
+ * the write, which the API reads as "the constant"; the other two send an
+ * explicit boolean. A plain checkbox could not express the difference, and
+ * `PUT` treats an omitted field as clearing the override. */
+type Tri = 'inherit' | 'on' | 'off'
+
+/** Base UI's Select hands back `unknown`-ish values; anything that is not an
+ * explicit on/off is the inherit choice. */
+function toTri(value: unknown): Tri {
+  return value === 'on' || value === 'off' ? value : 'inherit'
+}
+
+/** A stored lifecycle pointer as the tri-state the control shows. An omitted
+ * field is "inherit the constant"; an explicit `false` is "always off". */
+function fromTri(value: boolean | undefined): Tri {
+  return value === undefined ? 'inherit' : value ? 'on' : 'off'
+}
+
+function joinArgv(parts: string[] | undefined): string {
+  return parts === undefined ? '' : parts.join(' ')
+}
+
+function rowsFromEnv(env: Record<string, string> | undefined): EnvRow[] {
+  return Object.entries(env ?? {}).map(([key, value], id) => ({ id, key, value }))
+}
+
+/**
+ * Why the API would refuse this project name, or undefined when it would not.
+ * Mirrors projects.Validate: a name is the identity and a single path segment,
+ * so it is required and may be neither "." nor ".." nor carry a separator.
+ *
+ * Deliberately not `nameError` from lib/format.ts: that enforces the
+ * deployment naming rules — a clean slug, and the reserved name "ui" — which
+ * are stricter than a project name and would refuse names the API accepts.
+ */
+function projectNameError(name: string): string | undefined {
+  if (name === '') return 'A name is required.'
+  if (name === '.' || name === '..' || /[/\\]/.test(name)) {
+    return 'A name is a single path segment: no "/" and no "\\".'
+  }
+  return undefined
+}
+
+/**
+ * Why the API would refuse this `ttl_days`, or undefined when it would not. The
+ * field is a whole number of days, zero or more: zero is the constant (7 when
+ * temporary), so it is not an error. Only a negative value or a non-integer is
+ * refused here rather than sent for the server to answer with a 422.
+ */
+function ttlDaysError(value: string): string | undefined {
+  const s = value.trim()
+  if (s === '') return undefined
+  if (s.startsWith('-')) return 'A lifetime cannot be negative.'
+  if (!/^[0-9]+$/.test(s)) return 'Enter a whole number of days, zero or more.'
+  return undefined
+}
+
+/** Why the API would refuse this `run.ports`, or undefined when it would not.
+ * Empty omits the override; zero means "inherit the default", not an error. */
+function portsError(value: string): string | undefined {
+  const s = value.trim()
+  if (s === '') return undefined
+  if (s.startsWith('-')) return 'Ports cannot be negative.'
+  if (!/^[0-9]+$/.test(s)) return 'Enter a whole number of ports, zero or more.'
+  return undefined
+}
+
+type Props = { mode: 'create' } | { mode: 'edit'; initial: Project }
+
+/**
+ * The project add/edit form, shared by `/projects/new` and `/projects/$name`.
+ *
+ * A project write is a whole-entry replacement, so a field the payload omits is
+ * *cleared*. The form therefore sends `build`/`run` only when at least one
+ * field inside is set, and sends a lifecycle field only when it is not
+ * "inherit" — an omitted lifecycle field means the constant, which is different
+ * from an explicit `false`.
+ *
+ * On edit the entry has already loaded before this renders (the route gates
+ * it), so the initial values can never be an empty placeholder that would wipe
+ * the overrides on save. The name is read-only there: `PUT` cannot rename, and
+ * the name is the entry's identity.
+ */
+export function ProjectForm(props: Props) {
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const initial: Project | undefined = props.mode === 'edit' ? props.initial : undefined
+
+  const [name, setName] = useState(initial?.name ?? '')
+  const [url, setUrl] = useState(initial?.url ?? '')
+  const [buildBefore, setBuildBefore] = useState(joinArgv(initial?.build?.before))
+  const [buildCommand, setBuildCommand] = useState(joinArgv(initial?.build?.command))
+  const [startCommand, setStartCommand] = useState(joinArgv(initial?.run?.command))
+  const [portsInput, setPortsInput] = useState(
+    initial?.run?.ports ? String(initial.run.ports) : '',
+  )
+  const [health, setHealth] = useState(initial?.run?.health ?? '')
+  const [envRows, setEnvRows] = useState<EnvRow[]>(() => rowsFromEnv(initial?.run?.env))
+  const [ephemeral, setEphemeral] = useState<Tri>(fromTri(initial?.ephemeral))
+  const [temporary, setTemporary] = useState<Tri>(fromTri(initial?.temporary))
+  const [ttlDaysInput, setTtlDaysInput] = useState(
+    initial?.ttl_days ? String(initial.ttl_days) : '',
+  )
+
+  // Row ids are stable across add/remove so React keeps each input, and the
+  // user's focus, with its data; a plain index would shuffle them.
+  const nextEnvRowId = useRef(envRows.length)
+  const envInvalid = envRows.some((row) => envRowError(row, envRows) !== undefined)
+
+  const addEnvRow = () => {
+    const id = nextEnvRowId.current
+    nextEnvRowId.current += 1
+    setEnvRows((rows) => [...rows, { id, key: '', value: '' }])
+  }
+
+  const updateEnvRow = (id: number, patch: Partial<Omit<EnvRow, 'id'>>) => {
+    setEnvRows((rows) => rows.map((row) => (row.id === id ? { ...row, ...patch } : row)))
+  }
+
+  const removeEnvRow = (id: number) => {
+    setEnvRows((rows) => rows.filter((row) => row.id !== id))
+  }
+
+  // Client-side rules mirror the server exactly and no further: only a create's
+  // name is validated (an edit cannot change it), only `run.command` carries
+  // the systemd relative-path rule, and the whole write is refused by an
+  // invalid field so the reason is inline rather than a 422 after the request.
+  const trimmedName = name.trim()
+  const nameErr = props.mode === 'create' ? projectNameError(trimmedName) : undefined
+  const urlErr = url.trim() === '' ? 'A source URL is required.' : undefined
+  const startErr = runCommandError(argv(startCommand))
+  const portsErr = portsError(portsInput)
+  // The lifetime is read only when the project says it is temporary; the
+  // constant for temporary is off, so "inherit" never shows the field. An
+  // "always on" project may leave it empty, which means the constant 7.
+  const ttlErr = temporary === 'on' ? ttlDaysError(ttlDaysInput) : undefined
+
+  const invalid =
+    nameErr !== undefined ||
+    urlErr !== undefined ||
+    startErr !== undefined ||
+    portsErr !== undefined ||
+    ttlErr !== undefined ||
+    envInvalid
+
+  const save = useMutation({
+    mutationFn: (body: ProjectWrite) =>
+      props.mode === 'edit'
+        ? api.updateProject(props.initial.name, body)
+        : api.createProject(body),
+    // Invalidate the name list and the entry: the list screen fans out from the
+    // names, and the create form's project picker reads the names directly. Then
+    // go back to the list so the change is visible where it was made.
+    onSuccess: (project) => {
+      void queryClient.invalidateQueries({ queryKey: ['projects'] })
+      void queryClient.invalidateQueries({ queryKey: ['project', project.name] })
+      toast.add({
+        title: props.mode === 'edit' ? 'Project updated' : 'Project added',
+        description: `${project.name} is ready to deploy from.`,
+        type: 'success',
+      })
+      void navigate({ to: '/projects' })
+    },
+  })
+
+  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (invalid || save.isPending) return
+
+    const body: ProjectWrite = {
+      name: initial?.name ?? trimmedName,
+      url: url.trim(),
+    }
+
+    // A block travels only when it declares something: an omitted block clears
+    // the override, so an empty one must not be sent.
+    const build: Build = {}
+    const before = argv(buildBefore)
+    if (before !== undefined) build.before = before
+    const buildCmd = argv(buildCommand)
+    if (buildCmd !== undefined) build.command = buildCmd
+    if (build.before !== undefined || build.command !== undefined) body.build = build
+
+    const run: Run = {}
+    const command = argv(startCommand)
+    if (command !== undefined) run.command = command
+    const ports = portsInput.trim() === '' ? undefined : Number(portsInput.trim())
+    if (ports !== undefined) run.ports = ports
+    const trimmedHealth = health.trim()
+    if (trimmedHealth !== '') run.health = trimmedHealth
+    const env = envFromRows(envRows)
+    if (env !== undefined) run.env = env
+    if (
+      run.command !== undefined ||
+      run.ports !== undefined ||
+      run.health !== undefined ||
+      run.env !== undefined
+    ) {
+      body.run = run
+    }
+
+    // Omit a lifecycle field to inherit the constant; send the explicit boolean
+    // otherwise. ttl_days is only meaningful with temporary on, and is omitted
+    // when blank so the server's constant (7) applies.
+    if (ephemeral !== 'inherit') body.ephemeral = ephemeral === 'on'
+    if (temporary !== 'inherit') body.temporary = temporary === 'on'
+    if (temporary === 'on' && ttlDaysInput.trim() !== '') {
+      body.ttl_days = Number(ttlDaysInput.trim())
+    }
+
+    save.mutate(body)
+  }
+
+  const submitLabel = props.mode === 'edit' ? 'Save project' : 'Add project'
+
+  return (
+    <form onSubmit={onSubmit} className="flex flex-col">
+      <Card>
+        <CardHeader>
+          <CardTitle>{props.mode === 'edit' ? 'Edit project' : 'New project'}</CardTitle>
+          <CardDescription>
+            A project is a name, a source, and the build, run, and lifecycle
+            defaults that make that source deployable. Deployments are created
+            from it.
+          </CardDescription>
+        </CardHeader>
+
+        <CardContent className="flex flex-col gap-5">
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="project-name">Name</Label>
+            <Input
+              id="project-name"
+              autoComplete="off"
+              spellCheck={false}
+              value={name}
+              readOnly={props.mode === 'edit'}
+              className={props.mode === 'edit' ? 'bg-muted' : undefined}
+              onChange={(e) => setName(e.target.value)}
+              aria-invalid={nameErr !== undefined}
+              aria-describedby={
+                nameErr !== undefined ? 'name-hint name-error' : 'name-hint'
+              }
+            />
+            <p id="name-hint" className="text-sm text-muted-foreground">
+              {props.mode === 'edit' ? (
+                <>
+                  A project&apos;s name is its identity. It labels the node, keys the
+                  release directory, and cannot be changed — create a new project
+                  instead.
+                </>
+              ) : (
+                <>A single path segment, unique among projects.</>
+              )}
+            </p>
+            {nameErr !== undefined && (
+              <FieldError id="name-error">{nameErr}</FieldError>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="project-url">Source URL</Label>
+            <Input
+              id="project-url"
+              className="font-mono"
+              placeholder="git@github.com:example/app.git"
+              autoComplete="off"
+              spellCheck={false}
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              aria-invalid={urlErr !== undefined}
+              aria-describedby={
+                urlErr !== undefined ? 'url-hint url-error' : 'url-hint'
+              }
+            />
+            <p id="url-hint" className="text-sm text-muted-foreground">
+              A clone URL. It is not fetched when the project is saved, so an
+              unreachable remote is accepted here and fails later, at a deploy.
+            </p>
+            {urlErr !== undefined && <FieldError id="url-error">{urlErr}</FieldError>}
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="project-build-before">Build before (optional)</Label>
+            <Input
+              id="project-build-before"
+              className="font-mono"
+              placeholder="npm ci"
+              autoComplete="off"
+              spellCheck={false}
+              value={buildBefore}
+              onChange={(e) => setBuildBefore(e.target.value)}
+              aria-describedby="build-before-hint"
+            />
+            <p id="build-before-hint" className="text-sm text-muted-foreground">
+              A single argv run once before the build command — not a list of
+              commands. An argv, not a shell string: space-separated with one
+              token per argument, so quoting and pipes do not work. Left empty,
+              the host default is used.
+            </p>
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="project-build-command">Build command (optional)</Label>
+            <Input
+              id="project-build-command"
+              className="font-mono"
+              placeholder="npm run build"
+              autoComplete="off"
+              spellCheck={false}
+              value={buildCommand}
+              onChange={(e) => setBuildCommand(e.target.value)}
+              aria-describedby="build-command-hint"
+            />
+            <p id="build-command-hint" className="text-sm text-muted-foreground">
+              An argv, not a shell string: space-separated with one token per
+              argument. Left empty, the host default is used.
+            </p>
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="project-start-command">Start command (optional)</Label>
+            <Input
+              id="project-start-command"
+              className="font-mono"
+              placeholder="npm start"
+              autoComplete="off"
+              spellCheck={false}
+              value={startCommand}
+              onChange={(e) => setStartCommand(e.target.value)}
+              aria-invalid={startErr !== undefined}
+              aria-describedby={
+                startErr !== undefined ? 'start-hint start-error' : 'start-hint'
+              }
+            />
+            <p id="start-hint" className="text-sm text-muted-foreground">
+              An argv, not a shell string: space-separated with one token per
+              argument. It is the one command systemd runs, so its first token
+              must be an absolute path, a name on <code className="font-mono">PATH</code>,
+              or a <code className="font-mono">{'${PLACEHOLDER}'}</code>. Left
+              empty, the host default is used.
+            </p>
+            {startErr !== undefined && (
+              <FieldError id="start-error">{startErr}</FieldError>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="project-ports">Ports (optional)</Label>
+            <Input
+              id="project-ports"
+              type="number"
+              min={0}
+              step={1}
+              inputMode="numeric"
+              className="w-32"
+              value={portsInput}
+              onChange={(e) => setPortsInput(e.target.value)}
+              aria-invalid={portsErr !== undefined}
+              aria-describedby={
+                portsErr !== undefined ? 'ports-hint ports-error' : 'ports-hint'
+              }
+            />
+            <p id="ports-hint" className="text-sm text-muted-foreground">
+              A whole number of ports the deployment needs, zero or more. Left
+              empty (or zero), the host default is used.
+            </p>
+            {portsErr !== undefined && <FieldError id="ports-error">{portsErr}</FieldError>}
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="project-health">Health path (optional)</Label>
+            <Input
+              id="project-health"
+              className="font-mono"
+              placeholder="/"
+              autoComplete="off"
+              spellCheck={false}
+              value={health}
+              onChange={(e) => setHealth(e.target.value)}
+              aria-describedby="health-hint"
+            />
+            <p id="health-hint" className="text-sm text-muted-foreground">
+              The path the readiness probe requests before the deployment is
+              called live. Left empty, the host default is used.
+            </p>
+          </div>
+
+          <EnvRows
+            rows={envRows}
+            onAdd={addEnvRow}
+            onChange={updateEnvRow}
+            onRemove={removeEnvRow}
+            id="project-env-label"
+            hintId="project-env-hint"
+            hint="Non-secret variables merged into the deployment's application unit. Left empty, the host default environment is used. These values are not secret: they are stored with the project and read back by the API."
+          />
+
+          <LifecycleField
+            id="project-ephemeral"
+            label="Ephemeral node"
+            value={ephemeral}
+            onChange={setEphemeral}
+            inheritLabel="Inherit the default (on)"
+            hint="Whether the node is registered as ephemeral, so control reaps it when it goes offline. Inherit means the constant: on."
+          />
+
+          <div className="flex flex-col gap-2">
+            <LifecycleField
+              id="project-temporary"
+              label="Temporary"
+              value={temporary}
+              onChange={setTemporary}
+              inheritLabel="Inherit the default (off)"
+              hint="Whether a deployment expires on a deadline and is stopped automatically. Inherit means the constant: off."
+            />
+            {temporary === 'on' && (
+              <div className="ml-0 flex flex-col gap-1">
+                <Label htmlFor="project-ttl">Expires after (days)</Label>
+                <Input
+                  id="project-ttl"
+                  type="number"
+                  min={0}
+                  step={1}
+                  inputMode="numeric"
+                  className="w-32"
+                  value={ttlDaysInput}
+                  onChange={(e) => setTtlDaysInput(e.target.value)}
+                  aria-invalid={ttlErr !== undefined}
+                  aria-describedby={
+                    ttlErr !== undefined ? 'ttl-hint ttl-error' : 'ttl-hint'
+                  }
+                />
+                <p id="ttl-hint" className="text-sm text-muted-foreground">
+                  A whole number of days, zero or more. Zero or empty means the
+                  constant, 7. Negative is refused.
+                </p>
+                {ttlErr !== undefined && <FieldError id="ttl-error">{ttlErr}</FieldError>}
+              </div>
+            )}
+          </div>
+        </CardContent>
+
+        <CardFooter className="flex-col items-stretch gap-3">
+          {save.isError && (
+            <Alert variant="destructive">
+              <AlertTitle>
+                {props.mode === 'edit'
+                  ? 'Could not save the project'
+                  : 'Could not add the project'}
+              </AlertTitle>
+              <AlertDescription>{errorMessage(save.error)}</AlertDescription>
+            </Alert>
+          )}
+          <div className="flex items-center gap-2">
+            <Button type="submit" disabled={invalid || save.isPending}>
+              {save.isPending && <LoaderCircleIcon className="animate-spin" />}
+              {submitLabel}
+            </Button>
+            {/* A link that looks like a button, rather than Button's `render`:
+                Base UI's Button would take the link role away from the anchor. */}
+            <Link to="/projects" className={buttonVariants({ variant: 'outline' })}>
+              Cancel
+            </Link>
+          </div>
+        </CardFooter>
+      </Card>
+    </form>
+  )
+}
+
+/** The tri-state lifecycle control. A checkbox could not express "inherit" as
+ * distinct from a pinned value, so this is a three-choice select. */
+function LifecycleField({
+  id,
+  label,
+  value,
+  onChange,
+  inheritLabel,
+  hint,
+}: {
+  id: string
+  label: string
+  value: Tri
+  onChange: (value: Tri) => void
+  inheritLabel: string
+  hint: string
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      <Label htmlFor={id}>{label}</Label>
+      <Select value={value} onValueChange={(v) => onChange(toTri(v))}>
+        <SelectTrigger id={id} className="w-full" aria-describedby={`${id}-hint`}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="inherit">{inheritLabel}</SelectItem>
+          <SelectItem value="on">Always on</SelectItem>
+          <SelectItem value="off">Always off</SelectItem>
+        </SelectContent>
+      </Select>
+      <p id={`${id}-hint`} className="text-sm text-muted-foreground">
+        {hint}
+      </p>
+    </div>
+  )
+}
+
+function FieldError({ id, children }: { id: string; children: ReactNode }) {
+  return (
+    <p id={id} role="alert" className="text-sm text-destructive">
+      {children}
+    </p>
+  )
+}

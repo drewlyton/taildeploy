@@ -1,9 +1,9 @@
 # Projects
 
-**Status: implemented, except Stage C.** Stages A, B, and D landed and the
-specification docs (`02` onward) were updated with them;
+**Status: implemented.** Stages A, B, C, and D landed and the specification
+docs (`02` onward) were updated with them;
 [09-decisions.md](09-decisions.md) records the decision ("A project, not a repo,
-is the primitive"). The projects management screen (Stage C) is not built.
+is the primitive").
 
 **Not verified here:** the end-to-end harness (`hack/e2e/run-api.sh`) was not run
 — it needs a real systemd host and a tailnet. That run is still to be done by
@@ -256,12 +256,32 @@ constant, in both directions for each boolean), plus one create from a temporary
 project with no request fields that lands `temporary: true, ttl_days: 7` and an
 `expires_at` in the record.
 
-### Stage C — the projects management screen (not built)
+### Stage C — the projects management screen (done)
 
-A projects screen: add, edit, and delete a project with its build/run and
-lifecycle fields. Labels say "deployment". The create form's prefill from the
-project entry landed with Stage B, so the lifecycle defaults are shown before
-they are inherited.
+- Three routes: `/projects` (list), `/projects/new` (create), and
+  `/projects/$name` (edit), plus a third sidebar destination.
+- One shared `ProjectForm` for create and edit: `name`, `url`, `build.before`,
+  `build.command`, `run.command`, `run.ports`, `run.health`, `run.env`, and the
+  lifecycle fields. The name is editable on create only. Commands are argv, and
+  validation mirrors the server (`projects.Validate`, `runCommandError`,
+  `envRowError`) and no more.
+- The lifecycle fields are tri-state selects — inherit / always on / always off
+  — mapping to omit / `true` / `false`, because the wire keeps "inherit the
+  constant" distinct from an explicit `false`. `ttl_days` is revealed when the
+  lifetime can be temporary; zero is the constant, not an error.
+- The list shows the effective picture a create inherits, with Edit and Delete
+  per project; Delete confirms, names the project, and says deployments made
+  from it keep running. Empty, loading, and error states as on the deployments
+  list.
+- The deployment screens link back: the create form's no-projects hint and the
+  detail screen's project value.
+
+**Accepted limitation:** a project literally named `new` is shadowed by the
+static `/projects/new` route and cannot be edited. Recorded in
+[06-ui.md](06-ui.md); no special-case handling.
+
+**Not run:** the same end-to-end harness as Stages A and B. The TypeScript
+checks are green; the harness still needs a real systemd host and a tailnet.
 
 ### Stage D — settle the docs (done)
 

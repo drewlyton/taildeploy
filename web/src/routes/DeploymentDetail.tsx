@@ -327,7 +327,17 @@ function MetaGrid({ deployment }: { deployment: Deployment }) {
   return (
     <dl className="grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
       <MetaRow label="Project">
-        <span className="font-medium break-words">{d.project}</span>
+        {d.project !== '' ? (
+          <Link
+            to="/projects/$name"
+            params={{ name: d.project }}
+            className="font-medium break-words underline-offset-3 hover:underline"
+          >
+            {d.project}
+          </Link>
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        )}
       </MetaRow>
       <MetaRow label="Ref">
         {d.ref !== '' ? (

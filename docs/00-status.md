@@ -189,6 +189,21 @@ recorded `stopped`. The UI has a Temporary toggle with a days field and shows
 when a deployment will expire. See [09-decisions.md](09-decisions.md) ("A
 temporary deployment expires...", "Reboot: an enabled daemon recovers...").
 
+**The projects management screen — done.** Projects are now managed from the
+UI, not only the CLI and the API. A third sidebar destination, **Projects**,
+leads to `/projects`, a list of the effective picture a create inherits (the
+declared build/run fields, the lifecycle defaults) with Edit and Delete per
+project; `/projects/new` and `/projects/$name` share one `ProjectForm`. The form
+edits the whole entry, because `PUT` is a whole-entry replacement, and its
+lifecycle fields are tri-state selects — inherit / always on / always off — so
+"inherit the constant" stays distinct from an explicit `false`. The name is
+editable on create only: `PUT` cannot rename. Delete confirms and says the
+deployments made from a project keep running. The deployment create form's
+no-projects hint and the detail screen's project value link back to the layer.
+One accepted limitation: a project named `new` is shadowed by `/projects/new`
+and cannot be edited. See [06-ui.md](06-ui.md) and the Stage C notes in
+[11-projects.md](11-projects.md).
+
 ## Done
 
 | Thing | State |
@@ -210,7 +225,7 @@ temporary deployment expires...", "Reboot: an enabled daemon recovers...").
 | `internal/reconcile` | The one "make it live" path: build, node, app, probe, live. Plus the poll loop (`Converge`), the TTL reaper (`StopExpired`), crash recovery (`Recover`), the explicit revival (`BeginResume`/`Resume`), and the per-name `Loop`. |
 | `cmd/taildeploy` | `build`, `up`, `down`, `resume`, `ls`, `open`, `project` (`add`/`ls`/`rm`), `service` (`install`/`uninstall`), and `serve` (the daemon on its own node), with a Linger/tssp preflight. |
 | `hack/e2e/` | The fixture project and the driver. Verified: a real node, reached from a second device. Offline mode (stub node) exercises the whole path against real systemd. |
-| `internal/web` + `web/` | The embedded SPA, served at the daemon; the Vite dev server is reverse-proxied under `-tags dev`. The screens are wired to the live API: list, create, detail (TanStack Router + Tailwind + shadcn/ui, base-nova over Base UI), including the temporary/expiry toggle and the resume/redeploy/restart/stop/delete actions. |
+| `internal/web` + `web/` | The embedded SPA, served at the daemon; the Vite dev server is reverse-proxied under `-tags dev`. The screens are wired to the live API: list, create, detail (TanStack Router + Tailwind + shadcn/ui, base-nova over Base UI), including the temporary/expiry toggle and the resume/redeploy/restart/stop/delete actions, plus the projects management screen (list, create, edit) with tri-state lifecycle defaults. |
 | `internal/api` | The JSON and SSE contract in [05-api.md](05-api.md), plus async create/redeploy/resume, project management (`POST`/`PUT`/`DELETE /projects`, `GET /projects/{project}`), identity gating, and lock-free log streaming. |
 | `internal/events` | The one best-effort SSE fan-out hub; slow subscribers dropped, never blocking. |
 | `internal/jobs` | The per-name serialized job runner behind async create/redeploy/resume. |
@@ -271,8 +286,3 @@ allocated local port. See Phase 5 in [01-plan.md](01-plan.md).
   ready/tags read never takes that path.
 - **`hack/e2e/` and `hack/spike/` must not gain repository-specific values.** Real
   hostnames, clone URLs, and key paths go in `local/`, which is gitignored.
-- **There is no projects management screen.** A project and its build/run and
-  lifecycle defaults are managed with `taildeploy project add|ls|rm` or the API
-  (`POST`/`PUT`/`DELETE /api/projects`), not the UI. The create form reads a
-  project's defaults, but adding and editing a project is still CLI or API.
-  Stage C in [11-projects.md](11-projects.md).

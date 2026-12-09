@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { createRoute, useNavigate } from '@tanstack/react-router'
+import { Link, createRoute, useNavigate } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronDownIcon, LoaderCircleIcon } from 'lucide-react'
 import { rootRoute } from './__root'
@@ -283,9 +283,14 @@ export function NewDeployment() {
               </Select>
               {noProjects && (
                 <p id="project-hint" className="text-sm text-muted-foreground">
-                  No projects are configured. Add one with{' '}
-                  <code className="font-mono">taildeploy project add</code> or the API,
-                  then reload.
+                  No projects are configured.{' '}
+                  <Link
+                    to="/projects/new"
+                    className="text-foreground underline underline-offset-3"
+                  >
+                    Add a project
+                  </Link>{' '}
+                  to deploy from it.
                 </p>
               )}
             </div>

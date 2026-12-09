@@ -1,5 +1,5 @@
 import { Link, Outlet, useMatchRoute } from '@tanstack/react-router'
-import { LayoutGridIcon, PlusIcon } from 'lucide-react'
+import { FolderGit2Icon, LayoutGridIcon, PlusIcon } from 'lucide-react'
 import { useDeploymentEvents } from './api/events'
 import { useMe } from './api/queries'
 import {
@@ -25,7 +25,7 @@ import { TooltipProvider } from './components/ui/tooltip'
  * SSE connection for the whole app. Events invalidate queries rather than
  * carrying state, so no screen needs its own connection.
  *
- * The sidebar is `collapsible="icon"`: collapsed it keeps the two destinations
+ * The sidebar is `collapsible="icon"`: collapsed it keeps the destinations
  * visible as icons with tooltips, so navigation never needs the mobile Sheet
  * opened to be reachable. The provider writes the open/collapsed choice to a
  * cookie on every toggle, which `initialSidebarOpen` reads back on load.
@@ -80,10 +80,12 @@ export function AppLayout() {
 }
 
 /**
- * The two destinations. `isActive` comes from the router rather than the link's
+ * The destinations. `isActive` comes from the router rather than the link's
  * own `activeProps`, because the shadcn button needs to know it is active for
  * its styling and its tooltip. `matchRoute` is exact by default, which is what
- * keeps "Deployments" from lighting up on `/new` and `/d/$name`.
+ * keeps "Deployments" from lighting up on `/new` and `/d/$name`; the Projects
+ * entry opts into `fuzzy` so it stays lit across its list, create, and edit
+ * routes without any of them spelling the others out.
  */
 function Navigation() {
   const matchRoute = useMatchRoute()
@@ -117,6 +119,16 @@ function Navigation() {
             >
               <PlusIcon />
               <span>New deployment</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              isActive={matchRoute({ to: '/projects', fuzzy: true }) !== false}
+              tooltip="Projects"
+              render={<Link to="/projects" onClick={closeOnNavigate} />}
+            >
+              <FolderGit2Icon />
+              <span>Projects</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
