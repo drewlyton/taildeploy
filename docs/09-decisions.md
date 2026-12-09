@@ -177,6 +177,54 @@ be a design change recorded here first, not a class added to a document element.
 
 ---
 
+## The navigation shell is shadcn's Sidebar
+
+**Decision.** The top header and its inline nav are gone. The shell is now
+`Sidebar` from the same base-nova registry, added with
+`npx shadcn@latest add sidebar -y -o`, which also brought its dependencies
+(`sheet`, `tooltip`, `separator`, `skeleton`, `use-mobile`). `App.tsx` renders
+`TooltipProvider` → `SidebarProvider` → `Sidebar collapsible="icon"` →
+`SidebarInset`. The wordmark is a `SidebarHeader`, the two destinations (`/`
+"Sites", `/new` "New site") are `SidebarMenuButton`s in a `SidebarGroup` inside
+`SidebarContent`, and the `/api/me` identity moved to a `SidebarFooter`. The
+collapse control is a `SidebarTrigger` in a header inside the inset, so it is
+reachable with the sidebar collapsed and from the mobile `Sheet`. The active
+state comes from the router (`useMatchRoute`, exact) and the anchor is the
+button's `render={<Link … />}` — Base UI's `render`, not Radix's `asChild`.
+
+**Why.** Two destinations in a header was already cramped, and on a narrow
+viewport those links competed with the identity for the same row. The registry
+sidebar replaces that
+with one accessible, responsive frame: icon-only collapse with tooltips keeps
+every destination reachable without opening the mobile Sheet, the Sheet is the
+same component tree at a small width rather than a second navigation to
+maintain, and routing uses `render` exactly as the buttons and badges already
+do. It is the registry's component, added by the CLI, consistent with the
+base-nova decision above.
+
+**What happened to the header.** The old `sticky` header with the wordmark, the
+two links, and the identity was removed. A thin header inside the inset keeps
+only the `SidebarTrigger` (and the wordmark under `md`, where the sidebar is
+closed); the page content keeps its `max-w-6xl` container.
+
+**Cookie-persisted collapsed state.** `SidebarProvider` writes the open/collapsed
+choice to a `sidebar_state` cookie on every toggle but never reads it back — it
+is written for an SSR caller this client-only SPA does not have. `AppLayout`
+reads it in `initialSidebarOpen`, so the choice survives a reload.
+
+**No theme toggle.** Unchanged: dark mode is still `prefers-color-scheme` (see
+the entry above), and the sidebar adds no `.dark` class and no toggle. There is
+also no user menu or settings page, because the only identity the app has is the
+node's, and inventing a second-grant surface would imply authentication that the
+tailnet ACL does not provide.
+
+**Not changed.** One `useDeploymentEvents` subscription still lives in
+`AppLayout`, above every route; the page content keeps the same readable
+`max-w-6xl` container; and `go build ./...` / `go test ./...` still need no Node,
+because the sidebar is frontend-only.
+
+---
+
 ## systemd is the supervisor
 
 **Decision.** Every deployment is systemd user units. The daemon starts and

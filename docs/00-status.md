@@ -59,8 +59,21 @@ kept deliberately — the CLI's `@custom-variant dark` and `.dark` block are
 dropped, because no ancestor ever sets `.dark` here and the variant would break
 the generated components' `dark:` utilities. The two decisions are recorded in
 [09-decisions.md](09-decisions.md) ("The UI primitives are shadcn's base-nova
-flavor...", "Dark mode stays on `prefers-color-scheme`..."). This leg is the
-foundation only: no sidebar, toasts, or other new surface.
+flavor...", "Dark mode stays on `prefers-color-scheme`...").
+
+**The navigation shell is now the shadcn Sidebar.** The top header and its
+inline nav were replaced by the registry's `Sidebar` (added with
+`npx shadcn@latest add sidebar -y -o`, which also brought `sheet`, `tooltip`,
+`separator`, `skeleton`, and `use-mobile`). `App.tsx` renders
+`TooltipProvider` → `SidebarProvider` → `Sidebar collapsible="icon"` →
+`SidebarInset`: the wordmark in a `SidebarHeader`, the two destinations (`/`
+"Sites", `/new` "New site") as `SidebarMenuButton`s whose active state comes
+from the router and whose anchor is the button's `render={<Link … />}`, the
+`/api/me` identity in a `SidebarFooter`, and a `SidebarTrigger` in the inset
+header that also opens the mobile Sheet. The collapsed choice is cookie-persisted
+(read back by `initialSidebarOpen`, since the generated provider only writes it).
+Dark mode stays OS-driven and there is no user menu. See
+[09-decisions.md](09-decisions.md) ("The navigation shell is shadcn's Sidebar").
 
 **The first real tailnet run — done, including the rebuilt UI.** With a real
 auth key and a real node, three deployments of one internal repository were
