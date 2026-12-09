@@ -8,6 +8,7 @@ import type { Build, Project, ProjectWrite, Run } from '../api/types'
 import { argv, argvLine, runCommandError } from '../lib/format'
 import { envFromRows, envRowError } from '../lib/env'
 import type { EnvRow } from '../lib/env'
+import { ConfirmDialog } from './ConfirmDialog'
 import { EnvRows } from './EnvRows'
 import { toast } from './ui/toast'
 import { Alert, AlertDescription, AlertTitle } from './ui/alert'
@@ -223,6 +224,27 @@ export function ProjectForm(props: Props) {
       void navigate({ to: '/projects/$name', params: { name: project.name } })
     },
   })
+
+  // Deleting is offered only by the editor, so this mutation is rendered only
+  // there. On success the entry is dropped from the cache rather than
+  // invalidated: an invalidate refetches, which answers 404 for an entry the
+  // user just deleted, and a project later created under the same name would
+  // otherwise mount its editor seeded from the removed entry.
+  const remove = useMutation({
+    mutationFn: (name: string) => api.removeProject(name),
+    onSuccess: (_removed, name) => {
+      void queryClient.invalidateQueries({ queryKey: ['projects'] })
+      queryClient.removeQueries({ queryKey: ['project', name] })
+      toast.add({
+        title: 'Project deleted',
+        description: `${name} was removed. Deployments already created from it keep running.`,
+        type: 'success',
+      })
+      void navigate({ to: '/' })
+    },
+  })
+
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
 
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -525,31 +547,73 @@ export function ProjectForm(props: Props) {
               <AlertDescription>{errorMessage(save.error)}</AlertDescription>
             </Alert>
           )}
-          <div className="flex items-center gap-2">
-            <Button type="submit" disabled={invalid || save.isPending}>
-              {save.isPending && <LoaderCircleIcon className="animate-spin" />}
-              {submitLabel}
-            </Button>
-            {/* A link that looks like a button, rather than Button's `render`:
-                Base UI's Button would take the link role away from the anchor.
-                Cancel returns where the form was opened from: the project's
-                own screen on edit, the list on create. */}
-            {props.mode === 'edit' ? (
-              <Link
-                to="/projects/$name"
-                params={{ name: props.initial.name }}
-                className={buttonVariants({ variant: 'outline' })}
+          {remove.isError && (
+            <Alert variant="destructive">
+              <AlertTitle>Could not delete the project</AlertTitle>
+              <AlertDescription>{errorMessage(remove.error)}</AlertDescription>
+            </Alert>
+          )}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Button type="submit" disabled={invalid || save.isPending}>
+                {save.isPending && <LoaderCircleIcon className="animate-spin" />}
+                {submitLabel}
+              </Button>
+              {/* A link that looks like a button, rather than Button's `render`:
+                  Base UI's Button would take the link role away from the anchor.
+                  Cancel returns where the form was opened from: the project's
+                  own screen on edit, the list on create. */}
+              {props.mode === 'edit' ? (
+                <Link
+                  to="/projects/$name"
+                  params={{ name: props.initial.name }}
+                  className={buttonVariants({ variant: 'outline' })}
+                >
+                  Cancel
+                </Link>
+              ) : (
+                <Link to="/" className={buttonVariants({ variant: 'outline' })}>
+                  Cancel
+                </Link>
+              )}
+            </div>
+            {/* Edit only: there is nothing to remove on a create. It sits on
+                the right so it is out of the way of the primary action. */}
+            {props.mode === 'edit' && (
+              <Button
+                type="button"
+                variant="destructive"
+                onClick={() => setConfirmingDelete(true)}
               >
-                Cancel
-              </Link>
-            ) : (
-              <Link to="/" className={buttonVariants({ variant: 'outline' })}>
-                Cancel
-              </Link>
+                Delete project
+              </Button>
             )}
           </div>
         </CardFooter>
       </Card>
+
+      <ConfirmDialog
+        open={confirmingDelete}
+        onOpenChange={setConfirmingDelete}
+        title="Delete project"
+        description={
+          <>
+            Delete <strong>{initial?.name}</strong>? Deployments already created
+            from it keep running and keep being polled, because each one carries
+            the source it was built from. The project is only the recipe a new
+            deployment is created from.
+          </>
+        }
+        confirmLabel="Delete"
+        onConfirm={() => {
+          if (initial !== undefined) {
+            remove.mutate(initial.name, {
+              onSettled: () => setConfirmingDelete(false),
+            })
+          }
+        }}
+        pending={remove.isPending}
+      />
     </form>
   )
 }
