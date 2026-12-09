@@ -30,6 +30,7 @@ import {
 } from './ui/dialog'
 import { Input } from './ui/input'
 import { Textarea } from './ui/textarea'
+import { BuildCommandHelp, RunCommandHelp } from './CommandHelp'
 import { Label } from './ui/label'
 import {
   Select,
@@ -413,11 +414,10 @@ function NewDeploymentForm({
               onChange={(e) => setBuildCommand(e.target.value)}
               aria-describedby="build-hint"
             />
-            <p id="build-hint" className="text-sm text-muted-foreground">
-              An argv, not a shell string: space-separated with one token per
-              argument. Quoting and pipes do not work. Left empty, the project's
-              configured build is used.
-            </p>
+            <BuildCommandHelp
+              id="build-hint"
+              empty="Left empty, the project's configured build is used."
+            />
           </div>
 
           <div className="flex flex-col gap-2">
@@ -435,11 +435,10 @@ function NewDeploymentForm({
                 startErr !== undefined ? 'start-hint start-error' : 'start-hint'
               }
             />
-            <p id="start-hint" className="text-sm text-muted-foreground">
-              An argv, not a shell string: space-separated with one token per
-              argument. Quoting and pipes do not work. Left empty, the project's
-              configured run command is used.
-            </p>
+            <RunCommandHelp
+              id="start-hint"
+              empty="Left empty, the project's configured run command is used."
+            />
             {startErr !== undefined && (
               <p id="start-error" role="alert" className="text-sm text-destructive">
                 {startErr}

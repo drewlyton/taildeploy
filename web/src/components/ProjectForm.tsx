@@ -23,6 +23,7 @@ import {
 } from './ui/card'
 import { Input } from './ui/input'
 import { Textarea } from './ui/textarea'
+import { BuildCommandHelp, RunCommandHelp } from './CommandHelp'
 import { Label } from './ui/label'
 import {
   Select,
@@ -377,12 +378,16 @@ export function ProjectForm(props: Props) {
                   : 'build-before-hint'
               }
             />
-            <p id="build-before-hint" className="text-sm text-muted-foreground">
-              A single argv run once before the build command — not a list of
-              commands. An argv, not a shell string: space-separated with one
-              token per argument, so quoting and pipes do not work. Left empty,
-              the host default is used.
-            </p>
+            <BuildCommandHelp
+              id="build-before-hint"
+              lead={
+                <>
+                  A single argv run once before the build command — not a list
+                  of commands.
+                </>
+              }
+              empty="Left empty, the host default is used."
+            />
             <ArgvCaveat
               id="build-before-caveat"
               field={buildBefore}
@@ -405,10 +410,10 @@ export function ProjectForm(props: Props) {
                   : 'build-command-hint'
               }
             />
-            <p id="build-command-hint" className="text-sm text-muted-foreground">
-              An argv, not a shell string: space-separated with one token per
-              argument. Left empty, the host default is used.
-            </p>
+            <BuildCommandHelp
+              id="build-command-hint"
+              empty="Left empty, the host default is used."
+            />
             <ArgvCaveat id="build-command-caveat" field={buildCommand} />
           </div>
 
@@ -427,13 +432,10 @@ export function ProjectForm(props: Props) {
                 startErr !== undefined ? ' start-error' : ''
               }${startCommand.spaced ? ' start-caveat' : ''}`}
             />
-            <p id="start-hint" className="text-sm text-muted-foreground">
-              An argv, not a shell string: space-separated with one token per
-              argument. It is the one command systemd runs, so its first token
-              must be an absolute path, a name on <code className="font-mono">PATH</code>,
-              or a <code className="font-mono">{'${PLACEHOLDER}'}</code>. Left
-              empty, the host default is used.
-            </p>
+            <RunCommandHelp
+              id="start-hint"
+              empty="Left empty, the host default is used."
+            />
             {startErr !== undefined && (
               <FieldError id="start-error">{startErr}</FieldError>
             )}

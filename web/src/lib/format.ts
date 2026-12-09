@@ -162,11 +162,13 @@ export function argv(s: string): string[] | undefined {
   return parts.length > 0 ? parts : undefined
 }
 
-/** An argv as the one space-separated line the forms edit it in. Deliberately
- * the inverse of `argv` only for a command whose arguments carry no whitespace:
- * joining and re-splitting regroups an argument that does, so a caller that has
- * to preserve one keeps the loaded argv rather than round-tripping through
- * this. */
+/**
+ * An argv as the space-separated string a form starts a command field with.
+ * Deliberately the inverse of `argv` only for a command whose arguments carry
+ * no whitespace: joining and re-splitting regroups an argument that does, so a
+ * caller that has to preserve one keeps the loaded argv rather than
+ * round-tripping through this.
+ */
 export function argvLine(parts: string[] | undefined): string {
   return parts === undefined ? '' : parts.join(' ')
 }
