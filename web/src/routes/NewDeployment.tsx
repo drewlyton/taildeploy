@@ -2,12 +2,13 @@ import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { createRoute, useNavigate } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { LoaderCircleIcon, PlusIcon, XIcon } from 'lucide-react'
+import { ChevronDownIcon, LoaderCircleIcon, PlusIcon, XIcon } from 'lucide-react'
 import { rootRoute } from './__root'
 import { api, errorMessage } from '../api/client'
 import { useRefs, useRepos } from '../api/queries'
 import type { CreateDeployment, Run } from '../api/types'
 import { argv, deriveName, nameError, ttlDays } from '../lib/format'
+import { cn } from '../lib/utils'
 import { RefCombobox } from '../components/RefCombobox'
 import { Alert, AlertDescription, AlertTitle } from '../components/ui/alert'
 import { Button } from '../components/ui/button'
@@ -20,6 +21,11 @@ import {
   CardTitle,
 } from '../components/ui/card'
 import { Checkbox } from '../components/ui/checkbox'
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '../components/ui/collapsible'
 import { Input } from '../components/ui/input'
 import { Label } from '../components/ui/label'
 import {
@@ -122,6 +128,10 @@ export function NewDeployment() {
   const [temporary, setTemporary] = useState(false)
   const [ttlDaysInput, setTtlDaysInput] = useState('7')
 
+  // Whether the user has opened "Custom options". The section also opens itself
+  // whenever a field inside is invalid (see `sectionOpen`).
+  const [customOpen, setCustomOpen] = useState(false)
+
   // Row ids are stable across add/remove so React keeps each input, and the
   // user's focus, with its data; a plain index would shuffle them.
   const nextEnvRowId = useRef(0)
@@ -161,6 +171,22 @@ export function NewDeployment() {
     temporary && ttlDaysValue === undefined
       ? 'Enter a whole number of days, 1 or more.'
       : undefined
+
+  // A field inside the reveal blocks Deploy, so the reveal must not be able to
+  // hide that field: force the section open while any of them is invalid.
+  const customInvalid =
+    nameErr !== undefined || envInvalid || ttlErr !== undefined
+  const sectionOpen = customOpen || customInvalid
+
+  // Count what differs from the defaults, so a collapsed section still shows
+  // that it holds a value the user set.
+  const customCount =
+    (trimmedName !== '' ? 1 : 0) +
+    (buildCommand.trim() !== '' ? 1 : 0) +
+    (startCommand.trim() !== '' ? 1 : 0) +
+    envRows.filter((row) => row.key !== '' || row.value !== '').length +
+    (ephemeral ? 0 : 1) +
+    (temporary ? 1 : 0)
 
   const create = useMutation({
     mutationFn: (body: CreateDeployment) => api.create(body),
@@ -301,241 +327,281 @@ export function NewDeployment() {
                 named after the repository alone.
               </p>
             </div>
+          </CardContent>
 
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="build">Build command (optional)</Label>
-              <Input
-                id="build"
-                className="font-mono"
-                placeholder="npm ci"
-                autoComplete="off"
-                spellCheck={false}
-                value={buildCommand}
-                onChange={(e) => setBuildCommand(e.target.value)}
-                aria-describedby="build-hint"
-              />
-              <p id="build-hint" className="text-sm text-muted-foreground">
-                An argv, not a shell string: space-separated with one token per
-                argument. Quoting and pipes do not work. Left empty, the repo's
-                configured build is used.
-              </p>
-            </div>
+          {/* Only the repository is required, and every field inside this
+              section has a server-side fallback. It is forced open while an
+              inner field is invalid so a disabled Deploy never hides why. */}
+          <Collapsible open={sectionOpen} onOpenChange={setCustomOpen}>
+            <CollapsibleTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="h-auto w-full justify-between rounded-none border-y px-(--card-spacing) py-3 text-left"
+                />
+              }
+            >
+              <span className="flex flex-col gap-0.5">
+                <span>Custom options</span>
+                <span className="text-xs font-normal text-muted-foreground">
+                  {customCount === 0
+                    ? "The repository's own build, run, environment, and name are used."
+                    : `${customCount} value${customCount === 1 ? '' : 's'} you set.`}
+                </span>
+              </span>
+              <span className="flex items-center gap-2">
+                {customCount > 0 && (
+                  <span
+                    aria-hidden="true"
+                    className="size-1.5 rounded-full bg-primary"
+                  />
+                )}
+                <ChevronDownIcon
+                  className={cn(
+                    'transition-transform',
+                    sectionOpen && 'rotate-180',
+                  )}
+                />
+              </span>
+            </CollapsibleTrigger>
 
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="start">Start command (optional)</Label>
-              <Input
-                id="start"
-                className="font-mono"
-                placeholder="npm start"
-                autoComplete="off"
-                spellCheck={false}
-                value={startCommand}
-                onChange={(e) => setStartCommand(e.target.value)}
-                aria-describedby="start-hint"
-              />
-              <p id="start-hint" className="text-sm text-muted-foreground">
-                An argv, not a shell string: space-separated with one token per
-                argument. Quoting and pipes do not work. Left empty, the repo's
-                configured run command is used.
-              </p>
-            </div>
+            <CollapsibleContent className="flex flex-col gap-5 px-(--card-spacing) pt-4">
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="build">Build command (optional)</Label>
+                <Input
+                  id="build"
+                  className="font-mono"
+                  placeholder="npm ci"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={buildCommand}
+                  onChange={(e) => setBuildCommand(e.target.value)}
+                  aria-describedby="build-hint"
+                />
+                <p id="build-hint" className="text-sm text-muted-foreground">
+                  An argv, not a shell string: space-separated with one token per
+                  argument. Quoting and pipes do not work. Left empty, the repo's
+                  configured build is used.
+                </p>
+              </div>
 
-            <div className="flex flex-col gap-2">
-              <Label id="env-label">Environment variables (optional)</Label>
-              <div
-                role="group"
-                aria-labelledby="env-label"
-                aria-describedby="env-hint"
-                className="flex flex-col gap-3"
-              >
-                {envRows.length > 0 && (
-                  <div className="flex flex-col gap-2">
-                    <div
-                      aria-hidden="true"
-                      className="grid grid-cols-[1fr_1fr_auto] items-center gap-2"
-                    >
-                      <span className="px-3 text-xs font-medium text-muted-foreground">
-                        Name
-                      </span>
-                      <span className="px-3 text-xs font-medium text-muted-foreground">
-                        Value
-                      </span>
-                      <span className="w-9" />
-                    </div>
-                    {envRows.map((row, i) => {
-                      const error = envErrors[i]
-                      const errorId = `env-error-${row.id}`
-                      return (
-                        <div key={row.id} className="flex flex-col gap-1">
-                          <div className="grid grid-cols-[1fr_1fr_auto] items-center gap-2">
-                            <Input
-                              className="font-mono"
-                              placeholder="APP_ENV"
-                              autoComplete="off"
-                              spellCheck={false}
-                              value={row.key}
-                              onChange={(e) =>
-                                updateEnvRow(row.id, { key: e.target.value })
-                              }
-                              aria-label={`Environment variable ${i + 1} name`}
-                              aria-invalid={error !== undefined}
-                              aria-describedby={
-                                error !== undefined ? errorId : undefined
-                              }
-                            />
-                            <Input
-                              className="font-mono"
-                              placeholder="staging"
-                              autoComplete="off"
-                              spellCheck={false}
-                              value={row.value}
-                              onChange={(e) =>
-                                updateEnvRow(row.id, { value: e.target.value })
-                              }
-                              aria-label={`Environment variable ${i + 1} value`}
-                              aria-invalid={error !== undefined}
-                              aria-describedby={
-                                error !== undefined ? errorId : undefined
-                              }
-                            />
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              aria-label={`Remove environment variable ${i + 1}`}
-                              onClick={() => removeEnvRow(row.id)}
-                            >
-                              <XIcon />
-                            </Button>
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="start">Start command (optional)</Label>
+                <Input
+                  id="start"
+                  className="font-mono"
+                  placeholder="npm start"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={startCommand}
+                  onChange={(e) => setStartCommand(e.target.value)}
+                  aria-describedby="start-hint"
+                />
+                <p id="start-hint" className="text-sm text-muted-foreground">
+                  An argv, not a shell string: space-separated with one token per
+                  argument. Quoting and pipes do not work. Left empty, the repo's
+                  configured run command is used.
+                </p>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <Label id="env-label">Environment variables (optional)</Label>
+                <div
+                  role="group"
+                  aria-labelledby="env-label"
+                  aria-describedby="env-hint"
+                  className="flex flex-col gap-3"
+                >
+                  {envRows.length > 0 && (
+                    <div className="flex flex-col gap-2">
+                      <div
+                        aria-hidden="true"
+                        className="grid grid-cols-[1fr_1fr_auto] items-center gap-2"
+                      >
+                        <span className="px-3 text-xs font-medium text-muted-foreground">
+                          Name
+                        </span>
+                        <span className="px-3 text-xs font-medium text-muted-foreground">
+                          Value
+                        </span>
+                        <span className="w-9" />
+                      </div>
+                      {envRows.map((row, i) => {
+                        const error = envErrors[i]
+                        const errorId = `env-error-${row.id}`
+                        return (
+                          <div key={row.id} className="flex flex-col gap-1">
+                            <div className="grid grid-cols-[1fr_1fr_auto] items-center gap-2">
+                              <Input
+                                className="font-mono"
+                                placeholder="APP_ENV"
+                                autoComplete="off"
+                                spellCheck={false}
+                                value={row.key}
+                                onChange={(e) =>
+                                  updateEnvRow(row.id, { key: e.target.value })
+                                }
+                                aria-label={`Environment variable ${i + 1} name`}
+                                aria-invalid={error !== undefined}
+                                aria-describedby={
+                                  error !== undefined ? errorId : undefined
+                                }
+                              />
+                              <Input
+                                className="font-mono"
+                                placeholder="staging"
+                                autoComplete="off"
+                                spellCheck={false}
+                                value={row.value}
+                                onChange={(e) =>
+                                  updateEnvRow(row.id, { value: e.target.value })
+                                }
+                                aria-label={`Environment variable ${i + 1} value`}
+                                aria-invalid={error !== undefined}
+                                aria-describedby={
+                                  error !== undefined ? errorId : undefined
+                                }
+                              />
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                aria-label={`Remove environment variable ${i + 1}`}
+                                onClick={() => removeEnvRow(row.id)}
+                              >
+                                <XIcon />
+                              </Button>
+                            </div>
+                            {error !== undefined && (
+                              <p
+                                id={errorId}
+                                role="alert"
+                                className="text-sm text-destructive"
+                              >
+                                {error}
+                              </p>
+                            )}
                           </div>
-                          {error !== undefined && (
-                            <p
-                              id={errorId}
-                              role="alert"
-                              className="text-sm text-destructive"
-                            >
-                              {error}
-                            </p>
-                          )}
-                        </div>
-                      )
-                    })}
+                        )
+                      })}
+                    </div>
+                  )}
+                  <div>
+                    <Button type="button" variant="outline" size="sm" onClick={addEnvRow}>
+                      <PlusIcon />
+                      Add variable
+                    </Button>
+                  </div>
+                </div>
+                <p id="env-hint" className="text-sm text-muted-foreground">
+                  Left empty, the repo's configured environment is used. These values
+                  are not secret: they are stored with the site and read back by
+                  the API.
+                </p>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="name">Name (optional)</Label>
+                <Input
+                  id="name"
+                  placeholder={derived.name}
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  aria-invalid={nameErr !== undefined}
+                  aria-describedby={
+                    nameErr !== undefined ? 'name-hint name-error' : 'name-hint'
+                  }
+                />
+                <p id="name-hint" className="text-sm text-muted-foreground">
+                  {trimmedName === '' ? (
+                    <>
+                      Derived name:{' '}
+                      <code className="font-mono text-foreground">{derived.name}</code>
+                      {derived.truncated
+                        ? ' — the server appends a short hash, because it exceeds the label limit.'
+                        : '.'}
+                    </>
+                  ) : (
+                    <>
+                      Overrides the derived name{' '}
+                      <code className="font-mono text-foreground">{derived.name}</code>. The
+                      name becomes the URL label.
+                    </>
+                  )}
+                </p>
+                {nameErr !== undefined && (
+                  <p id="name-error" role="alert" className="text-sm text-destructive">
+                    {nameErr}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center gap-2">
+                  <Checkbox
+                    id="ephemeral"
+                    checked={ephemeral}
+                    onCheckedChange={(checked) => setEphemeral(checked === true)}
+                    aria-describedby="ephemeral-hint"
+                  />
+                  <Label htmlFor="ephemeral">Ephemeral node</Label>
+                </div>
+                <p id="ephemeral-hint" className="text-sm text-muted-foreground">
+                  Control reaps an ephemeral node when it goes offline. A preview should be
+                  ephemeral; a long-running service should not.
+                </p>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center gap-2">
+                  <Checkbox
+                    id="temporary"
+                    checked={temporary}
+                    onCheckedChange={(checked) => setTemporary(checked === true)}
+                    aria-describedby="temporary-hint"
+                  />
+                  <Label htmlFor="temporary">Temporary</Label>
+                </div>
+                <p id="temporary-hint" className="text-sm text-muted-foreground">
+                  A temporary site expires on a deadline and is stopped
+                  automatically. This is different from an ephemeral node, which is
+                  reaped only once it goes offline.
+                </p>
+                {temporary && (
+                  <div className="mt-1 flex flex-col gap-1">
+                    <Label htmlFor="ttl-days">Expires after (days)</Label>
+                    <Input
+                      id="ttl-days"
+                      type="number"
+                      min={1}
+                      step={1}
+                      inputMode="numeric"
+                      className="w-32"
+                      value={ttlDaysInput}
+                      onChange={(e) => setTtlDaysInput(e.target.value)}
+                      aria-invalid={ttlErr !== undefined}
+                      aria-describedby={
+                        ttlErr !== undefined ? 'ttl-hint ttl-error' : 'ttl-hint'
+                      }
+                    />
+                    <p id="ttl-hint" className="text-sm text-muted-foreground">
+                      A whole number of days. The site is stopped automatically
+                      when this much time has passed; the deadline is fixed when it is
+                      created.
+                    </p>
+                    {ttlErr !== undefined && (
+                      <p id="ttl-error" role="alert" className="text-sm text-destructive">
+                        {ttlErr}
+                      </p>
+                    )}
                   </div>
                 )}
-                <div>
-                  <Button type="button" variant="outline" size="sm" onClick={addEnvRow}>
-                    <PlusIcon />
-                    Add variable
-                  </Button>
-                </div>
               </div>
-              <p id="env-hint" className="text-sm text-muted-foreground">
-                Left empty, the repo's configured environment is used. These values
-                are not secret: they are stored with the site and read back by
-                the API.
-              </p>
-            </div>
-
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="name">Name (optional)</Label>
-              <Input
-                id="name"
-                placeholder={derived.name}
-                autoComplete="off"
-                spellCheck={false}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                aria-invalid={nameErr !== undefined}
-                aria-describedby={
-                  nameErr !== undefined ? 'name-hint name-error' : 'name-hint'
-                }
-              />
-              <p id="name-hint" className="text-sm text-muted-foreground">
-                {trimmedName === '' ? (
-                  <>
-                    Derived name:{' '}
-                    <code className="font-mono text-foreground">{derived.name}</code>
-                    {derived.truncated
-                      ? ' — the server appends a short hash, because it exceeds the label limit.'
-                      : '.'}
-                  </>
-                ) : (
-                  <>
-                    Overrides the derived name{' '}
-                    <code className="font-mono text-foreground">{derived.name}</code>. The
-                    name becomes the URL label.
-                  </>
-                )}
-              </p>
-              {nameErr !== undefined && (
-                <p id="name-error" role="alert" className="text-sm text-destructive">
-                  {nameErr}
-                </p>
-              )}
-            </div>
-
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center gap-2">
-                <Checkbox
-                  id="ephemeral"
-                  checked={ephemeral}
-                  onCheckedChange={(checked) => setEphemeral(checked === true)}
-                  aria-describedby="ephemeral-hint"
-                />
-                <Label htmlFor="ephemeral">Ephemeral node</Label>
-              </div>
-              <p id="ephemeral-hint" className="text-sm text-muted-foreground">
-                Control reaps an ephemeral node when it goes offline. A preview should be
-                ephemeral; a long-running service should not.
-              </p>
-            </div>
-
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center gap-2">
-                <Checkbox
-                  id="temporary"
-                  checked={temporary}
-                  onCheckedChange={(checked) => setTemporary(checked === true)}
-                  aria-describedby="temporary-hint"
-                />
-                <Label htmlFor="temporary">Temporary</Label>
-              </div>
-              <p id="temporary-hint" className="text-sm text-muted-foreground">
-                A temporary site expires on a deadline and is stopped
-                automatically. This is different from an ephemeral node, which is
-                reaped only once it goes offline.
-              </p>
-              {temporary && (
-                <div className="mt-1 flex flex-col gap-1">
-                  <Label htmlFor="ttl-days">Expires after (days)</Label>
-                  <Input
-                    id="ttl-days"
-                    type="number"
-                    min={1}
-                    step={1}
-                    inputMode="numeric"
-                    className="w-32"
-                    value={ttlDaysInput}
-                    onChange={(e) => setTtlDaysInput(e.target.value)}
-                    aria-invalid={ttlErr !== undefined}
-                    aria-describedby={
-                      ttlErr !== undefined ? 'ttl-hint ttl-error' : 'ttl-hint'
-                    }
-                  />
-                  <p id="ttl-hint" className="text-sm text-muted-foreground">
-                    A whole number of days. The site is stopped automatically
-                    when this much time has passed; the deadline is fixed when it is
-                    created.
-                  </p>
-                  {ttlErr !== undefined && (
-                    <p id="ttl-error" role="alert" className="text-sm text-destructive">
-                      {ttlErr}
-                    </p>
-                  )}
-                </div>
-              )}
-            </div>
-          </CardContent>
+            </CollapsibleContent>
+          </Collapsible>
 
           <CardFooter className="flex-col items-stretch gap-3">
             {create.isError && (

@@ -84,6 +84,17 @@ keeps its countdown, so the list still answers both while scanning. The
 newest-first sort, the skeleton, the empty state, and the retry alert are
 unchanged.
 
+**The create form now leads with its default path.** Repository and Branch stay
+visible; the build and start commands, the environment rows, the name override,
+and the ephemeral/temporary toggles moved behind one closed-by-default **Custom
+options** `Collapsible` (`npx shadcn@latest add collapsible -y -o`). Only a
+repository is required and every revealed field has a server-side fallback, so
+repo + branch + Deploy is a complete request. Two rules keep it honest: the
+trigger counts the non-default values the section holds, so a collapsed section
+never hides input, and the section is forced open while an inner field is
+invalid, so Deploy is never disabled with its reason hidden. See
+[06-ui.md](06-ui.md).
+
 **The first real tailnet run — done, including the rebuilt UI.** With a real
 auth key and a real node, three deployments of one internal repository were
 driven entirely from the browser: create (repo, searchable ref, argv commands,
