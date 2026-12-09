@@ -20,7 +20,6 @@ import (
 	"github.com/drewlyton/taildeploy/internal/nodes"
 	"github.com/drewlyton/taildeploy/internal/reconcile"
 	"github.com/drewlyton/taildeploy/internal/store"
-	"github.com/drewlyton/taildeploy/internal/units"
 	"github.com/drewlyton/taildeploy/internal/web"
 )
 
@@ -72,39 +71,26 @@ func runServe(cmd *command, stdout, stderr io.Writer) error {
 		return err
 	}
 
-	um := units.NewSystemd()
-	nm := nodes.New(um, 30*time.Second)
+	um, nm := newManagers()
 
 	hub := events.NewHub()
 	defer hub.Close()
 
-	buildsDir := filepath.Join(cfg.StateDir, "builds")
-	orch := reconcile.New(reconcile.Options{
-		Config:    cfg,
-		Store:     st,
-		Ports:     pa,
-		Repos:     rs,
-		Units:     um,
-		Nodes:     nm,
-		BuildsDir: buildsDir,
-		Logf:      log.Printf,
-		OnTransition: func(d store.Deployment) {
-			hub.Transition(d.Name, string(d.State), d.URL, d.Commit, d.UpdatedAt)
-		},
+	orch := orchestratorWith(cfg, st, pa, rs, um, nm, func(d store.Deployment) {
+		hub.Transition(d.Name, string(d.State), d.URL, d.Commit, d.UpdatedAt)
 	})
 
 	jr := jobs.New()
 	apiObj, err := api.New(api.Options{
-		Config:    cfg,
-		Store:     st,
-		Ports:     pa,
-		Repos:     rs,
-		Orch:      orch,
-		Units:     um,
-		Hub:       hub,
-		Jobs:      jr,
-		BuildsDir: buildsDir,
-		Logf:      log.Printf,
+		Config: cfg,
+		Store:  st,
+		Ports:  pa,
+		Repos:  rs,
+		Orch:   orch,
+		Units:  um,
+		Hub:    hub,
+		Jobs:   jr,
+		Logf:   log.Printf,
 	})
 	if err != nil {
 		return err

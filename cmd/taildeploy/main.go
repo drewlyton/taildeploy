@@ -91,20 +91,38 @@ func loadConfig(path string) (*config.Config, error) {
 	return cfg, nil
 }
 
-// newOrchestrator wires the real systemd- and tailnet-backed managers into the
-// reconciler. The seam exists so cmd tests never touch systemd.
-func newOrchestrator(cfg *config.Config, rs *repos.Store, st *store.Store, pa *ports.Allocator) *reconcile.Orchestrator {
+// newManagers wires the real systemd- and tailnet-backed seams. serve builds
+// them once and reuses the node manager for its own UI node, so the two must
+// come from the same place.
+func newManagers() (units.Manager, nodes.Manager) {
 	um := units.NewSystemd()
+	return um, nodes.New(um, nodeReadyTimeout)
+}
+
+// nodeReadyTimeout is how long a node unit is given to report its "ready: "
+// line before the start is failed.
+const nodeReadyTimeout = 30 * time.Second
+
+// orchestratorWith assembles the reconciler from its seams. onTransition is
+// nil for the one-shot CLI (nothing subscribes) and the event hub for serve.
+func orchestratorWith(cfg *config.Config, st *store.Store, pa *ports.Allocator, rs *repos.Store, um units.Manager, nm nodes.Manager, onTransition func(store.Deployment)) *reconcile.Orchestrator {
 	return reconcile.New(reconcile.Options{
-		Config:    cfg,
-		Store:     st,
-		Ports:     pa,
-		Repos:     rs,
-		Units:     um,
-		Nodes:     nodes.New(um, 30*time.Second),
-		BuildsDir: filepath.Join(cfg.StateDir, "builds"),
-		Logf:      log.Printf,
+		Config:       cfg,
+		Store:        st,
+		Ports:        pa,
+		Repos:        rs,
+		Units:        um,
+		Nodes:        nm,
+		Logf:         log.Printf,
+		OnTransition: onTransition,
 	})
+}
+
+// newOrchestrator builds the reconciler with fresh real seams for a one-shot
+// CLI command. The seam exists so cmd tests never touch systemd.
+func newOrchestrator(cfg *config.Config, rs *repos.Store, st *store.Store, pa *ports.Allocator) *reconcile.Orchestrator {
+	um, nm := newManagers()
+	return orchestratorWith(cfg, st, pa, rs, um, nm, nil)
 }
 
 // runBuild is the Phase 0 exit criterion: fetch, checkout, and build, then
