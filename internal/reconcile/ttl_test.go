@@ -284,6 +284,35 @@ func TestResumeDoesNotReverseAConcurrentStop(t *testing.T) {
 	}
 }
 
+// TestResumeFailureIsRecordedNotLeftBuilding pins that a resume whose ref can no
+// longer be resolved ends failed, not stuck in the building state the API
+// reserved before dispatching.
+func TestResumeFailureIsRecordedNotLeftBuilding(t *testing.T) {
+	now := time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC)
+	o, st, _, _, _ := ttlFixture(t, now, nil)
+	rec := trackedRecord("app-main", "deadbeef", store.StateBuilding)
+	rec.Ref = "does-not-exist"
+	rec.Temporary = true
+	rec.TTLDays = 7
+	rec.ExpiresAt = now
+	rec.UpdatedAt = now
+	seedRecord(t, st, rec)
+
+	if _, err := o.ResumeReserved(context.Background(), "app-main", now); err == nil {
+		t.Fatal("ResumeReserved with an unresolvable ref: want an error")
+	}
+	got, err := st.Get("app-main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != store.StateFailed {
+		t.Errorf("state = %q, want failed (a failed resume must be recorded, not left building)", got.State)
+	}
+	if got.Error == "" {
+		t.Error("no error recorded on the failed record")
+	}
+}
+
 // TestAnAutomaticStartDoesNotRenewAnExpiredWindow pins that only a deliberate
 // start (a resume or a manual redeploy) renews a deadline that has passed. An
 // automatic up leaves the deadline in the past, so the reaper stops the

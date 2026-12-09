@@ -217,7 +217,18 @@ func (o *Orchestrator) up(ctx context.Context, repo repos.Repo, ref, name string
 	remote := git.Remote{URL: repo.URL}
 	desired, err := remote.Resolve(ctx, ref)
 	if err != nil {
-		return store.Deployment{}, err
+		// A record that is being brought up — a create, a redeploy, a resume —
+		// is honestly failed rather than left stuck "building". A live or failed
+		// record keeps its state: a transient remote error must not degrade a
+		// working deployment, and the poll retries it.
+		if existing != nil && (existing.State == store.StateLive || existing.State == store.StateFailed) {
+			return store.Deployment{}, err
+		}
+		commit := ""
+		if existing != nil {
+			commit = existing.Commit
+		}
+		return store.Deployment{}, o.markFailed(ctx, name, repo, ref, commit, nil, existing != nil, err)
 	}
 	if desired.SHA == "" {
 		return store.Deployment{}, fmt.Errorf("reconcile: repo %q ref %q resolved to an empty commit", repo.Name, ref)
@@ -576,7 +587,8 @@ func (o *Orchestrator) resume(ctx context.Context, name string, rec store.Deploy
 	}
 	repo, ok := o.repoFor(rec)
 	if !ok {
-		return store.Deployment{}, fmt.Errorf("reconcile: resume %q: unknown repo %q and no recorded URL", name, rec.Repo)
+		err := fmt.Errorf("reconcile: resume %q: unknown repo %q and no recorded URL", name, rec.Repo)
+		return store.Deployment{}, o.markFailed(ctx, name, repos.Repo{Name: rec.Repo}, rec.Ref, rec.Commit, rec.Ports, true, err)
 	}
 	return o.up(ctx, repo, rec.Ref, name, upRequest{reviveFrom: reviveFrom})
 }
