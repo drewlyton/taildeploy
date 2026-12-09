@@ -86,8 +86,9 @@ inline nav were replaced by the registry's `Sidebar` (added with
 `npx shadcn@latest add sidebar -y -o`, which also brought `sheet`, `tooltip`,
 `separator`, `skeleton`, and `use-mobile`). `App.tsx` renders
 `TooltipProvider` → `SidebarProvider` → `Sidebar collapsible="icon"` →
-`SidebarInset`: no header, the two destinations (`/` "Deployments", `/new` "New
-deployment") as `SidebarMenuButton`s whose active state comes from the router
+`SidebarInset`: no header, the three destinations (`/` "Deployments", `/new`
+"New deployment", `/projects` "Projects") as `SidebarMenuButton`s whose active
+state comes from the router
 and whose anchor is the button's `render={<Link … />}`, and the `/api/me`
 identity plus the collapse trigger sharing a `SidebarFooter`. The app
 bar that opens the mobile Sheet is `md:hidden`, so a wide viewport has no bar at

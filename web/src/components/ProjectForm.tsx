@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { LoaderCircleIcon } from 'lucide-react'
 import { api, errorMessage } from '../api/client'
 import type { Build, Project, ProjectWrite, Run } from '../api/types'
-import { argv, runCommandError } from '../lib/format'
+import { argv, argvLine, runCommandError } from '../lib/format'
 import { envFromRows, envRowError } from '../lib/env'
 import type { EnvRow } from '../lib/env'
 import { EnvRows } from './EnvRows'
@@ -48,8 +48,20 @@ function fromTri(value: boolean | undefined): Tri {
   return value === undefined ? 'inherit' : value ? 'on' : 'off'
 }
 
-function joinArgv(parts: string[] | undefined): string {
-  return parts === undefined ? '' : parts.join(' ')
+/**
+ * A command field: the single line the user edits, and the argv it means.
+ *
+ * The line is not a round trip for a command whose argument itself carries
+ * whitespace — `["/bin/sh","-c","cd web && npm ci"]` is the documented escape
+ * hatch for a package in a monorepo, and re-splitting the line would silently
+ * turn it into four arguments. So the argv the entry was loaded with is kept
+ * verbatim and used for as long as the line is untouched; the line's argv rule
+ * applies only once the user edits it, which is what the field's hint says.
+ */
+function useArgv(initial: string[] | undefined) {
+  const loaded = argvLine(initial)
+  const [text, setText] = useState(loaded)
+  return { text, onChange: setText, value: text === loaded ? initial : argv(text) }
 }
 
 function rowsFromEnv(env: Record<string, string> | undefined): EnvRow[] {
@@ -120,9 +132,23 @@ export function ProjectForm(props: Props) {
 
   const [name, setName] = useState(initial?.name ?? '')
   const [url, setUrl] = useState(initial?.url ?? '')
-  const [buildBefore, setBuildBefore] = useState(joinArgv(initial?.build?.before))
-  const [buildCommand, setBuildCommand] = useState(joinArgv(initial?.build?.command))
-  const [startCommand, setStartCommand] = useState(joinArgv(initial?.run?.command))
+  // Each command field carries both what the line says and the argv it means;
+  // see useArgv for why the loaded argv is not re-derived from the line.
+  const {
+    text: buildBefore,
+    onChange: setBuildBefore,
+    value: buildBeforeArgv,
+  } = useArgv(initial?.build?.before)
+  const {
+    text: buildCommand,
+    onChange: setBuildCommand,
+    value: buildCommandArgv,
+  } = useArgv(initial?.build?.command)
+  const {
+    text: startCommand,
+    onChange: setStartCommand,
+    value: startCommandArgv,
+  } = useArgv(initial?.run?.command)
   const [portsInput, setPortsInput] = useState(
     initial?.run?.ports ? String(initial.run.ports) : '',
   )
@@ -137,7 +163,9 @@ export function ProjectForm(props: Props) {
   // Row ids are stable across add/remove so React keeps each input, and the
   // user's focus, with its data; a plain index would shuffle them.
   const nextEnvRowId = useRef(envRows.length)
-  const envInvalid = envRows.some((row) => envRowError(row, envRows) !== undefined)
+  const envInvalid = envRows.some(
+    (row) => envRowError(row, envRows, { allowEmptyValue: true }) !== undefined,
+  )
 
   const addEnvRow = () => {
     const id = nextEnvRowId.current
@@ -160,7 +188,7 @@ export function ProjectForm(props: Props) {
   const trimmedName = name.trim()
   const nameErr = props.mode === 'create' ? projectNameError(trimmedName) : undefined
   const urlErr = url.trim() === '' ? 'A source URL is required.' : undefined
-  const startErr = runCommandError(argv(startCommand))
+  const startErr = runCommandError(startCommandArgv)
   const portsErr = portsError(portsInput)
   // The lifetime is read only when the project says it is temporary; the
   // constant for temporary is off, so "inherit" never shows the field. An
@@ -207,20 +235,18 @@ export function ProjectForm(props: Props) {
     // A block travels only when it declares something: an omitted block clears
     // the override, so an empty one must not be sent.
     const build: Build = {}
-    const before = argv(buildBefore)
-    if (before !== undefined) build.before = before
-    const buildCmd = argv(buildCommand)
-    if (buildCmd !== undefined) build.command = buildCmd
+    if (buildBeforeArgv !== undefined) build.before = buildBeforeArgv
+    if (buildCommandArgv !== undefined) build.command = buildCommandArgv
     if (build.before !== undefined || build.command !== undefined) body.build = build
 
     const run: Run = {}
-    const command = argv(startCommand)
-    if (command !== undefined) run.command = command
+    if (startCommandArgv !== undefined) run.command = startCommandArgv
     const ports = portsInput.trim() === '' ? undefined : Number(portsInput.trim())
     if (ports !== undefined) run.ports = ports
-    const trimmedHealth = health.trim()
-    if (trimmedHealth !== '') run.health = trimmedHealth
-    const env = envFromRows(envRows)
+    // Sent verbatim: the server stores whatever a project declares, and
+    // trimming here would rewrite an entry the user did not change.
+    if (health !== '') run.health = health
+    const env = envFromRows(envRows, { allowEmptyValue: true })
     if (env !== undefined) run.env = env
     if (
       run.command !== undefined ||
@@ -424,7 +450,8 @@ export function ProjectForm(props: Props) {
             onRemove={removeEnvRow}
             id="project-env-label"
             hintId="project-env-hint"
-            hint="Non-secret variables merged into the deployment's application unit. Left empty, the host default environment is used. These values are not secret: they are stored with the project and read back by the API."
+            allowEmptyValue
+            hint="Non-secret variables merged into the deployment's application unit. A row with no name is left out; a name with an empty value sets that variable to empty. With no rows at all, the host default environment is used. These values are not secret: they are stored with the project and read back by the API."
           />
 
           <LifecycleField

@@ -192,13 +192,14 @@ be a design change recorded here first, not a class added to a document element.
 `npx shadcn@latest add sidebar -y -o`, which also brought its dependencies
 (`sheet`, `tooltip`, `separator`, `skeleton`, `use-mobile`). `App.tsx` renders
 `TooltipProvider` → `SidebarProvider` → `Sidebar collapsible="icon"` →
-`SidebarInset`. The two destinations (`/` "Deployments", `/new` "New
-deployment") are `SidebarMenuButton`s in a `SidebarGroup` inside
-`SidebarContent`, and the
+`SidebarInset`. The destinations — `/` "Deployments", `/new` "New deployment",
+and `/projects` "Projects" (added later, with the projects-management screen) —
+are `SidebarMenuButton`s in a `SidebarGroup` inside `SidebarContent`, and the
 sidebar has no header above them. The `/api/me` identity and the collapse
 control share the `SidebarFooter`, trigger last. The active state comes from the
-router (`useMatchRoute`, exact) and the anchor is the button's
-`render={<Link … />}` — Base UI's `render`, not Radix's `asChild`.
+router (`useMatchRoute`: exact by default, and `fuzzy` for the project entry,
+which stays lit across its list, create, and edit routes) and the anchor is the
+button's `render={<Link … />}` — Base UI's `render`, not Radix's `asChild`.
 
 **Why.** Two destinations in a header was already cramped, and on a narrow
 viewport those links competed with the identity for the same row. The registry

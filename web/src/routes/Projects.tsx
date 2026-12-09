@@ -19,6 +19,7 @@ import {
   CardTitle,
 } from '../components/ui/card'
 import { Skeleton } from '../components/ui/skeleton'
+import { argvLine } from '../lib/format'
 
 /*
  * The projects list. See docs/06-ui.md.
@@ -57,7 +58,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 /** The commands are argv arrays, so they print space-separated; the enclosing
  * <code> keeps the shape clear. */
 function Argv({ parts }: { parts: string[] }) {
-  return <code className="font-mono text-xs break-all">{parts.join(' ')}</code>
+  return <code className="font-mono text-xs break-all">{argvLine(parts)}</code>
 }
 
 function Overrides({ project }: { project: Project }) {
@@ -152,11 +153,18 @@ function ProjectCard({
           <Link
             to="/projects/$name"
             params={{ name: project.name }}
+            aria-label={`Edit ${project.name}`}
             className={buttonVariants({ variant: 'outline', size: 'sm' })}
           >
             Edit
           </Link>
-          <Button type="button" variant="destructive" size="sm" onClick={onDelete}>
+          <Button
+            type="button"
+            variant="destructive"
+            size="sm"
+            aria-label={`Delete ${project.name}`}
+            onClick={onDelete}
+          >
             Delete
           </Button>
         </CardAction>
@@ -239,14 +247,13 @@ export function Projects() {
     mutationFn: (name: string) => api.removeProject(name),
     onSuccess: (_removed, name) => {
       void queryClient.invalidateQueries({ queryKey: ['projects'] })
-      // The entry is gone, so a refetch would only answer 404 and the list
-      // screen would render that as a load error for a row the user just
-      // deleted. Invalidate it without a refetch: the stale cache is dropped
-      // when the names list drops the name.
-      void queryClient.invalidateQueries({
-        queryKey: ['project', name],
-        refetchType: 'none',
-      })
+      // The entry is gone, so it must not stay readable in the cache: a project
+      // created later under the same name would mount its edit form from the
+      // deleted entry, and the form seeds its fields on mount, so a save would
+      // put the old entry back over the new one. Remove rather than invalidate
+      // -- an invalidate still refetches, which answers 404 and surfaces as a
+      // load error for a row the user just deleted.
+      queryClient.removeQueries({ queryKey: ['project', name] })
       toast.add({
         title: 'Project deleted',
         description: `${name} was removed. Deployments already created from it keep running.`,

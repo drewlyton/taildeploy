@@ -29,7 +29,10 @@ export function ProjectEdit() {
       {query.isPending ? (
         <FormSkeleton />
       ) : query.data !== undefined ? (
-        <ProjectForm mode="edit" initial={query.data} />
+        // Keyed by name so that navigating between two entries remounts the
+        // form: its fields are seeded from `initial` on mount, so without this
+        // the second project would open on the first one's values.
+        <ProjectForm key={query.data.name} mode="edit" initial={query.data} />
       ) : (
         <LoadFailure
           name={name}

@@ -19,6 +19,11 @@ interface EnvRowsProps {
   /** The explanatory sentence under the rows. The caller owns the wording
    * because what an empty value falls back to depends on the form. */
   hint: string
+  /** Whether a row may declare an empty value. The project form allows it (a
+   * project write replaces `run.env` wholesale, so an empty value is how a key
+   * is kept with nothing in it); the deployment create form does not (there a
+   * blank value means "leave this key to the project"). See EnvOptions. */
+  allowEmptyValue?: boolean
 }
 
 /**
@@ -34,10 +39,11 @@ export function EnvRows({
   id,
   hintId,
   hint,
+  allowEmptyValue = false,
 }: EnvRowsProps) {
   // The caller needs an aggregate to disable submit; each row needs its own
   // message. Both read the same rule, so recomputing here cannot disagree.
-  const errors = rows.map((row) => envRowError(row, rows))
+  const errors = rows.map((row) => envRowError(row, rows, { allowEmptyValue }))
 
   return (
     <div className="flex flex-col gap-2">
