@@ -103,6 +103,7 @@ and leaves the working one alone.
 | `commit` | The commit currently built or building. |
 | `build`, `run` | The effective scripts, from the create request or the repo's fallback. The record, not the config, is what a redeploy runs. |
 | `ephemeral` | Whether the node is registered as ephemeral. True by default. |
+| `temporary`, `ttl_days`, `expires_at` | A temporary deployment's lifetime in days and the absolute deadline it was created with. Empty/false for a persistent one. When `expires_at` passes the deployment is stopped (never deleted) and can be resumed. A record written before these fields exist is persistent. |
 | `ports` | The allocated block, persisted. |
 | `url` | Learned once from the node, then never recomputed. |
 | `state` | See below. |
@@ -119,6 +120,12 @@ building -> starting -> live
 
 `failed` and `stopped` are terminal and authoritative. A later transition must
 not overwrite them, so a concurrent stop cannot be reversed.
+
+A temporary deployment that reaches its `expires_at` is written `stopped` by
+the reconciler — the same terminal state an explicit stop produces — so its
+record, URL, and port block survive and `Resume` can bring it back. A temporary
+deployment is never brought up after a reboot; a non-temporary one is recovered
+on `serve` start (docs/03, docs/09).
 
 ## State on disk
 

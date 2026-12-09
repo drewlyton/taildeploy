@@ -18,6 +18,7 @@ Base path `/api`. All responses are `application/json` unless noted.
 | `GET` | `/api/deployments/{name}` | One deployment |
 | `POST` | `/api/deployments/{name}/restart` | Restart the application unit |
 | `POST` | `/api/deployments/{name}/redeploy` | Rebuild the current ref and swap |
+| `POST` | `/api/deployments/{name}/resume` | Bring a stopped deployment back up (same URL) |
 | `POST` | `/api/deployments/{name}/stop` | Stop the application and the node |
 | `DELETE` | `/api/deployments/{name}` | Stop and remove, including state |
 | `GET` | `/api/deployments/{name}/logs` | Log lines, optionally streaming |
@@ -35,6 +36,9 @@ Base path `/api`. All responses are `application/json` unless noted.
   "build": {"command": ["npm", "ci"]},
   "run": {"command": ["npm", "start"], "ports": 1, "health": "/", "env": {"APP_ENV": "staging"}},
   "ephemeral": true,
+  "temporary": false,
+  "ttl_days": 0,
+  "expires_at": "",
   "state": "live",
   "url": "https://dashboard-staging.example.ts.net",
   "ports": [32100],
@@ -61,6 +65,14 @@ Base path `/api`. All responses are `application/json` unless noted.
   Precedence is documented in [04-config.md](04-config.md).
 - `ephemeral` is whether the node is registered as ephemeral (control reaps it
   when it goes offline). It defaults to true and is a node property only.
+- `temporary`, `ttl_days`, and `expires_at` describe a TTL. `temporary` defaults
+  to false; when it is true the deployment is stopped automatically when
+  `expires_at` (RFC 3339 UTC) passes — never deleted. `ttl_days` is the lifetime
+  it was created with, and `expires_at` is the deadline. All three are
+  empty/false on a persistent deployment, and a deployment created before the
+  fields existed is persistent. A temporary deployment is a different thing
+  from an ephemeral node: the node's `ephemeral` flag reaps the node when it
+  goes offline, while `temporary` bounds the deployment's whole lifetime.
 - `state` is `building`, `starting`, `live`, `failed`, or `stopped`.
 - `url` is empty until the node has reported it, and empty forever if the node
   never came up. It is **read from the node, never computed.** See
@@ -80,6 +92,8 @@ POST /api/deployments
   "branch": "feature/foo",
   "name": "optional-override",
   "ephemeral": true,
+  "temporary": true,
+  "ttl_days": 7,
   "build": {"command": ["npm", "ci"]},
   "run":   {"command": ["npm", "start"], "ports": 1, "health": "/", "env": {"APP_ENV": "staging"}}
 }
@@ -95,6 +109,10 @@ POST /api/deployments
   otherwise (`dashboard-feature-foo`). The name is the URL label, so it must be
   a clean DNS label, and `ui` is reserved for the daemon's own node.
 - `ephemeral` defaults to `true`.
+- `temporary` defaults to `false`. When it is true, `ttl_days` is the lifetime
+  in days and defaults to `7` when omitted or zero; a negative value is a
+  `422`. `expires_at` is computed by the server and returned. `ttl_days` is
+  ignored when `temporary` is false.
 - `build` and `run` override the repo's overrides in `repos.json`, which in
   turn override the host `[defaults.*]`; an omitted field falls back. `run.env`
   is merged key by key. The effective `run.command` must be non-empty — a
@@ -144,6 +162,26 @@ construction.
 
 An unknown repo is `404`. A remote read (ls-remote) or HEAD read failure is `500`; the message is
 the fixed `internal error` and never names a URL or a path.
+
+## Resuming a stopped deployment
+
+```
+POST /api/deployments/{name}/resume
+```
+
+Brings a `stopped` deployment back up through the same path a create uses,
+reusing its record, its port block, and its node state, so its URL does not
+change. It responds `200` with the deployment in state `building` before the
+work starts, exactly like redeploy, and progress arrives over `/api/events`.
+
+This is the deliberate revival the expiry reaper makes necessary: expiry stops a
+temporary deployment without deleting it, and this is how the user brings it
+back. It also resumes a deployment stopped by an explicit `stop`. A temporary
+deployment resumed after its expiry gets a fresh window from its `ttl_days`.
+
+- `404` when the deployment does not exist.
+- `409` when it is not `stopped` (a live, building, starting, or failed
+deployment is never resumed by this endpoint).
 
 ## Logs
 
@@ -215,7 +253,7 @@ record nothing when it is off.
 | 400 | `bad_request` | Malformed JSON, missing required field (`repo`) |
 | 404 | `not_found` | Unknown deployment or repo |
 | 409 | `conflict` | Name already in use, or already in the requested state |
-| 422 | `invalid` | Well-formed but not deployable — unknown branch, empty `run.command`, relative `run.command[0]`, illegal `run.env`, bad name |
+| 422 | `invalid` | Well-formed but not deployable — unknown branch, empty `run.command`, relative `run.command[0]`, illegal `run.env`, negative `ttl_days`, bad name |
 | 503 | `no_ports` | No contiguous block available |
 | 500 | `internal` | Everything else; the message must not leak paths or keys |
 

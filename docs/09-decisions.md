@@ -245,6 +245,12 @@ places. `EnvironmentFile=` is the one path that is not.
 
 ## Transient units for previews, persistent for services
 
+**Superseded by "Reboot: an enabled daemon recovers; deployments are not
+persistent unit files"** for the reboot mechanism: non-temporary deployments
+are recovered by the daemon at boot through the same `up` path, not by their own
+enabled unit files. A temporary unit is still transient. Kept as the record of
+the earlier decision.
+
 **Decision.** Previews are `systemd-run` units that vanish on reboot. Services
 are unit files, enabled. v1 builds only the transient half: every deployment is
 a preview, and persistent services are a Phase 6 task, not built.
@@ -652,6 +658,12 @@ interval — the retry waits for the next push.
 
 ## Recovery revives only what is meant to be up
 
+**Extended by "Reboot: an enabled daemon recovers..." and "A temporary
+deployment expires...": a non-temporary `live` record with an inactive
+application unit is started (this is what brings it back after a reboot), while
+a temporary `live` with an inactive unit is recorded `stopped` instead, so a
+preview never outlives a boot.
+
 **Decision.** On `serve` start, recovery walks every record before the daemon
 accepts traffic:
 
@@ -704,6 +716,11 @@ the reconciler's own principle.
 ---
 
 ## A converge never revives a stop; there is no revival path in v1
+
+**Superseded in part by "`Resume` is the one deliberate revival; a stop is
+still not converged": there is now a revival path (`Resume`), but it is a
+named, deliberate command, and a converge, a recovery, or a rebuild still never
+revives a stop. Kept as the record of the earlier decision.
 
 **Decision.** `Up` — the entry both creation paths dispatch after writing a
 `building` record — never brings a `stopped` record back, and neither do
@@ -825,3 +842,107 @@ dev warnings, an unminified bundle — which is the point, but it means the
 preview is not a faithful production smoke test. The mode lives in per-repo
 `repos.json`, not in code, so it is a convention an operator applies, not
 something taildeploy enforces.
+
+## A temporary deployment expires; expiry stops it, never deletes it
+
+**Decision.** A create request may mark a deployment temporary (`temporary:
+true`, `ttl_days`, default 7). The record carries `temporary`, `ttl_days`, and
+an absolute `expires_at` fixed at creation. The poll loop reaps an expired
+temporary deployment by scheduling a stop through the same per-name job slot
+every build and API action uses; being behind that slot is deliberate, so a
+build or a swap in flight for the name settles before the stop runs.
+`StopExpired` re-reads the record and does nothing unless it is still
+temporary, still expired, and not already stopped, then takes the ordinary
+`down` path: units stopped, state `stopped`, a transition published. Expiry
+never deletes the record, the URL, or the port block — it leaves exactly what an
+explicit stop leaves. A stopped temporary deployment is brought back by
+`Resume` (`POST /api/deployments/{name}/resume`), which reuses the node and its
+URL and renews `expires_at` to now + `ttl_days`. A record with no `temporary`
+field (everything written before this change) is persistent and keeps working
+untouched.
+
+**Why.** A preview that is never reaped is a landmine: it holds a node, a port
+block, and a slot in every device's netmap forever. A TTL makes cleanup a
+property of the record rather than a human remembering. Stopping rather than
+deleting is the point: a preview the user returns to should be one click from
+alive again with its URL intact, and the port block and node state are what make
+that true. Routing the reaper through the per-name slot is what keeps it from
+racing a build: docs/07 invariant 3 already says one release operation per
+deployment, and the TTL is just another operation on that deployment.
+
+**Cost.** One more field set on the record and one more poll action. A temporary
+deployment's deadline is fixed at creation, so an automatic poll rebuild does
+not extend it. A start after the deadline — a resume, or a manual redeploy —
+renews the window from `ttl_days`; the automatic paths stop an expired record
+instead of starting it. Renewing on a deliberate start is the intent: the user
+is choosing to keep it.
+
+**Not this.** Delete-on-expiry. Deleting would discard the URL and the node
+identity and make "come back later" impossible.
+
+---
+
+## Reboot: an enabled daemon recovers; deployments are not persistent unit files
+
+**Decision.** Non-temporary deployments come back after a reboot because an
+**enabled systemd user unit for the daemon** starts `serve`, whose `Recover`
+walks the records and brings every non-temporary deployment that is meant to be
+up back through the same `up` path a create uses. Temporary deployments are
+transient and are **not** recovered: a temporary `live` whose application unit
+is not active after a start is honestly recorded `stopped`. `serve` is installed
+as a user unit with `taildeploy service install` (written to
+`$XDG_CONFIG_HOME/systemd/user/taildeploy.service`, then `daemon-reload` and
+`enable`); `Linger=yes` — already a preflight requirement — makes the user
+manager start it at boot. Per-deployment persistent unit files were considered
+and rejected.
+
+**Why recovery-driven rather than persistent deployment units.** The startup
+order is load-bearing (docs/03): allocate the port, start the node, read its URL
+from the journal, start the application with that URL, probe, assert the block.
+A persistent application unit started directly by systemd at boot would carry a
+`PUBLIC_URL` baked in when the unit was written and could not re-read the node,
+re-run the tag check, or assert the port block; it would also be a second source
+of truth for "what should run" alongside the record, and an explicit `stop`
+would have to `disable` the unit to stay stopped, coupling stop semantics to
+unit-file lifecycle. Recovery-driven keeps exactly one "make it live" path and
+one source of truth, and it is the reconciler's own principle: converge from
+what is true, do not depend on an event (here, a unit start). systemd still
+supervises — it starts the daemon and owns the app and node units' restart
+policy — it just does not own *which* deployments should be up; the record does.
+
+**Why an explicit stop still wins.** `Recover` revives only a non-terminal,
+non-temporary `live` record whose application unit is not active. `stopped` and
+`failed` are untouched (docs/07 invariant 2), and a temporary record is stopped,
+not started, so a preview never outlives a boot.
+
+**Cost.** If the daemon is not enabled at boot, nothing comes back; that is the
+same one-time operator step as `Linger=yes`, and `taildeploy service install`
+plus a preflight check make it explicit. Between boot and the daemon's recovery
+the deployments are briefly down; recovery is seconds.
+
+**Supersedes** "Transient units for previews, persistent for services" for the
+reboot *mechanism*: services are recovered by the daemon, not by their own
+enabled unit files. A temporary unit is still transient.
+
+---
+
+## `Resume` is the one deliberate revival; a stop is still not converged
+
+**Decision.** `Resume` (`POST /api/deployments/{name}/resume`, `taildeploy
+resume <name>`) brings a `stopped` deployment back up through `up`, reusing the
+record, the port block, and the node state so the URL is unchanged. It is the
+only path that leaves `stopped`: `Down`, `Converge`, and `Recover` still never
+revive a stop. The API handler reserves `building` atomically before
+dispatching, exactly as redeploy does, and the orchestrator accepts a `stopped`
+or `building` record for resume and nothing else.
+
+**Why.** docs/09 already recorded that a future `resume` command was the seam,
+after `Orchestrator.Revive` was removed as unreachable. The TTL forces the
+issue: an expired temporary deployment is stopped, and it must be resumable. A
+named command a user invokes is the honest shape — it re-reads the record, and
+it does not weaken the invariant that a *concurrent* stop is never reversed by
+an in-flight build.
+
+**Supersedes in part** "A converge never revives a stop; there is no revival
+path in v1": there is now a revival path, but it is a deliberate command, not
+something a converge or a recovery does on its own.

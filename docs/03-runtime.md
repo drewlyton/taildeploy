@@ -13,7 +13,7 @@ Measured on a stock box; see [10-spikes.md](10-spikes.md).
 | Log capture, rotation, tailing | journald; `journalctl -u <unit> -f` |
 | Restart on failure | `Restart=on-failure` — verified restarting a failing process every second |
 | Lifetime independent of the daemon | units live in `app.slice`, not the daemon's scope |
-| Survival across logout and reboot | `Linger=yes` plus persistent unit files (Phase 6; v1 transient units survive logout, not reboot) |
+| Survival across logout and reboot | `Linger=yes` plus an enabled `taildeploy.service`; the daemon's `Recover` brings non-temporary deployments back at boot (transient app and node units survive logout but not reboot) |
 
 `Linger=yes` is a **prerequisite, not a default.** Without it, user units die at
 logout and do not start at boot. The daemon must verify it at startup and refuse
@@ -164,17 +164,57 @@ tags control actually applied).
 
 ## Transient versus persistent units
 
-v1 has only the first column: every unit is a transient `systemd-run` unit, so
-a deployment does not survive a reboot. The second column is the Phase 6 plan
-(secrets, persistent services) and is not built.
+Every deployment's application and node units are still transient
+`systemd-run` units; that does not change. What changes is whether the
+deployment is *meant to be up* after a reboot:
 
-| | Preview (v1) | Service (planned, not built) |
+- A **temporary** deployment is a preview. Its units are transient, and after a
+  reboot they are gone; `Recover` records the deployment `stopped`, exactly as
+  an expiry does. It keeps its URL and port block and can be resumed, but it is
+  not brought back on its own.
+- A **non-temporary** deployment is brought back after a reboot by `Recover` on
+  `serve` start, through the same `up` path a create uses: the node is started
+  again from the same state directory (so the URL does not change), its URL is
+  read back from the journal, and the application is started behind it. The
+  startup order, the tag check, and the port-block assertion all still run.
+
+The daemon is the persistent unit. `taildeploy service install` writes and
+enables a systemd **user** unit for `serve`; `Linger=yes` — already a preflight
+requirement — makes the user manager start it at boot. Per-deployment
+persistent unit files are deliberately not used; the reasoning is in
+[09-decisions.md](09-decisions.md) ("Reboot: an enabled daemon recovers;
+deployments are not persistent unit files").
+
+| | Temporary | Non-temporary |
 |---|---|---|
-| Created with | `systemd-run --user` | unit file + `systemctl --user enable --now` |
-| Survives reboot | no | yes |
-| Rationale | previews should not outlive the machine's boot | a service is expected to |
+| Created with | `systemd-run --user` | `systemd-run --user` |
+| Survives a reboot | no — recovered as `stopped` | yes — re-driven by `Recover` on `serve` start |
+| Rationale | a preview should not outlive the machine's boot | a service is expected to, and recovery re-reads the node's URL and re-runs the startup order |
 
 A preview that disappears on reboot is a feature, not a limitation.
+
+## Temporary deployments and expiry
+
+A create request may mark a deployment temporary with a lifetime in days
+(`temporary: true`, `ttl_days`, default 7). The record keeps `temporary`,
+`ttl_days`, and an absolute `expires_at` computed once at creation.
+
+- The **poll loop** reaps an expired temporary deployment: it schedules a stop
+  through the same per-name job slot a build and an API action use, so a build
+  or swap in flight for that name finishes first and the stop runs against
+  whatever state it settled on. A deployment that is `building` or `starting`
+  when it expires is therefore stopped deliberately, after the operation, not
+  half-way through it.
+- Expiry **stops, never deletes**. The record, the URL, and the port block are
+  kept exactly as an explicit stop leaves them, and the state becomes `stopped`.
+- A stopped deployment is brought back with `Resume`
+  (`POST /api/deployments/{name}/resume`, `taildeploy resume <name>`), which
+  reuses the node and its URL and renews `expires_at` to now + `ttl_days`.
+- A record with no `temporary` field is persistent: it has no deadline and is
+  recovered on boot like any other non-temporary deployment.
+
+Expiry is a stop, so it shares the failure-handling rules below; there is no
+separate expiry error path.
 
 ## Failure handling
 
@@ -184,6 +224,8 @@ A preview that disappears on reboot is a feature, not a limitation.
 | Node dies after the application is up | restart the **node only**; leave the application alone. Its `DATA` holds state, and restarting it would discard the user's session. |
 | Application exits unexpectedly | systemd restarts it (`Restart=on-failure`) |
 | Application never becomes ready after a swap | mark the deployment failed; the previous release is already stopped |
+| A temporary deployment reaches its expiry | stop it (app then node) and record `stopped`; its record, URL, and port block survive and it can be resumed |
+| A reboot | on `serve` start, `Recover` brings back non-temporary deployments and records a temporary one `stopped` |
 | Build fails | leave the running release alone; mark the deployment failed with the build error |
 
 The rule underneath all of these: **never take down something that works to

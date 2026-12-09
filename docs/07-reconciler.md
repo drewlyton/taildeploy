@@ -90,6 +90,26 @@ rather than as a connection-refused timeout. The enumeration itself is
 best-effort: if the unit's sockets cannot be read, the check is skipped and
 logged rather than failing a healthy deployment.
 
+## Temporary deployments and the expiry reaper
+
+The poll loop owns the TTL, the same as it owns the ref. On each sweep it lists
+the records and, for a temporary one that is past its `expires_at`, schedules
+`StopExpired` for that name **through the shared per-name job runner** instead
+of a converge. Running behind the slot is the deliberate part: a build or a swap
+already in flight for that name finishes first, and the stop then runs against
+the state it settled on, so a deployment that was `building` or `starting` when
+its deadline passed is stopped after the operation, never interrupted in the
+middle of one.
+
+`StopExpired` re-reads the record and does nothing unless it is still temporary,
+still expired, and not already stopped (a resume may have renewed it, or a
+concurrent action may have taken it down), then takes the ordinary `down` path.
+A converge that finds an expired record stops it rather than rebuilding it, so
+the poll and the TTL never fight over a ref that moved in the same tick. Most
+importantly, expiry **stops, never deletes**: the record, the URL, and the port
+block survive, exactly as an explicit stop leaves them, and `Resume` brings the
+deployment back with the same URL.
+
 ## Recovery
 
 On `serve` start, before the daemon accepts traffic, recovery walks every
@@ -100,8 +120,12 @@ record:
   deployment's release is left running if it is.
 - **`live`: if the application unit is active, leave it alone; if it is not,
   start it** from the record (repo and ref from the record, build and run from
-  the record). "Actually active" is a real
-  `systemctl --user is-active` check behind the `internal/units` seam.
+  the record). "Actually active" is a real `systemctl --user is-active` check
+  behind the `internal/units` seam. **A temporary deployment is the exception:**
+  if it is `live` and its application unit is not active, it is recorded
+  `stopped` rather than started, because a preview must not outlive a reboot.
+  This is also what brings a non-temporary deployment back after a reboot,
+  through the same `up` path a create uses.
 - **`building` and `starting` describe an operation that died with the previous
   process.** If a release is somehow still active under one (the daemon died
   mid-swap), converge it to the ref rather than guess which commit is running;
@@ -156,9 +180,10 @@ Carry them over rather than rediscovering them.
 
 | Trigger | Path |
 |---|---|
-| Poll interval | `git ls-remote` per tracked, pollable ref |
+| Poll interval | `git ls-remote` per tracked, pollable ref; `StopExpired` per expired temporary record |
 | `POST /api/deployments` | Create, then build, then start — the same code path |
 | `POST .../redeploy` | Force a rebuild of the current commit |
+| `POST .../resume` | Bring a stopped deployment back up at the same URL |
 | Daemon start | Recover, then a full poll |
 
 There is deliberately no webhook receiver. A tailnet host cannot receive an

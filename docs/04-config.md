@@ -108,9 +108,12 @@ edited in the file directly.
 
 ## How a create resolves a repository
 
-A create request is `{repo, branch?, name?, ephemeral?, build?, run?}`
-([05-api.md](05-api.md)). The effective scripts are layered, each layer winning
-over the next:
+A create request is `{repo, branch?, name?, ephemeral?, temporary?, ttl_days?,
+build?, run?}` ([05-api.md](05-api.md)). `temporary` and `ttl_days` are a
+deployment-level lifetime, not host config: `temporary` defaults to false, and
+when it is true `ttl_days` defaults to 7. The expiry is computed once at
+creation and persisted in the record. The effective scripts are layered, each
+layer winning over the next:
 
 1. the request's `build`/`run` (an omitted field falls through),
 2. the repo's `build`/`run` from `repos.json`,
@@ -122,7 +125,10 @@ record, not `repos.json` and not the config, so a deployment keeps working even
 after its repo is removed from `repos.json`.
 
 The record is the source of truth for what runs. Once created, the effective
-build, run, and ephemeral are written into it.
+build, run, and ephemeral are written into it, together with the temporary
+lifetime and its absolute expiry. There is no host-level TTL default: a
+purpose-built constant (`store.DefaultTTLDays`, 7) is the only default, and a
+temporary deployment's deadline lives on its record, not in the config.
 
 ## The run command
 

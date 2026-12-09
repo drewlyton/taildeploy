@@ -104,8 +104,8 @@ derived. They return only if a real need appears, with an entry in
 | Task | Notes |
 |---|---|
 | Secrets | `EnvironmentFile=` at `0600`. Never in `ExecStart` or a unit file. |
-| Persistent units | Services get unit files plus `enable` so they survive reboot. Previews stay transient. |
-| TTL | Reap previews after a configured age. |
+| Persistent units | **Done** — the daemon is an enabled systemd user unit (`taildeploy service install`) and `Recover` re-drives non-temporary deployments at boot. Previews stay transient. See [09-decisions.md](09-decisions.md). |
+| TTL | **Done** — an optional per-deployment lifetime in days (default 7); the poll loop stops an expired temporary deployment without deleting it. See [09-decisions.md](09-decisions.md). |
 | Tag drift | Surface a mismatch between the configured tag and what control applied. |
 | Deletion | Establish what actually happens to a node's name when a deployment is deleted, and make the UI honest about it. |
 

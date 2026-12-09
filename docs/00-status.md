@@ -80,6 +80,22 @@ layers into `spec.MergeBuild`/`MergeRun`, two name validators into
 superseded phase design docs (`docs/11`, `docs/12`) were deleted. Nothing
 observable changed; `deadcode` and `staticcheck` are clean.
 
+**Phase 6 — temporary deployments and reboot survival, done.** A deployment may
+now be created *temporary* with a lifetime in days (`ttl_days`, default 7;
+`temporary` is off by default). The record carries the deadline; the poll loop
+stops an expired temporary deployment through the shared per-name job slot — so
+a build or swap in flight settles first — without deleting anything, and a
+stopped deployment is brought back with `Resume` (`POST
+/api/deployments/{name}/resume`, `taildeploy resume`), reusing its node and URL.
+Non-temporary deployments survive a reboot: the daemon is installed as an
+enabled systemd user unit (`taildeploy service install`), and `reconcile.Recover`
+re-drives every non-temporary deployment meant to be up through the same `up`
+path a create uses, while a temporary one is honestly recorded `stopped`. The
+UI has a Temporary toggle with a days field and shows when a deployment expires.
+See [09-decisions.md](09-decisions.md) ("A temporary deployment expires...",
+"Reboot: an enabled daemon recovers...", "`Resume` is the one deliberate
+revival").
+
 ## Done
 
 | Thing | State |
@@ -90,7 +106,7 @@ observable changed; `deadcode` and `staticcheck` are clean.
 | `internal/config` | TOML **host** settings, defaults, strict parsing (unknown keys rejected), validation. |
 | `internal/repos` | The repository list: `<state_dir>/repos.json`, atomic writes under a lockfile, add/get/list/remove. |
 | `internal/spec` | The shared `Build`/`Run` value types and the one merge (`MergeBuild`/`MergeRun`) that layers them (leaf). |
-| `internal/store` | Deployment records (including repo URL, build/run/ephemeral), atomic writes, terminal-state authority. |
+| `internal/store` | Deployment records (including repo URL, build/run/ephemeral, temporary/ttl_days/expires_at), atomic writes, terminal-state authority. |
 | `internal/deploy` | The one creation receiver: request → resolved branch/name/ports → `building` record. |
 | `internal/fsutil` | The one atomic file write and the writable-dir check the state stores share. |
 | `internal/ports` | A stable contiguous block per deployment, persisted. |
@@ -98,11 +114,11 @@ observable changed; `deadcode` and `staticcheck` are clean.
 | `internal/build` | Build to a release, atomic `.built` marker. |
 | `internal/units` | Transient systemd control, the readiness probe, and listener discovery. |
 | `internal/nodes` | Node lifecycle; reads the URL and the applied tags from the journal. |
-| `internal/reconcile` | The one "make it live" path: build, node, app, probe, live. Plus the poll loop (`Converge`), crash recovery (`Recover`), and the per-name `Loop`. |
-| `cmd/taildeploy` | `build`, `up`, `down`, `ls`, `open`, `repo` (`add`/`ls`/`rm`), and `serve` (the daemon on its own node), with a Linger/tssp preflight. |
+| `internal/reconcile` | The one "make it live" path: build, node, app, probe, live. Plus the poll loop (`Converge`), the TTL reaper (`StopExpired`), crash recovery (`Recover`), the deliberate revival (`Resume`), and the per-name `Loop`. |
+| `cmd/taildeploy` | `build`, `up`, `down`, `resume`, `ls`, `open`, `repo` (`add`/`ls`/`rm`), `service` (`install`/`uninstall`), and `serve` (the daemon on its own node), with a Linger/tssp preflight. |
 | `hack/e2e/` | The fixture repo and the driver. Verified: a real node, reached from a second device. Offline mode (stub node) exercises the whole path against real systemd. |
 | `internal/web` + `web/` | The embedded SPA, served at the daemon; the Vite dev server is reverse-proxied under `-tags dev`. The screens are wired to the live API: list, create, detail (TanStack Router + Tailwind + shadcn/ui). |
-| `internal/api` | The JSON and SSE contract in [05-api.md](05-api.md), plus async create/redeploy, identity gating, and lock-free log streaming. |
+| `internal/api` | The JSON and SSE contract in [05-api.md](05-api.md), plus async create/redeploy/resume, identity gating, and lock-free log streaming. |
 | `internal/events` | The one best-effort SSE fan-out hub; slow subscribers dropped, never blocking. |
 | `internal/jobs` | The per-name serialized job runner behind async create/redeploy. |
 | the daemon's own node | `taildeploy serve` starts its own node through `internal/nodes`, reads its URL once, serves API + UI, and shuts down gracefully leaving deployments running. |
@@ -111,21 +127,19 @@ observable changed; `deadcode` and `staticcheck` are clean.
 
 ## Not started
 
-- secrets, persistent services, TTL, honest deletion (Phase 6)
-- reviving a stopped deployment from the UI or the API (see below)
+- secrets, honest deletion (Phase 6)
 
 A second deployment kind is not planned. v1 has exactly one: a process on an
 allocated local port. See Phase 5 in [01-plan.md](01-plan.md).
 
 ## Next three things
 
-1. **Stop is a one-way door.** A stopped deployment cannot be revived from the
-   UI or the API: `Redeploy` refuses it and `Restart` is disabled, so the only
-   recovery is delete-then-recreate. `Orchestrator.Revive` was removed in the
-   cleanup, so revival is a fresh piece of work.
-2. **Temporary vs persistent.** An optional TTL that stops an expired
-   deployment (redeployable afterwards), and a reboot story: a non-temporary
-   deployment comes back automatically when the host does.
+1. **Secrets.** The deployment env file (`EnvironmentFile=`) is wired, but
+   nothing creates it; the first *internal service* that needs one is blocked on
+   an operator-facing way to write it.
+2. **Honest deletion.** A stopped node is not logged out, so control holds its
+   name for roughly an hour; the UI says so, but a deployment deleted and
+   recreated in that window gets a different URL.
 3. **A recorded decision before any second kind.** If `static` or `external` is
    ever wanted, it starts as an entry in [09-decisions.md](09-decisions.md) and a
    real requirement, never a stub. Until then, v1 keeps one kind.
@@ -135,7 +149,6 @@ allocated local port. See Phase 5 in [01-plan.md](01-plan.md).
 | Question | Why it matters | Where |
 |---|---|---|
 | Where do application secrets come from? | Blocks the first *internal service*. `EnvironmentFile=` is wired, but nothing creates the file. Non-secret `run.env` is declarable in config; secrets are not, deliberately. | [04-config.md](04-config.md) |
-| Is a TTL needed in v1? | Previews are ephemeral nodes so control reaps them, but the record and the port block remain. | [01-plan.md](01-plan.md) |
 
 ## Known gaps
 

@@ -10,12 +10,12 @@ verified without a tailnet and without systemd.** Protect that.
 | `internal/naming` | Table tests. Truncation at 63 characters, two long refs sharing a prefix staying distinct, mixed case, dots, underscores, slashes, empty input. Includes a corpus scan behind an environment variable — see below. |
 | `internal/config` | Parsing, defaults, strict unknown-key rejection, every config validation error in [04-config.md](04-config.md). |
 | `internal/spec` | The shared `Build`/`Run` value types and the merge that layers them (`MergeBuild`/`MergeRun`/`MergeEnv`). |
-| `internal/deploy` | The creation receiver: branch defaulting, name derivation (repo alone on the default branch, `<repo>-<branch>` otherwise), request-over-repo-fallback merge, ephemeral default, every rejection, and that a rejected request writes no record and allocates no port block. |
+| `internal/deploy` | The creation receiver: branch defaulting, name derivation (repo alone on the default branch, `<repo>-<branch>` otherwise), request-over-repo-fallback merge, ephemeral default, the temporary lifetime and its 7-day default, every rejection, and that a rejected request writes no record and allocates no port block. |
 | `internal/ports` | Allocation, reuse by name across restarts, exhaustion, release, and that a block never moves for an existing deployment. |
-| `internal/store` | Atomic writes, terminal-state authority, re-read-before-write, concurrent access under `-race`, and that `build`/`run`/`ephemeral` round-trip. |
+| `internal/store` | Atomic writes, terminal-state authority, re-read-before-write, concurrent access under `-race`, and that `build`/`run`/`ephemeral` and `temporary`/`ttl_days`/`expires_at` round-trip. A record written before the expiry fields existed must read as persistent. |
 | `internal/build` | Marker behaviour: an interrupted build is not reused; a completed one is. |
 | `internal/fsutil` | The atomic write (content round-trips, no temp file left behind) and the writable-dir check. |
-| `internal/reconcile` | Every invariant in [07-reconciler.md](07-reconciler.md), with fakes. Especially: a failed build leaves the running release alone, a queued older commit is superseded, and the record's build/run win over the config fallback. |
+| `internal/reconcile` | Every invariant in [07-reconciler.md](07-reconciler.md), with fakes. Especially: a failed build leaves the running release alone, a queued older commit is superseded, the record's build/run win over the config fallback, the TTL reaper stops an expired temporary record through the per-name slot (and a converge stops rather than rebuilds it), `Resume` revives a stop and renews the expiry, and `Recover` brings a persistent deployment back while recording a temporary one `stopped`. |
 
 The corpus scan is worth keeping and extending:
 
