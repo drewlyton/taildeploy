@@ -60,10 +60,10 @@ type Config struct {
 	}
 }
 
-// fileConfig mirrors the TOML shape. Override layers use pointer fields so an
-// explicitly empty value (e.g. output = "" to cancel a default) is
-// distinguishable from a key that was not written at all. That distinction is
-// the whole point of the override mechanism.
+// fileConfig mirrors the TOML shape. The build defaults decode straight into
+// spec.Build; the run defaults use runFile, which deliberately omits Env so a
+// `[defaults.run] env` table is an unknown key (declared env is a repo or
+// request concept, not a host default).
 type fileConfig struct {
 	StateDir     string       `toml:"state_dir"`
 	Listen       string       `toml:"listen"`
@@ -80,19 +80,16 @@ type fileConfig struct {
 }
 
 type defaultsFile struct {
-	Build buildFile `toml:"build"`
-	Run   runFile   `toml:"run"`
+	Build spec.Build `toml:"build"`
+	Run   runFile    `toml:"run"`
 }
 
-type buildFile struct {
-	Command *[]string `toml:"command"`
-	Before  *[]string `toml:"before"`
-}
-
+// runFile is the `[defaults.run]` table without Env: a host-wide env default
+// is not part of the config, so declaring one is rejected as an unknown key.
 type runFile struct {
-	Command *[]string `toml:"command"`
-	Ports   *int      `toml:"ports"`
-	Health  *string   `toml:"health"`
+	Command []string `toml:"command"`
+	Ports   int      `toml:"ports"`
+	Health  string   `toml:"health"`
 }
 
 // Load parses path, applies the scalar defaults to the effective
@@ -168,10 +165,12 @@ func Load(path string) (*Config, error) {
 	}
 
 	// Compute the effective defaults a repository inherits. Per-repo overrides
-	// live in repos.json and are merged at creation time, not here.
-	c.Defaults.Build = mergeBuildFile(Build{}, raw.Defaults.Build)
-	c.Defaults.Run = mergeRunFile(Run{}, raw.Defaults.Run)
-	if raw.Defaults.Run.Ports == nil {
+	// live in repos.json and are merged at creation time, not here. run.Ports
+	// defaults to 1 when unset (a zero value is indistinguishable from absent,
+	// and a block cannot be smaller than one port).
+	c.Defaults.Build = raw.Defaults.Build
+	c.Defaults.Run = Run{Command: raw.Defaults.Run.Command, Ports: raw.Defaults.Run.Ports, Health: raw.Defaults.Run.Health}
+	if c.Defaults.Run.Ports == 0 {
 		c.Defaults.Run.Ports = 1
 	}
 
@@ -203,29 +202,4 @@ func (c *Config) Validate() error {
 	}
 
 	return nil
-}
-
-// mergeBuildFile layers an override table onto a base, honouring pointer
-// presence so an explicitly empty value can cancel an inherited one.
-func mergeBuildFile(base Build, over buildFile) Build {
-	if over.Command != nil {
-		base.Command = *over.Command
-	}
-	if over.Before != nil {
-		base.Before = *over.Before
-	}
-	return base
-}
-
-func mergeRunFile(base Run, over runFile) Run {
-	if over.Command != nil {
-		base.Command = *over.Command
-	}
-	if over.Ports != nil {
-		base.Ports = *over.Ports
-	}
-	if over.Health != nil {
-		base.Health = *over.Health
-	}
-	return base
 }

@@ -101,8 +101,8 @@ func (s *Service) Create(ctx context.Context, req Request) (store.Deployment, er
 
 	// Merge the request's scripts over the repo's overrides and the host
 	// defaults: the request wins, then the repo, then [defaults.*].
-	build := mergeBuild(repo.EffectiveBuild(s.cfg.Defaults.Build), req.Build)
-	run := mergeRun(repo.EffectiveRun(s.cfg.Defaults.Run), req.Run)
+	build := spec.MergeBuild(repo.EffectiveBuild(s.cfg.Defaults.Build), req.Build)
+	run := spec.MergeRun(repo.EffectiveRun(s.cfg.Defaults.Run), req.Run)
 	if run.Ports == 0 {
 		run.Ports = 1
 	}
@@ -240,32 +240,4 @@ func validateName(name string) error {
 // way compares equal to the default branch.
 func trimRef(ref string) string {
 	return strings.TrimPrefix(strings.TrimSpace(ref), "refs/heads/")
-}
-
-// mergeBuild layers a requested build onto the repo's fallback. An omitted
-// field (nil slice) falls back; an explicitly empty array cancels.
-func mergeBuild(base, over spec.Build) spec.Build {
-	if over.Command != nil {
-		base.Command = over.Command
-	}
-	if over.Before != nil {
-		base.Before = over.Before
-	}
-	return base
-}
-
-// mergeRun layers a requested run onto the repo's fallback, as mergeBuild does.
-// env is merged key by key: a key the request declares wins over the repo's.
-func mergeRun(base, over spec.Run) spec.Run {
-	if over.Command != nil {
-		base.Command = over.Command
-	}
-	if over.Ports != 0 {
-		base.Ports = over.Ports
-	}
-	if over.Health != "" {
-		base.Health = over.Health
-	}
-	base.Env = spec.MergeEnv(base.Env, over.Env)
-	return base
 }

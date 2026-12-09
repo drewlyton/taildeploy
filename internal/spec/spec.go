@@ -39,6 +39,37 @@ type Run struct {
 	Env map[string]string `json:"env,omitempty"`
 }
 
+// MergeBuild layers over onto base for the fields over declares: a nil
+// Command or Before inherits base's, and an explicitly empty (non-nil) slice
+// cancels it. It is how a create request's build layers over a repo's
+// overrides, and a repo's overrides over the host defaults.
+func MergeBuild(base, over Build) Build {
+	if over.Command != nil {
+		base.Command = over.Command
+	}
+	if over.Before != nil {
+		base.Before = over.Before
+	}
+	return base
+}
+
+// MergeRun is MergeBuild for Run: a nil Command inherits, a zero Ports
+// inherits, an empty Health inherits, and env is merged key by key with over
+// winning.
+func MergeRun(base, over Run) Run {
+	if over.Command != nil {
+		base.Command = over.Command
+	}
+	if over.Ports != 0 {
+		base.Ports = over.Ports
+	}
+	if over.Health != "" {
+		base.Health = over.Health
+	}
+	base.Env = MergeEnv(base.Env, over.Env)
+	return base
+}
+
 // MergeEnv layers over onto base, key by key, and returns a new map (or nil
 // when both are empty). A key declared in over wins over the same key in base;
 // an absent key inherits. It is how a create request's run.env layers over the

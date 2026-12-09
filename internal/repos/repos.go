@@ -64,13 +64,7 @@ func (r Repo) EffectiveBuild(base spec.Build) spec.Build {
 	if r.Build == nil {
 		return base
 	}
-	if r.Build.Command != nil {
-		base.Command = r.Build.Command
-	}
-	if r.Build.Before != nil {
-		base.Before = r.Build.Before
-	}
-	return base
+	return spec.MergeBuild(base, *r.Build)
 }
 
 // EffectiveRun layers the repo's run overrides onto a host default. env is
@@ -80,17 +74,7 @@ func (r Repo) EffectiveRun(base spec.Run) spec.Run {
 	if r.Run == nil {
 		return base
 	}
-	if r.Run.Command != nil {
-		base.Command = r.Run.Command
-	}
-	if r.Run.Ports != 0 {
-		base.Ports = r.Run.Ports
-	}
-	if r.Run.Health != "" {
-		base.Health = r.Run.Health
-	}
-	base.Env = spec.MergeEnv(base.Env, r.Run.Env)
-	return base
+	return spec.MergeRun(base, *r.Run)
 }
 
 // Store reads and writes repos.json under a directory. The zero value is not
