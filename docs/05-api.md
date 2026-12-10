@@ -20,7 +20,7 @@ Base path `/api`. All responses are `application/json` unless noted.
 | `GET` | `/api/deployments` | List every deployment |
 | `POST` | `/api/deployments` | Create one. **Returns immediately.** |
 | `GET` | `/api/deployments/{name}` | One deployment |
-| `POST` | `/api/deployments/{name}/restart` | Restart the application unit |
+| `POST` | `/api/deployments/{name}/restart` | Restart the application unit, or start it from the record when systemd no longer has it |
 | `POST` | `/api/deployments/{name}/redeploy` | Rebuild the current ref and swap |
 | `POST` | `/api/deployments/{name}/resume` | Revive a stopped deployment at its stored URL |
 | `POST` | `/api/deployments/{name}/stop` | Stop the application and the node |
@@ -162,6 +162,25 @@ re-resolved, so a branch that moved while the deployment was stopped is rebuilt
 on the way back; a release already built for the resolved commit is reused. A
 `resume` on any state but `stopped` is a `409`, so a live or in-flight
 deployment is never silently restarted. An unknown name is `404`.
+
+## Restarting a deployment
+
+`POST /api/deployments/{name}/restart` restarts the application unit of a `live`
+deployment and touches nothing else: the release, node, port block, and URL are
+untouched, no record is written, and no event is emitted. A name in any other
+state is a `409`.
+
+The application units are transient and created with `--collect`, so systemd
+*removes* one whose application has exited rather than leaving it inactive: after
+a crash there is no unit to restart, and `systemctl restart` answers "Unit ...
+not found". That is the case a restart is usually asked for, so a restart that
+fails does not surface as an error: the deployment is started from its record
+instead, exactly as startup recovery starts a `live` record with no active unit.
+That path *does* write the record (`starting`, then `live` again) and re-resolves
+the ref, so a deployment whose branch moved while its application was down comes
+back at the new commit, which is what the next poll would have done anyway. See
+[07-reconciler.md](07-reconciler.md) and [09-decisions.md](09-decisions.md) ("A
+restart with no unit starts from the record").
 
 ## Listing projects
 

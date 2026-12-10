@@ -1610,6 +1610,160 @@ func TestRestart(t *testing.T) {
 	})
 }
 
+// TestRestartStartsFromTheRecordWhenTheUnitIsGone pins the second half of the
+// incident that took two deployments down. systemd-run creates the application
+// units with --collect, so a unit whose application has exited is *removed*
+// rather than left inactive, and `systemctl restart` answers "Unit ... not
+// found" — the exact case a restart is asked for. There is nothing to restart,
+// so the deployment is started from its record, the path startup recovery takes
+// for a live record with no active unit.
+func TestRestartStartsFromTheRecordWhenTheUnitIsGone(t *testing.T) {
+	gitAvailable(t)
+	ctx := context.Background()
+
+	stateDir := t.TempDir()
+	repoURL := newSourceRepo(t, t.TempDir())
+	cfg := &config.Config{StateDir: stateDir}
+	u := newFakeUnits()
+	defer u.closeAll()
+	n := &fakeNodes{urls: []string{"https://app-main.tail1234.ts.net", "https://app-main.tail1234.ts.net"}}
+	o, st, _ := newTestOrchestrator(t, cfg, u, n, processProject(repoURL))
+
+	if _, err := o.Up(ctx, "app", "main", ""); err != nil {
+		t.Fatalf("Up: %v", err)
+	}
+	unit := units.AppUnitName("app-main")
+	if !u.activeUnits[unit] {
+		t.Fatalf("%s is not active after Up", unit)
+	}
+	// The application died, and systemd collected its unit: nothing to restart.
+	delete(u.activeUnits, unit)
+	u.restartErr = errors.New("units: systemctl --user restart " + unit + ": exit status 5: Unit " + unit + " not found.")
+	starts := len(u.runAppCalls)
+
+	rec, err := o.Restart(ctx, "app-main")
+	if err != nil {
+		t.Fatalf("Restart: %v", err)
+	}
+	if rec.State != store.StateLive {
+		t.Errorf("returned state = %q, want live", rec.State)
+	}
+	if len(u.restarted) != 1 {
+		t.Errorf("Restart attempts = %v, want one attempt on the missing unit", u.restarted)
+	}
+	if got := len(u.runAppCalls); got != starts+1 {
+		t.Errorf("RunApp calls = %d, want %d: one start from the record", got, starts+1)
+	}
+	if !u.activeUnits[unit] {
+		t.Errorf("%s is not active after Restart", unit)
+	}
+	if stored, err := st.Get("app-main"); err != nil || stored.State != store.StateLive {
+		t.Errorf("stored state = %q (err %v), want live", stored.State, err)
+	}
+}
+
+// TestConcurrentForcedBuildKeepsTheExistingRelease pins the first half: a
+// redeploy of a commit reads "no .built marker" before it waits for the global
+// build lock, and a *forced* rebuild used to act on that reading even after
+// another deployment had built the release. It removed and re-materialized the
+// tree, so the checkout the first deployment had just started running from —
+// the .git its application looks for included — was taken away underneath it.
+//
+// The first build is parked inside its build command, which is what guarantees
+// the second call reads the marker while it is still absent.
+func TestConcurrentForcedBuildKeepsTheExistingRelease(t *testing.T) {
+	gitAvailable(t)
+	ctx := context.Background()
+
+	stateDir := t.TempDir()
+	repoURL := newSourceRepo(t, t.TempDir())
+	gate := filepath.Join(t.TempDir(), "gate")
+	project := processProject(repoURL)
+	project.Build = &spec.Build{Command: []string{"/bin/sh", "-c", "while [ ! -f " + gate + " ]; do sleep 0.05; done"}}
+
+	// The second call signals that it has read the marker and is about to wait
+	// for the lock; the gate opens only then, so the ordering is not a race the
+	// test hopes to hit.
+	twoBuilding := make(chan struct{}, 1)
+	cfg := &config.Config{StateDir: stateDir}
+	u := newFakeUnits()
+	defer u.closeAll()
+	n := &fakeNodes{urls: []string{"https://one.tail1234.ts.net", "https://two.tail1234.ts.net"}}
+	o, _, _ := newTestOrchestratorOpts(t, cfg, u, n, []projects.Project{project}, func(opts *Options) {
+		opts.Logf = func(format string, a ...any) {
+			if strings.Contains(fmt.Sprintf(format, a...), "two: building") {
+				select {
+				case twoBuilding <- struct{}{}:
+				default:
+				}
+			}
+		}
+	})
+
+	first := make(chan error, 1)
+	go func() {
+		_, err := o.Up(ctx, "app", "main", "one")
+		first <- err
+	}()
+
+	srcDir := waitForCheckout(t, stateDir, "app")
+	sentinel := filepath.Join(srcDir, "sentinel-from-the-test")
+	if err := os.WriteFile(sentinel, []byte("the checkout\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	second := make(chan error, 1)
+	go func() {
+		_, err := o.up(ctx, project, "main", "two", upRequest{forceBuild: true})
+		second <- err
+	}()
+	select {
+	case <-twoBuilding:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the second call never reached its build")
+	}
+	if err := os.WriteFile(gate, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, ch := range map[string]chan error{"first": first, "second": second} {
+		select {
+		case err := <-ch:
+			if err != nil {
+				t.Fatalf("%s up: %v", name, err)
+			}
+		case <-time.After(30 * time.Second):
+			t.Fatalf("%s up never finished", name)
+		}
+	}
+
+	if _, err := os.Stat(sentinel); err != nil {
+		t.Errorf("the release was discarded and re-materialized under the first deployment: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(srcDir, ".git")); err != nil {
+		t.Errorf("the release lost its .git: %v", err)
+	}
+}
+
+// waitForCheckout waits for a build to materialize <stateDir>/builds/<project>/*/src
+// and returns that directory.
+func waitForCheckout(t *testing.T, stateDir, project string) string {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
+		matches, err := filepath.Glob(filepath.Join(stateDir, "builds", project, "*", "src"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(matches) > 0 {
+			return matches[0]
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("no build ever materialized a checkout")
+	return ""
+}
+
 // TestRedeployForcesRebuildAndReusesURL pins the Redeploy contract: it forces a
 // rebuild of the current commit but reuses the node and URL (the node is never
 // touched by a rebuild).

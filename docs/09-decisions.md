@@ -1588,3 +1588,63 @@ used before a build is refused.
 **Cost.** A build can be refused when the filesystem is genuinely short;
 `gc.min_free = 0` disables the check, and a filesystem whose free space cannot
 be measured is allowed through rather than blocking every build.
+
+---
+
+## A release that exists is never discarded
+
+**Decision.** `buildRelease` reads the `.built` marker again under the global
+build lock, and acts on *that* reading rather than on the one its caller took
+before it waited for the lock. A release directory with a marker is only ever
+rebuilt in place; only a directory without one is discarded and re-materialized.
+
+**Why.** The caller reads the marker to decide whether a build is worth starting
+at all, which is what makes two deployments of the same project and commit share
+one build. A **forced** rebuild used to skip the re-check — it is "force" — and
+therefore acted on a reading taken before the lock. When three redeploys of one
+commit were dispatched at once, each read "not built" while the commit had not
+been built yet, and the second and third removed and re-cloned the release. The
+first deployment had already started its application from that tree, and the
+application finds its own source with `git rev-parse --show-toplevel`: the
+checkout, and the `.git` inside it, went away underneath the running process, it
+exited with status 1, and the record stayed `live` with no unit behind it.
+
+**Cost.** A forced rebuild of a commit another deployment is running rewrites
+that tree in place. The running application keeps its open files and its inode —
+the built binary is replaced by rename, not written through — but anything it
+resolves by path (its own source, a script it shells out to) sees the rebuilt
+tree. That is what a redeploy of a single deployment already did; it is now also
+true when two deployments share the release.
+
+**Not changed.** What "the release is the checkout" means (docs/09, "A `process`
+release is the kept checkout"), and that a failed build leaves no marker for a
+later call to reuse.
+
+---
+
+## A restart with no unit starts from the record
+
+**Decision.** `POST /api/deployments/{name}/restart` restarts the application
+unit while systemd still has one, writing no state and emitting no event. A
+restart that fails falls back to starting the deployment from its record: the
+path startup recovery takes for a `live` record with no active unit.
+
+**Why.** The application units are transient and created with
+`systemd-run --collect`, which is what keeps a transient unit from outliving its
+process. The cost is that a unit whose application has exited is *removed*, not
+left inactive, so `systemctl restart` answers "Unit ... not found" — for exactly
+the deployment an operator presses restart on. The endpoint answered `500`, and
+the deployment stayed `live` with a dead unit behind it: nothing in the poll
+would notice (the ref had not moved, so a converge is a no-op), and the only way
+back was a daemon restart.
+
+**Cost.** A restart that has to start from the record is not the cheap, silent
+operation restarting a unit is: it writes the record (`starting`, then `live`
+again) and re-resolves the ref, so a branch that moved while the application was
+down comes back at the new commit — which is what the next poll would have done
+anyway, only sooner. It does not renew a temporary deployment's deadline: a start
+is not a revival, which is `resume`.
+
+**Not changed.** `--collect`, and that a daemon start is where a `live` record is
+re-driven. This makes the explicit restart reach that same path rather than
+adding a second one.

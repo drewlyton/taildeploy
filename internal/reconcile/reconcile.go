@@ -288,15 +288,16 @@ func (o *Orchestrator) up(ctx context.Context, project projects.Project, ref, na
 		srcDir := filepath.Join(o.buildsDir, project.Name, commit, "src")
 		// One build at a time across every deployment: a push storm that moves
 		// many refs on one poll tick must not saturate the box. The lock covers
-		// the build; the swap below is not serialized by it. buildRelease
-		// re-checks the marker under the lock, so two deployments of the same
-		// project and commit do not both materialize and build.
+		// the build; the swap below is not serialized by it. buildRelease reads
+		// the marker again under the lock, so two deployments of the same project
+		// and commit never both materialize and build — including when one of them
+		// is a forced rebuild.
 		var actual string
 		buildErr := func() error {
 			o.buildMu.Lock()
 			defer o.buildMu.Unlock()
 			var err error
-			actual, err = o.buildRelease(ctx, project.URL, project.Name, ref, desired, srcDir, effBuild, marker, req.forceBuild)
+			actual, err = o.buildRelease(ctx, project.URL, project.Name, ref, desired, srcDir, effBuild, req.forceBuild)
 			return err
 		}()
 		if buildErr != nil {
@@ -549,9 +550,24 @@ func (o *Orchestrator) Status(ctx context.Context, name string) (store.Deploymen
 	return d, nil
 }
 
-// Restart restarts a live process deployment's application unit. It never
-// writes state and never emits a transition: the deployment stays live and the
-// record is returned unchanged.
+// Restart restarts a live deployment's application unit.
+//
+// While systemd still has the unit this is a plain `systemctl restart`: no state
+// is written, no transition is emitted, and the record comes back unchanged. The
+// unit is not always there, though. They are transient and created with
+// --collect, so systemd *removes* one whose application has exited rather than
+// leaving it inactive — "Unit ... not found" is the ordinary answer for a
+// deployment whose application has died, which is exactly when a restart is
+// asked for. A restart that fails therefore falls back to starting the
+// deployment from its record: the path startup recovery takes for a live record
+// with no active unit (recoverOne).
+//
+// Starting from the record is not the same contract as restarting a unit. It
+// writes state — the record goes starting, then live again — and it re-resolves
+// the ref, so a deployment whose branch moved while its application was down
+// comes back at the new commit, which is what the next poll would have done
+// anyway. A start is not a revival, so a temporary deployment's deadline is not
+// renewed by it.
 func (o *Orchestrator) Restart(ctx context.Context, name string) (store.Deployment, error) {
 	rec, err := o.store.Get(name)
 	if err != nil {
@@ -560,11 +576,22 @@ func (o *Orchestrator) Restart(ctx context.Context, name string) (store.Deployme
 	if rec.State != store.StateLive {
 		return store.Deployment{}, fmt.Errorf("reconcile: restart %q: state %q is not %q", name, rec.State, store.StateLive)
 	}
-	unit := units.AppUnitName(name)
-	if err := o.units.Restart(ctx, unit); err != nil {
-		return store.Deployment{}, fmt.Errorf("reconcile: restart app for %q: %w", name, err)
+
+	restartErr := o.units.Restart(ctx, units.AppUnitName(name))
+	if restartErr == nil {
+		return rec, nil
 	}
-	return rec, nil
+
+	project, ok := o.projectFor(rec)
+	if !ok {
+		return store.Deployment{}, fmt.Errorf("reconcile: restart app for %q: %w", name, restartErr)
+	}
+	o.logf("reconcile: %s: no application unit to restart (%v); starting from the record", name, restartErr)
+	live, upErr := o.up(ctx, project, rec.Ref, name, upRequest{})
+	if upErr != nil {
+		return store.Deployment{}, fmt.Errorf("reconcile: restart %q: %v; starting from the record: %w", name, restartErr, upErr)
+	}
+	return live, nil
 }
 
 // Redeploy rebuilds the current commit in place and swaps the application,
@@ -1136,11 +1163,21 @@ func (o *Orchestrator) releaseRoot(project, commit string) (string, error) {
 // Resolve predicted, but the fetch's own answer when the ref moved in between.
 // A nonzero error leaves no marker, so a later build rediscards and redoes the
 // tree.
-func (o *Orchestrator) buildRelease(ctx context.Context, url, projectName, ref string, resolved git.Resolved, srcDir string, effBuild spec.Build, marker, forceBuild bool) (string, error) {
+func (o *Orchestrator) buildRelease(ctx context.Context, url, projectName, ref string, resolved git.Resolved, srcDir string, effBuild spec.Build, forceBuild bool) (string, error) {
 	commit := resolved.SHA
-	// Re-check under the global lock: another deployment of the same project at the
-	// same commit may have finished building while this call waited for it.
-	if !forceBuild && build.Exists(o.buildsDir, projectName, commit) {
+
+	// Read the marker here, under the caller's global build lock, rather than
+	// trusting what the caller saw before it took that lock.
+	//
+	// The caller reads it to decide whether a build is needed at all, so by the
+	// time this runs another deployment of the same project at the same commit
+	// may already have built it. A forced rebuild used to skip this check — it is
+	// "force" — and so acted on the stale reading: it removed and re-materialized
+	// the release, taking the checkout, and the .git an application looks for,
+	// out from under a deployment that had just started running from it. A
+	// release that exists is only ever rebuilt in place.
+	marker := build.Exists(o.buildsDir, projectName, commit)
+	if marker && !forceBuild {
 		return commit, nil
 	}
 

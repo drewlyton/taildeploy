@@ -283,6 +283,20 @@ is being built; on the monorepo that measured 249 s and +2.87 GB cold, then 12 s
 and +2.4 MB at a second path, for a byte-identical binary. See
 [09-decisions.md](09-decisions.md) ("A build runs with -trimpath").
 
+The reconciler also stopped discarding a release that another deployment is
+running. A redeploy of a commit read "not built" before it waited for the global
+build lock, and a forced rebuild acted on that reading even after another
+deployment had built the release: it removed and re-cloned the tree, and the
+running application — which finds its own source with `git rev-parse
+--show-toplevel` — lost its checkout underneath itself and exited, leaving the
+record `live` with no unit behind it. The marker is now read again under the
+lock, so a release that exists is only ever rebuilt in place. `restart` was the
+other half of the same incident: the application units are transient with
+`--collect`, so a crashed application leaves no unit to restart and the endpoint
+answered `500`; it now starts the deployment from its record, the path startup
+recovery already took. See [09-decisions.md](09-decisions.md) ("A release that
+exists is never discarded", "A restart with no unit starts from the record").
+
 ## Done
 
 | Thing | State |

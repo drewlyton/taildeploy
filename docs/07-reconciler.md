@@ -176,6 +176,12 @@ claims a stopped record (`stopped → building`) atomically, and `Resume` then
 converges it through the same `up`, reusing the node, port block, and URL.
 Nothing automatic calls either — see [05-api.md](05-api.md).
 
+Restart reaches for the same start. The units are created with
+`systemd-run --collect`, so an application that exits leaves no unit behind and
+`systemctl restart` has nothing to restart; that failure is answered by starting
+from the record, exactly as the `live` case above is. See
+[05-api.md](05-api.md).
+
 ## Invariants
 
 Each of these was bought with a race in a previous implementation of this shape.
@@ -192,7 +198,11 @@ Carry them over rather than rediscovering them.
 4. **Builds are keyed by commit and completion is an atomic marker.** A release
    directory at `<builds>/<project>/<sha>/` is usable only when `.built` exists.
    Without it, discard the partial tree and redo — an interrupted build is never
-   reused.
+   reused. The marker is read again *under the build lock*, never carried in from
+   before it: the caller's reading decides only whether a build is worth starting.
+   A release that exists is never discarded, because a deployment may already be
+   running from it — its application's working directory *is* that checkout, and
+   it may be resolving its own source through the `.git` inside it.
 5. **Re-read before every state write.** Take the record lock, re-read, mutate,
    write. A value captured elsewhere — the node's URL, for instance — must be
    merged, not clobbered by a stale copy.
