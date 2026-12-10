@@ -273,6 +273,16 @@ deciding whether a toolchain could use its `TMPDIR` at all. See
 [09-decisions.md](09-decisions.md) ("The state tree is not writable by
 others").
 
+Builds also stopped re-storing the world for every commit. A release is a
+checkout at its own path, so the go command's objects embedded that path, which
+put it in the shared build cache's key: a new commit recompiled and re-stored
+everything even where not one line had changed — about 1.8 GB per commit — and
+the toolchain's age-based trim never gave any of it back. Every build step now
+runs with `-trimpath`, so an unchanged package is a cache hit whichever commit
+is being built; on the monorepo that measured 249 s and +2.87 GB cold, then 12 s
+and +2.4 MB at a second path, for a byte-identical binary. See
+[09-decisions.md](09-decisions.md) ("A build runs with -trimpath").
+
 ## Done
 
 | Thing | State |

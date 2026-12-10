@@ -158,11 +158,14 @@ repository is cached under the state directory between builds.
 
 `.tmp` is the build's own scratch dir: the build command runs with `TMPDIR` and
 `GOTMPDIR` pointing at it, so a build killed by a restart leaves its leftovers
-inside the release it was writing rather than in the system temp dir. A release
-is reclaimed by the garbage collector (internal/gc) when no deployment record
-and no build in flight refers to it; a release being deleted is renamed under
-`trash/` first, so an interrupted delete is finished on the next sweep. `data/`
-is never collected.
+inside the release it was writing rather than in the system temp dir. The build
+steps also run with `GOFLAGS` carrying `-trimpath`: every commit is built at its
+own path, and without that a toolchain's shared cache can never be reused across
+commits. See [09-decisions.md](09-decisions.md) ("A build runs with -trimpath").
+A release is reclaimed by the garbage collector (internal/gc) when no deployment
+record and no build in flight refers to it; a release being deleted is renamed
+under `trash/` first, so an interrupted delete is finished on the next sweep.
+`data/` is never collected.
 
 `<state_dir>/nodes/` must persist. Losing it costs a new node, a new URL, and a
 new certificate. The daemon must fail loudly if it is not writable.

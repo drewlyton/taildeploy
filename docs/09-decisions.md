@@ -1532,6 +1532,45 @@ scratch directory exists to prevent.
 
 ---
 
+## A build runs with -trimpath
+
+**Decision.** Every build step runs with `-trimpath` in `GOFLAGS` — appended to
+whatever the daemon inherited, never replacing it — so the objects a build
+produces do not depend on where the commit was checked out.
+
+**Why.** A release is a checkout at `<buildsDir>/<project>/<commit>/src`, so
+every commit is built at its own absolute path. That is the release model, not an
+accident. The go command bakes the source path into the object it produces,
+which puts the path into the action's cache key as well, so the shared build
+cache could never be reused across two commits: building a commit recompiled and
+re-stored the whole project even where not one line had changed. One commit of
+one monorepo re-stored about 1.8 GB of cache, and because the go command trims
+its cache by age — five days — and every one of those entries was hours old,
+none of it was ever given back. A ref that moves a few times an hour filled a
+96 GB root filesystem in about a day, and the free-space guard then refused every
+build with `insufficient disk`.
+
+Measured against that monorepo: the same source built cold at one path took 249
+seconds and added 2.87 GB of cache; built at a second path it took 12 seconds,
+added 2.4 MB, and produced a byte-identical binary. The project's own CI already
+ran with `GOFLAGS: "-trimpath"`, so this also builds a deployment the way the
+project builds its own releases.
+
+**Cost.** Absolute paths are gone from the compiled binaries' debug info. That is
+usually what a release wants — it also stops a release from carrying this host's
+state directory around — but a project that resolves its own source location at
+runtime, or wants full paths in its stack traces, is affected. `GOFLAGS` set in
+the project's own build command overrides the value; an inherited one is kept
+with `-trimpath` appended. The flag is ignored by the subcommands that do not
+take it (`go mod`, `go generate`, `go env`), so a build script that runs them is
+unaffected.
+
+**Not changed.** Where the toolchain's cache lives (the shared `GOCACHE`, still
+deliberately not per release) and that a build is per commit. This adds no cache
+of taildeploy's own; it lets the one the toolchain already keeps do its job.
+
+---
+
 ## A build checks free space before it starts
 
 **Decision.** Before running a build, `up` requires `gc.min_free` free on the

@@ -63,6 +63,12 @@ func helperMain() {
 			_ = os.WriteFile(m, []byte(fmt.Sprintf("%04o\n", info.Mode().Perm())), 0o644)
 		}
 		os.Exit(0)
+	case "goflags":
+		// Record the GOFLAGS the build was handed.
+		if m := os.Getenv("MARK"); m != "" {
+			_ = os.WriteFile(m, []byte(os.Getenv("GOFLAGS")+"\n"), 0o644)
+		}
+		os.Exit(0)
 	case "fail":
 		fmt.Println("line one of the build")
 		fmt.Println("tail-marker")
@@ -212,6 +218,63 @@ func readText(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+// TestGoFlags pins the GOFLAGS value a build is handed: -trimpath, on top of
+// whatever the daemon inherited and never duplicated.
+func TestGoFlags(t *testing.T) {
+	for _, tc := range []struct {
+		in, want string
+	}{
+		{"", "-trimpath"},
+		{"   ", "-trimpath"},
+		{"-trimpath", "-trimpath"},
+		{"--trimpath", "--trimpath"},
+		{"-mod=mod", "-mod=mod -trimpath"},
+		{"-mod=mod -trimpath", "-mod=mod -trimpath"},
+		{"-ldflags=-s -trimpath -mod=vendor", "-ldflags=-s -trimpath -mod=vendor"},
+	} {
+		if got := goFlags(tc.in); got != tc.want {
+			t.Errorf("goFlags(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+// TestRunTrimsPathsFromTheBuild pins the default: a build runs with -trimpath,
+// so the object it produces does not depend on the commit's checkout path and
+// the shared cache can be reused across commits rather than re-stored whole for
+// each one.
+func TestRunTrimsPathsFromTheBuild(t *testing.T) {
+	setHelper(t, "goflags")
+	mark := filepath.Join(t.TempDir(), "goflags")
+	t.Setenv("MARK", mark)
+
+	ctx := context.Background()
+	buildsDir, root, dir := newRoot(t, "app", "abc123")
+	if _, err := Run(ctx, buildsDir, "app", "abc123", Spec{Root: root, Dir: dir, Ref: "main", Command: []string{os.Args[0]}}, false); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if got := strings.TrimSpace(readText(t, mark)); got != "-trimpath" {
+		t.Errorf("GOFLAGS in the build = %q, want %q", got, "-trimpath")
+	}
+}
+
+// TestRunKeepsInheritedGoFlags pins that the daemon's own GOFLAGS is kept, with
+// -trimpath added to it rather than replacing it.
+func TestRunKeepsInheritedGoFlags(t *testing.T) {
+	setHelper(t, "goflags")
+	mark := filepath.Join(t.TempDir(), "goflags")
+	t.Setenv("MARK", mark)
+	t.Setenv("GOFLAGS", "-mod=mod")
+
+	ctx := context.Background()
+	buildsDir, root, dir := newRoot(t, "app", "abc123")
+	if _, err := Run(ctx, buildsDir, "app", "abc123", Spec{Root: root, Dir: dir, Ref: "main", Command: []string{os.Args[0]}}, false); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if got := strings.TrimSpace(readText(t, mark)); got != "-mod=mod -trimpath" {
+		t.Errorf("GOFLAGS in the build = %q, want %q", got, "-mod=mod -trimpath")
+	}
 }
 
 func TestRunFailureWritesNothing(t *testing.T) {

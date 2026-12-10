@@ -67,11 +67,14 @@ type Result struct {
 // The release root is spec.Root when set, otherwise <buildsDir>/<project>/<commit>.
 // If the root's .built marker exists and force is false, the previous result is
 // returned without running any command. Otherwise Before then Command are run
-// in spec.Dir as literal argv (no shell), inheriting this process's
-// environment, with combined output streamed to spec.Log. A non-zero exit
-// returns an error carrying the tail of the output and leaves no .built marker,
-// so a later Run sees an unbuilt directory. On success meta.json is written
-// first and .built last, both atomically.
+// in spec.Dir as literal argv (no shell), with combined output streamed to
+// spec.Log. The commands inherit this process's environment except for the
+// three variables a build has to state for itself: TMPDIR and GOTMPDIR, which
+// point at the release's scratch dir, and GOFLAGS, which gains -trimpath so the
+// shared build cache can be reused across commits (see goFlags). A non-zero
+// exit returns an error carrying the tail of the output and leaves no .built
+// marker, so a later Run sees an unbuilt directory. On success meta.json is
+// written first and .built last, both atomically.
 func Run(ctx context.Context, buildsDir, project, commit string, spec Spec, force bool) (Result, error) {
 	root := spec.Root
 	if root == "" {
@@ -249,7 +252,8 @@ func MetaFor(buildsDir, project, commit string) (Meta, bool) {
 
 // runCommand runs argv in dir, streaming combined stdout/stderr to sink. A
 // non-zero exit returns an error that includes the tail of the combined
-// output.
+// output. The command runs with the build's scratch dir as its temporary
+// directory and with -trimpath in effect; see goFlags and ScratchDirName.
 func runCommand(ctx context.Context, dir string, argv []string, sink *combiner, scratch string) error {
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = dir
@@ -257,11 +261,51 @@ func runCommand(ctx context.Context, dir string, argv []string, sink *combiner, 
 	cmd.Stderr = sink
 	// TMPDIR is what most tools and the linker honor; GOTMPDIR is what the go
 	// command checks first, so both point at the release's scratch dir.
-	cmd.Env = append(os.Environ(), "TMPDIR="+scratch, "GOTMPDIR="+scratch)
+	cmd.Env = append(os.Environ(),
+		"TMPDIR="+scratch,
+		"GOTMPDIR="+scratch,
+		"GOFLAGS="+goFlags(os.Getenv("GOFLAGS")),
+	)
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("build: %s: %w\n%s", strings.Join(argv, " "), err, strings.TrimRight(sink.String(), "\n"))
 	}
 	return nil
+}
+
+// goFlags is the GOFLAGS a build runs with: whatever was inherited, plus
+// -trimpath.
+//
+// A release is a checkout at <buildsDir>/<project>/<commit>/src, so every commit
+// is built at its own absolute path — that is the release model, not an
+// accident. The go command bakes the source path into the object it produces,
+// which puts the path into the action's cache key as well, and the consequence
+// is that a shared build cache can never be reused across two commits: building
+// a new commit recompiled and re-stored the whole project even where not one
+// line had changed (1.8 GB of cache for one commit of one monorepo). The go
+// command's own trim is by age, five days, and every one of those entries was
+// hours old, so nothing was ever given back: the host's root filesystem filled
+// up and the free-space guard then refused every build with "insufficient
+// disk".
+//
+// -trimpath makes the object a function of the source rather than of where the
+// checkout happens to live, so an unchanged package is a cache hit no matter
+// which commit is being built. It is also why a release binary no longer
+// carries this host's state directory in its debug info.
+//
+// A project that needs absolute paths in its binary can still say so: GOFLAGS
+// set in its own build command overrides this, and an inherited value is kept
+// rather than replaced.
+func goFlags(inherited string) string {
+	fields := strings.Fields(inherited)
+	for _, f := range fields {
+		if f == "-trimpath" || f == "--trimpath" {
+			return inherited
+		}
+	}
+	if len(fields) == 0 {
+		return "-trimpath"
+	}
+	return inherited + " -trimpath"
 }
 
 // combiner writes each chunk to an optional sink while keeping only the last

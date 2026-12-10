@@ -251,7 +251,9 @@ every row. Events are a notification, not the truth; see
 
 ## Out of scope
 
-- Build caching or build-time optimisation. Builds are per commit and that is
-  enough.
+- A cache of taildeploy's own, or build-time optimisation beyond what the
+  toolchain provides. Builds are per commit; the toolchain's shared cache is
+  reusable across them because a build runs with `-trimpath` — see
+  [09-decisions.md](09-decisions.md) ("A build runs with -trimpath").
 - Concurrency between deployments beyond a global build limit. One build at a
   time is acceptable and prevents a push storm from saturating the box.
