@@ -472,7 +472,7 @@ else
     UI_URL=""
     for _ in $(seq 1 30); do
       UI_URL="$(as_user journalctl --user -u taildeploy.service -o cat --no-pager 2>/dev/null |
-        sed -n 's/.*taildeploy: ui at \(https\?://[^[:space:]]*\).*/\1/p' | tail -n 1)"
+        sed -n 's|.*taildeploy: ui at \(https\?://[^[:space:]]*\).*|\1|p' | tail -n 1 || true)"
       [[ -n "$UI_URL" ]] && break
       as_user systemctl --user is-active --quiet taildeploy.service || break
       sleep 1
